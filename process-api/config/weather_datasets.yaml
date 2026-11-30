@@ -112,14 +112,15 @@ era5_land_hourly:
       standard_name: "precipitation_flux"
 
 rdrs_v2_1:
-  title: "RDRSv2.1 Canadian Regional Reanalysis (PAVICS)"
+  title: "RDRSv2.1 / CaSR v2.1 Canadian Regional Reanalysis (PAVICS)"
   description: >
-    Regional Deterministic Reforecast System v2.1 — daily, produced by Environment
+    Regional Deterministic Reforecast System v2.1, now published by PAVICS as
+    the Canadian Surface Reanalysis (CaSR) v2.1 — daily, produced by Environment
     and Climate Change Canada. Higher resolution (~10 km) over Canada and North
     America, 1980–2018. Uses a rotated-pole grid; spatial subsetting is handled
     via 2D lat/lon coordinate masking.
   provider: "pavics"
-  opendap_path: "datasets/reanalyses/day_RDRSv2.1_NAM.ncml"
+  opendap_path: "datasets/reanalyses/day_NAM_GovCan_CaSR_v21_1980-2018.ncml"
   lat_dim: "rlat"
   lon_dim: "rlon"
   time_dim: "time"

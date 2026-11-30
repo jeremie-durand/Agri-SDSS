@@ -32,7 +32,7 @@ docker compose logs -f process-worker                     # "ready", claimed, fi
 | `vegetation-indices` | Parcel NDVI per clear Sentinel-2 L2A scene, computed by the Planetary Computer data API — [spec](docs/VEGETATION_INDICES_SPECS.md) |
 | `lidar-fetch` | Quebec MRNF LiDAR products (DTM, CHM, hillshade) |
 | `lidar-flowpath` | Field flow paths and RUSLE LS factor from the MRNF LiDAR DTM (2 m, EPSG:32198) — [spec](docs/LIDAR_FLOWPATH_SPECS.md) |
-| `weather-timeseries` | ERA5-Land / RDRSv2.1 daily timeseries (PAVICS/Ouranos) |
+| `weather-timeseries` | ERA5-Land / RDRSv2.1 (CaSR v2.1) daily timeseries (PAVICS/Ouranos) |
 | `climate-timeseries` | CMIP6 ESPO-G6-R2 projections (26 models, 1950–2100) |
 | `climate-indicators` | Agronomic indicators: GDD, frost days, heat stress, precipitation |
 | `msc-observations` | MSC GeoMet climate-daily and SWOB real-time station data |
