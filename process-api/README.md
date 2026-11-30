@@ -29,7 +29,7 @@ docker compose logs -f process-worker                     # "ready", claimed, fi
 | --- | --- |
 | `sentinel-fetch` | Sentinel-2 vegetation indices via Copernicus OpenEO |
 | `lidar-fetch` | Quebec MRNF LiDAR products (DTM, CHM, hillshade) |
-| `weather-timeseries` | ERA5-Land / RDRSv2.1 daily timeseries (PAVICS/Ouranos) |
+| `weather-timeseries` | ERA5-Land / RDRSv2.1 (CaSR v2.1) daily timeseries (PAVICS/Ouranos) |
 | `climate-timeseries` | CMIP6 ESPO-G6-R2 projections (26 models, 1950–2100) |
 | `climate-indicators` | Agronomic indicators: GDD, frost days, heat stress, precipitation |
 | `msc-observations` | MSC GeoMet climate-daily and SWOB real-time station data |
