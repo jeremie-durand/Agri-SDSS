@@ -19,6 +19,7 @@ loss. Full RUSLE (A = R·K·LS·C·P) is planned for a later version.
 
 **Data source:** [Produits dérivés de base du LiDAR — Données Québec](https://www.donneesquebec.ca/recherche/dataset/produits-derives-de-base-du-lidar)
 (MRNF `MNT` product, 1 m), the same tiles as [`lidar-fetch`](LIDAR_QUERY_SPECS.md).
+**License:** [Creative Commons Attribution 4.0 (CC BY 4.0)](https://www.donneesquebec.ca/licence/#cc-by)
 
 ---
 
@@ -92,9 +93,10 @@ lidar_flowpath_<layer>_<identifier>_m<margin>_v<algorithm_version>.tif
 The layers are reused when all four COGs of the same field, margin and
 algorithm version exist. A cache hit downloads no terrain and runs no
 computation; if the STAC publish markers are missing (STAC API down on the
-first run), it only looks the tile index up again and republishes the
-items. `zones` are not part of the key: re-running a field with other
-zones only recomputes the summary. `ALGORITHM_VERSION` in
+first run, or `STAC_PUBLISH_ENABLED=false`), it only looks the tile index
+up again and, when publishing is enabled, republishes the items. `zones` are
+not part of the key: re-running a field with other zones only recomputes the
+summary. `ALGORITHM_VERSION` in
 `processes/lidar_flowpath.py` is bumped whenever output values change, so
 old layers are never served. As for `lidar-fetch`, nothing is deleted; a
 field takes a few MB.
@@ -104,7 +106,11 @@ field takes a few MB.
 One item per layer in the **`lidar_flowpath`** collection (created on first
 run), with `proj:code` `EPSG:32198`, `agri_sdss:sheets` (the MRNF sheets read),
 and the data asset plus `preview` (PNG) and `tilejson` renderings through
-raster-api. Re-running updates existing items.
+raster-api. Re-running updates existing items. With
+`STAC_PUBLISH_ENABLED=false` nothing is published: `stac_items` still lists
+the item ids, the COGs are written to `LIDAR_OUTPUT_DIR` as usual, and no
+publish marker is written, so a cache hit on layers without a marker looks
+the tile index up again.
 
 ### Result
 

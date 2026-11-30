@@ -85,8 +85,8 @@ Edit `.env` and set every value marked below. Leave others at their defaults unl
 > `HOST_PROTOCOL://HOST_URL` — the URL a client will later fetch the COG from. The
 > repo's own `.env.example` ships `HOST_PROTOCOL=https` with `HOST_URL=localhost`,
 > which is fine for a local demo but produces `https://localhost/cog/x.tif` if it
-> is still set that way when `lidar-fetch`, `sentinel-fetch`, or the gis-pipeline
-> COG step runs. That URL is syntactically valid and resolves for nobody, and it
+> is still set that way when `lidar-fetch`, `lidar-flowpath`, `sentinel-fetch`,
+> or the gis-pipeline COG step runs. That URL is syntactically valid and resolves for nobody, and it
 > gets written permanently into the public STAC catalog — arguably worse than a
 > container-local path, which at least looks obviously broken to a client.
 >
