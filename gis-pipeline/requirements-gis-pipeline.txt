@@ -18,9 +18,9 @@ packaging==26.2
 pandas==3.0.5
 psycopg[binary]==3.3.9
 pyarrow==26.0.1
-pydantic==2.11.9
+pydantic==2.14.4
 pydantic-settings==2.16.2
-pydantic_core==2.33.2
+pydantic_core==2.50.5
 pyparsing==3.3.2
 pyproj==3.7.2
 pygeoif==1.5.1
@@ -36,7 +36,7 @@ snuggs==1.4.7
 structlog==26.1.0
 SQLAlchemy==2.1.9
 stac-pydantic==3.7.2
-typing_extensions==4.13.2
+typing_extensions==4.16.0
 tzdata==2026.6
 urllib3==2.8.0
 
