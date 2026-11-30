@@ -1,6 +1,6 @@
 version: 2
 updates:
-  # ── pip: one entry per service, one PR per dependency update ──
+  # ── pip: one entry per service, one PR per dependency update unless grouped ──
   - package-ecosystem: "pip"
     directory: "/gis-pipeline/"
     schedule:
@@ -10,6 +10,14 @@ updates:
       timezone: "America/Montreal"
     allow:
       - dependency-type: "all"
+    groups:
+      # pydantic pins pydantic-core to one exact version and raises its
+      # typing-extensions floor — bumped alone, each fails to install
+      pydantic:
+        patterns:
+          - "pydantic"
+          - "pydantic-core"
+          - "typing-extensions"
     commit-message:
       prefix: "chore"
 
@@ -26,6 +34,13 @@ updates:
       stac-fastapi:
         patterns:
           - "stac-fastapi*"
+      # pydantic pins pydantic-core to one exact version and raises its
+      # typing-extensions floor — bumped alone, each fails to install
+      pydantic:
+        patterns:
+          - "pydantic"
+          - "pydantic-core"
+          - "typing-extensions"
     commit-message:
       prefix: "chore"
 
