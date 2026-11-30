@@ -12,6 +12,7 @@ updates:
       - dependency-type: "all"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "pip"
     directory: "/stac-api/"
@@ -28,6 +29,7 @@ updates:
           - "stac-fastapi*"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "pip"
     directory: "/vector-api/"
@@ -40,6 +42,7 @@ updates:
       - dependency-type: "all"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "pip"
     directory: "/raster-api/"
@@ -52,6 +55,7 @@ updates:
       - dependency-type: "all"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "pip"
     directory: "/process-api/"
@@ -64,6 +68,7 @@ updates:
       - dependency-type: "all"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "pip"
     directory: "/chatbot/"
@@ -76,6 +81,7 @@ updates:
       - dependency-type: "all"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   # ── docker: base-image pins in every service Dockerfile directory ──
   - package-ecosystem: "docker"
@@ -87,6 +93,7 @@ updates:
       timezone: "America/Montreal"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "docker"
     directory: "/stac-api/"
@@ -97,6 +104,7 @@ updates:
       timezone: "America/Montreal"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "docker"
     directory: "/vector-api/"
@@ -107,6 +115,7 @@ updates:
       timezone: "America/Montreal"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "docker"
     directory: "/raster-api/"
@@ -117,6 +126,7 @@ updates:
       timezone: "America/Montreal"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "docker"
     directory: "/process-api/"
@@ -127,6 +137,7 @@ updates:
       timezone: "America/Montreal"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "docker"
     directory: "/chatbot/"
@@ -137,6 +148,7 @@ updates:
       timezone: "America/Montreal"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "docker"
     directory: "/frontend/stac-browser/"
@@ -147,6 +159,7 @@ updates:
       timezone: "America/Montreal"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "docker"
     directory: "/frontend/home/"
@@ -157,6 +170,7 @@ updates:
       timezone: "America/Montreal"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "docker"
     directory: "/caddy/"
@@ -167,6 +181,7 @@ updates:
       timezone: "America/Montreal"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   # ── docker-compose: image pins in docker-compose.yml (e.g. pgstac database) ──
   - package-ecosystem: "docker-compose"
@@ -183,6 +198,7 @@ updates:
           - "version-update:semver-major"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   # ── GitHub Actions: one PR per action bump ──
   - package-ecosystem: "github-actions"
@@ -194,3 +210,4 @@ updates:
       timezone: "America/Montreal"
     commit-message:
       prefix: "chore"
+      include: "scope"
