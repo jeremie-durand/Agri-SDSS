@@ -33,6 +33,7 @@ from .asset_url_utils import cog_href, preview_href, tilejson_href
 from .config import ApiConfig, DatabaseConfig, FarmConfig, StorageConfig
 from .eo_backend import vegetation_indices as veg_indices
 from .eo_sentinel_fetch_metadata import PROCESS_METADATA
+from .file_lock import exclusive_file_lock
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +125,7 @@ class SentinelFetchProcessor(BaseProcessor):
     COG_OVERVIEWS: str = "AUTO"
     # Not ".tif": raster-api's /collections lists every *.tif in /data.
     PARTIAL_COG_SUFFIX: str = ".partial"
+    COG_LOCK_SUFFIX: str = ".lock"
 
     # STAC configuration
     STAC_COLLECTION_ID: str = "sentinel2_eo_products"
@@ -423,19 +425,23 @@ class SentinelFetchProcessor(BaseProcessor):
                     cog_filename = f"sentinel2_{farm_identifier}_{product}_{temporal_extent[0]}_{temporal_extent[1]}.tif"
                     cog_path = os.path.join(self.output_dir, cog_filename)
 
-                    if os.path.exists(cog_path):
-                        logger.info(
-                            f"Cache hit: {cog_filename}, skipping OpenEO download"
-                        )
-                        assets[product] = self._product_asset(product, cog_path)
-                        continue
+                    # Held across the openEO batch job, so a concurrent run
+                    # for the same COG waits and reuses it instead of paying
+                    # for a second job.
+                    with exclusive_file_lock(f"{cog_path}{self.COG_LOCK_SUFFIX}"):
+                        if os.path.exists(cog_path):
+                            logger.info(
+                                "Cache hit: %s, skipping OpenEO download",
+                                cog_filename,
+                            )
+                            assets[product] = self._product_asset(product, cog_path)
+                            continue
 
-                    # Download to temporary file
-                    temp_file = os.path.join(temp_dir, f"{product}_temp.tif")
-                    job = product_cube.execute_batch()
-                    job.download_result(temp_file)
+                        temp_file = os.path.join(temp_dir, f"{product}_temp.tif")
+                        job = product_cube.execute_batch()
+                        job.download_result(temp_file)
 
-                    self._convert_to_cog(temp_file, cog_path)
+                        self._convert_to_cog(temp_file, cog_path)
 
                     assets[product] = self._product_asset(product, cog_path)
 
