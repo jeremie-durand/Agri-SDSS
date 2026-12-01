@@ -1,0 +1,225 @@
+"""EODAG search backend for the eodag-search process.
+
+Searches one public-search provider through EODAG and returns a GeoJSON
+FeatureCollection of curated product properties. Planetary Computer
+Sentinel-2 L2A products also get an NDVI TileJSON link rendered by the
+Planetary Computer data API, so no imagery is downloaded or computed here.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+from urllib.parse import urlencode
+
+from eodag import EODataAccessGateway
+from eodag.utils.exceptions import (
+    EodagError,
+    NoMatchingCollection,
+    UnsupportedCollection,
+    UnsupportedProvider,
+)
+from eodag.utils.exceptions import ValidationError as EodagValidationError
+from pygeoapi.process.base import ProcessorExecuteError
+from shapely.geometry import Point, box, shape
+from shapely.geometry.base import BaseGeometry
+
+from agri_i18n import _
+
+from ..backend_utils import LocationType
+from ..cache_utils import TTLCache
+from .models import EodagSearchInput
+
+logger = logging.getLogger(__name__)
+
+CACHE_TTL_SECONDS: int = 900
+PC_PROVIDER: str = "planetary_computer"
+PC_TILEJSON_URL: str = (
+    "https://planetarycomputer.microsoft.com/api/data/v1/item/tilejson.json"
+)
+PC_NDVI_COLLECTIONS: dict[str, tuple[str, str]] = {
+    "S2_MSI_L2A": ("sentinel-2-l2a", "(B08-B04)/(B08+B04)"),
+}
+
+_cache: TTLCache[dict[str, Any]] = TTLCache(ttl=CACHE_TTL_SECONDS)
+
+
+def search_geometry(
+    location_type: LocationType,
+    bbox: tuple[float, float, float, float],
+    polygon: dict[str, Any] | None,
+) -> BaseGeometry:
+    """Return the resolved location geometry: polygon, point or bbox."""
+    if polygon is not None:
+        return shape(polygon)
+    if location_type == LocationType.POINT:
+        return Point(bbox[0], bbox[1])
+    return box(*bbox)
+
+
+def pc_ndvi_tilejson(collection: str, item_id: str) -> str | None:
+    """Return the PC data API NDVI TileJSON URL, or None if unsupported."""
+    pc_collection = PC_NDVI_COLLECTIONS.get(collection)
+    if pc_collection is None:
+        return None
+    pc_collection_id, expression = pc_collection
+    query = urlencode(
+        {
+            "collection": pc_collection_id,
+            "item": item_id,
+            "expression": expression,
+            "asset_as_band": "true",
+            "rescale": "-1,1",
+            "colormap_name": "rdylgn",
+        }
+    )
+    return f"{PC_TILEJSON_URL}?{query}"
+
+
+def _absolute_href(href: Any) -> str | None:
+    if isinstance(href, str) and href.startswith(("https://", "http://")):
+        return href
+    return None
+
+
+def to_feature(
+    product: dict[str, Any], provider: str, collection: str
+) -> dict[str, Any]:
+    """Build a curated GeoJSON Feature from one EODAG product dict."""
+    source = product.get("properties") or {}
+    assets = product.get("assets") or {}
+    preview = assets.get("preview.png") or {}
+    self_link = next(
+        (
+            link.get("href")
+            for link in product.get("links") or []
+            if link.get("rel") == "self"
+        ),
+        None,
+    )
+    item_id = product.get("id") or source.get("id")
+    properties: dict[str, Any] = {
+        "provider": provider,
+        "collection": collection,
+        "datetime": source.get("datetime"),
+        "cloud_cover": source.get("eo:cloud_cover"),
+    }
+    optional: dict[str, str | None] = {
+        "quicklook": _absolute_href(source.get("eodag:quicklook"))
+        or _absolute_href(preview.get("href")),
+        "download_link": _absolute_href(source.get("eodag:download_link")),
+        "stac_item": _absolute_href(self_link),
+    }
+    if provider == PC_PROVIDER and item_id:
+        optional["ndvi_tilejson"] = pc_ndvi_tilejson(collection, item_id)
+    properties.update({k: v for k, v in optional.items() if v is not None})
+    return {
+        "type": "Feature",
+        "id": item_id,
+        "geometry": product.get("geometry"),
+        "properties": properties,
+    }
+
+
+def _cache_key(inputs: EodagSearchInput, geometry: BaseGeometry) -> str:
+    payload = inputs.model_dump(
+        mode="json",
+        include={
+            "provider",
+            "collection",
+            "start_date",
+            "end_date",
+            "cloud_cover_max",
+            "limit",
+        },
+    )
+    payload["geometry"] = geometry.wkt
+    return json.dumps(payload, sort_keys=True)
+
+
+class EodagBackend:
+    """Searches EODAG providers; the gateway is created on first use."""
+
+    def __init__(self) -> None:
+        self._dag: EODataAccessGateway | None = None
+
+    def _gateway(self) -> EODataAccessGateway:
+        if self._dag is None:
+            self._dag = EODataAccessGateway()
+        return self._dag
+
+    def search(
+        self,
+        inputs: EodagSearchInput,
+        bbox: tuple[float, float, float, float],
+        polygon: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        """Search the provider and return a GeoJSON FeatureCollection dict.
+
+        Raises:
+            ProcessorExecuteError: When the collection is not offered by the
+                provider, the search parameters are rejected, or the provider
+                cannot be searched.
+        """
+        geometry = search_geometry(inputs.location_type, bbox, polygon)
+        key = _cache_key(inputs, geometry)
+        cached = _cache.get(key)
+        if cached is not None:
+            return cached
+
+        result = self._search_uncached(inputs, geometry)
+        _cache.set(key, result)
+        return result
+
+    def _search_uncached(
+        self, inputs: EodagSearchInput, geometry: BaseGeometry
+    ) -> dict[str, Any]:
+        filters: dict[str, Any] = {}
+        if inputs.cloud_cover_max is not None:
+            filters["eo:cloud_cover"] = inputs.cloud_cover_max
+        try:
+            results = self._gateway().search(
+                collection=inputs.collection,
+                start=inputs.start_date.isoformat(),
+                end=f"{inputs.end_date.isoformat()}T23:59:59Z",
+                geom=geometry,
+                provider=inputs.provider,
+                limit=inputs.limit,
+                raise_errors=True,
+                **filters,
+            )
+        except (
+            UnsupportedProvider,
+            UnsupportedCollection,
+            NoMatchingCollection,
+        ) as exc:
+            logger.warning(
+                "EODAG collection %s unavailable on %s: %s",
+                inputs.collection,
+                inputs.provider,
+                exc,
+            )
+            raise ProcessorExecuteError(
+                _("Collection {collection} is not available on {provider}.").format(
+                    collection=inputs.collection, provider=inputs.provider
+                )
+            ) from exc
+        except EodagValidationError as exc:
+            logger.warning("EODAG rejected the search parameters: %s", exc)
+            raise ProcessorExecuteError(
+                _("Invalid inputs: {errors}").format(errors=exc)
+            ) from exc
+        except EodagError as exc:
+            logger.error("EODAG search on %s failed: %s", inputs.provider, exc)
+            raise ProcessorExecuteError(
+                _("Provider {provider} could not be searched.").format(
+                    provider=inputs.provider
+                )
+            ) from exc
+
+        features = [
+            to_feature(product.as_dict(), inputs.provider, inputs.collection)
+            for product in results
+        ]
+        return {"type": "FeatureCollection", "features": features}
