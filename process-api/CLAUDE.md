@@ -13,6 +13,7 @@ Dockerfile's `i18n` build stage compiles the catalogs.
 | Process id | Processor | External source | Spec |
 | --- | --- | --- | --- |
 | `sentinel-fetch` | `eo_sentinel_fetch.py` | Copernicus openEO | [docs/SENTINEL_FETCH_PROCESS.md](docs/SENTINEL_FETCH_PROCESS.md) |
+| `eodag-search` | `eodag_search.py` | EODAG (Planetary Computer, CDSE, Earth Search) | [docs/EODAG_SEARCH_SPECS.md](docs/EODAG_SEARCH_SPECS.md) |
 | `lidar-fetch` | `quebec_lidar_fetch.py` | Quebec MRNF LiDAR tiles | [docs/LIDAR_QUERY_SPECS.md](docs/LIDAR_QUERY_SPECS.md) |
 | `lidar-flowpath` | `lidar_flowpath.py` (subclasses `LidarFetchProcessor`) | Quebec MRNF LiDAR tiles | [docs/LIDAR_FLOWPATH_SPECS.md](docs/LIDAR_FLOWPATH_SPECS.md) |
 | `weather-timeseries` | `weather_timeseries.py` | PAVICS THREDDS | [docs/CLIMATE_WEATHER_SPECS.md](docs/CLIMATE_WEATHER_SPECS.md) |
@@ -71,7 +72,8 @@ processes/
   asset_url_utils.py       Public COG / preview / TileJSON hrefs (see Outputs)
   jobs/                    schema (DDL), store (all job SQL), manager (pygeoapi), http (response rules)
   worker.py                process-worker entry: claim loop, one spawn child per job
-  climate_backend/ weather_backend/ eo_backend/ lidar_backend/ som_backend/
+  climate_backend/ weather_backend/ eo_backend/ eodag_backend/ lidar_backend/
+  som_backend/
   hydro_backend/           Terrain hydrology (fill, MFD, slope, LS) for lidar-flowpath
 config/
   pygeoapi-config.yaml     Server + process registry; ${HOST_*} filled by start.sh
@@ -120,8 +122,8 @@ Backends that call slow external services cache results in a module-level
   `Error executing process: …`) and status. It writes no job row, so it does
   not depend on the database.
 - **Async** (`Prefer: respond-async` on `sentinel-fetch`, `lidar-fetch`,
-  `lidar-flowpath` or `som-predict-soil`): the row is queued as `accepted`
-  with the inputs and the request locale. The answer is `201` plus
+  `lidar-flowpath`, `som-predict-soil` or `eodag-search`): the row is queued
+  as `accepted` with the inputs and the request locale. The answer is `201` plus
   `Location`, and `process-worker` runs the job (see `processes/jobs/`).
   Declare `async-execute` in a process's `jobControlOptions` only if its
   outputs are JSON: async results are stored as `jsonb` in the job row.

@@ -17,6 +17,7 @@ ENV PYGEOAPI_API_HOST=0.0.0.0
 ENV PYGEOAPI_CONFIG=/app/config/pygeoapi-config.yaml
 ENV PYGEOAPI_OPENAPI=/app/openapi/openapi.yaml
 ENV PYTHONPATH=/app:${PYTHONPATH}
+ENV EODAG_CFG_DIR=/tmp/eodag
 
 WORKDIR /app
 

@@ -87,6 +87,29 @@
       ]
     },
     {
+      "id": "eodag",
+      "category": "crop",
+      "type": "external",
+      "icon": "EO",
+      "org": "EODAG — CS GROUP",
+      "description": {
+        "fr": "Passerelle de recherche de produits d'observation de la Terre auprès de fournisseurs publics (Planetary Computer, Copernicus Data Space, Earth Search). Pour Sentinel-2 L2A sur Planetary Computer, ajoute des liens vers des tuiles NDVI rendues par Planetary Computer. Agri-SDSS ne télécharge ni ne calcule aucune donnée.",
+        "en": "Gateway that searches Earth observation products across public providers (Planetary Computer, Copernicus Data Space, Earth Search). For Sentinel-2 L2A on Planetary Computer, adds links to NDVI tiles rendered by Planetary Computer. Agri-SDSS downloads and computes nothing."
+      },
+      "license": { "label": "Copernicus Sentinel licence", "url": "https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice" },
+      "source": { "label": "eodag.readthedocs.io", "url": "https://eodag.readthedocs.io/en/stable/providers.html", "kind": "service", "formats": ["STAC"] },
+      "datasets": [
+        {
+          "name": { "fr": "Recherche de produits EO (EODAG)", "en": "EO product search (EODAG)" },
+          "years": { "fr": "Selon la collection et le fournisseur", "en": "Depends on collection and provider" },
+          "formats": [ { "label": "GeoJSON", "tag": "geojson" } ],
+          "match": [
+            { "api": "process", "idPattern": "^eodag-search$" }
+          ]
+        }
+      ]
+    },
+    {
       "id": "irda",
       "category": "soil",
       "type": "ingested",

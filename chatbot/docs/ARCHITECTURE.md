@@ -85,8 +85,9 @@ pinned tag.
 
 `execute_pygeoapi_process` sends `Prefer: respond-async`. A process without
 async support (`water-distance`, the climate processes…) answers `200`, and the
-tool returns that body. `sentinel-fetch`, `lidar-fetch` and `som-predict-soil`
-answer `201`: the tool takes the job id from the `Location` header and polls
+tool returns that body. Every async-capable process (listed in
+[process-api/CLAUDE.md](../../process-api/CLAUDE.md#execution-model)) answers
+`201`: the tool takes the job id from the `Location` header and polls
 `{PYGEOAPI_INTERNAL_URL}/jobs/<id>` every 3 s, never the public origin that
 header names, then returns the `/results` body. A `failed` job raises
 `ProcessJobFailed` with the job's message, which the loop hands to the model as
