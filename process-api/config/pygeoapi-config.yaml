@@ -82,6 +82,18 @@ resources:
     processor:
       name: processes.msc_observations.MSCObservationsProcessor
 
+  eodag-search:
+    type: process
+    title: Earth Observation Product Search (EODAG)
+    description: >
+      Searches Earth observation products over an area and date range on one public
+      EODAG provider (Planetary Computer, Copernicus Data Space or Earth Search).
+      Returns a GeoJSON FeatureCollection with one Feature per product. Planetary
+      Computer Sentinel-2 L2A products also carry an NDVI TileJSON link rendered by
+      the Planetary Computer data API.
+    processor:
+      name: processes.eodag_search.EodagSearchProcessor
+
   lidar-fetch:
     type: process
     title: Quebec LiDAR Derived Products Fetch

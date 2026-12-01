@@ -10,7 +10,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  Agri-SDSS\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-01 19:47+0000\n"
+"POT-Creation-Date: 2026-12-01 20:12+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: fr\n"
@@ -56,6 +56,7 @@ msgstr "« {field} » doit être fourni lorsque location_type vaut « {field} »
 
 #: process-api/processes/climate_indicators.py:94
 #: process-api/processes/climate_timeseries.py:88
+#: process-api/processes/eodag_search.py:76
 #: process-api/processes/lidar_flowpath.py:220
 #: process-api/processes/msc_observations.py:81
 #: process-api/processes/pedo_coverage.py:64
@@ -68,7 +69,8 @@ msgstr "Une erreur inattendue s'est produite lors de l'exécution de ce traiteme
 
 #: process-api/processes/climate_indicators.py:111
 #: process-api/processes/climate_timeseries.py:115
-#: process-api/processes/eodag_backend/search.py:210
+#: process-api/processes/eodag_backend/search.py:211
+#: process-api/processes/eodag_search.py:97
 #: process-api/processes/hydro_backend/field_grid.py:131
 #: process-api/processes/msc_observations.py:112
 #: process-api/processes/spatial_backend/models.py:70
@@ -560,12 +562,12 @@ msgstr "« model » est requis avec un jeu de données CMIP6"
 msgid "Provider {provider!r} is not allowed. Allowed: {allowed}"
 msgstr "Fournisseur {provider!r} non autorisé. Fournisseurs autorisés : {allowed}"
 
-#: process-api/processes/eodag_backend/search.py:203
+#: process-api/processes/eodag_backend/search.py:204
 #, python-brace-format
 msgid "Collection {collection} is not available on {provider}."
 msgstr "La collection {collection} n’est pas disponible chez {provider}."
 
-#: process-api/processes/eodag_backend/search.py:215
+#: process-api/processes/eodag_backend/search.py:216
 #, python-brace-format
 msgid "Provider {provider} could not be searched."
 msgstr "La recherche auprès du fournisseur {provider} a échoué."
