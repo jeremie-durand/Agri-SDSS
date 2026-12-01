@@ -10,6 +10,7 @@ import os
 import signal
 import subprocess
 import time
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -1372,7 +1373,10 @@ def test_execute_timeout_leaves_nothing_behind(
     timeout = mock_run.call_args.kwargs["timeout"]
     assert 0 < timeout <= LidarFetchProcessor.PROCESS_TIME_BUDGET_SECONDS < 600
     mock_post.assert_not_called()
-    assert os.listdir(tmp_path) == []
+    entries = os.listdir(tmp_path)
+    assert len(entries) == 1
+    assert entries[0].startswith("lidar_slope_")
+    assert entries[0].endswith(".tif.lock")
 
 
 # ---------------------------------------------------------------------------
@@ -1531,7 +1535,10 @@ def test_get_or_build_cog_exposes_the_cog_only_once_complete(
     assert seen["cog_existed_during_build"] is False
     with open(cog_path, "rb") as f:
         assert f.read() == b"complete"
-    assert os.listdir(tmp_path) == ["lidar_dtm_test.tif"]
+    assert sorted(os.listdir(tmp_path)) == [
+        "lidar_dtm_test.tif",
+        "lidar_dtm_test.tif.lock",
+    ]
 
 
 @pytest.mark.unit
@@ -1547,7 +1554,7 @@ def test_get_or_build_cog_removes_partial_file_on_failure(processor_instance, tm
     with pytest.raises(ProcessorExecuteError):
         processor_instance._get_or_build_cog(cog_path, "dtm", failing_build)
 
-    assert os.listdir(tmp_path) == []
+    assert os.listdir(tmp_path) == ["lidar_dtm_test.tif.lock"]
 
 
 @pytest.mark.unit
@@ -1568,7 +1575,11 @@ def test_get_or_build_cog_with_real_gdalwarp_yields_a_cog(processor_instance, tm
     with rasterio.open(cog_path) as src:
         assert src.driver == "GTiff"
         assert src.read(1).tolist() == [[1.0, 2.0], [3.0, 4.0]]
-    assert sorted(os.listdir(tmp_path)) == ["lidar_dtm_test.tif", "source.tif"]
+    assert sorted(os.listdir(tmp_path)) == [
+        "lidar_dtm_test.tif",
+        "lidar_dtm_test.tif.lock",
+        "source.tif",
+    ]
 
 
 @pytest.mark.unit
@@ -1616,7 +1627,10 @@ def test_worker_killed_mid_write_leaves_no_cog_and_next_call_rebuilds(
             worker.kill()
 
     assert worker.exitcode == -signal.SIGKILL
-    assert os.listdir(output_dir) == ["lidar_dtm_test.tif.partial"]
+    assert sorted(os.listdir(output_dir)) == [
+        "lidar_dtm_test.tif.lock",
+        "lidar_dtm_test.tif.partial",
+    ]
 
     processor_instance._get_or_build_cog(
         cog_path,
@@ -1628,7 +1642,10 @@ def test_worker_killed_mid_write_leaves_no_cog_and_next_call_rebuilds(
 
     with rasterio.open(cog_path) as src:
         assert src.read(1).tolist() == [[1.0, 2.0], [3.0, 4.0]]
-    assert os.listdir(output_dir) == ["lidar_dtm_test.tif"]
+    assert sorted(os.listdir(output_dir)) == [
+        "lidar_dtm_test.tif",
+        "lidar_dtm_test.tif.lock",
+    ]
 
 
 @pytest.mark.unit
@@ -1648,7 +1665,10 @@ def test_get_or_build_cog_overwrites_a_leftover_partial_file(
 
     with open(cog_path, "rb") as f:
         assert f.read() == b"fresh"
-    assert os.listdir(tmp_path) == ["lidar_dtm_test.tif"]
+    assert sorted(os.listdir(tmp_path)) == [
+        "lidar_dtm_test.tif",
+        "lidar_dtm_test.tif.lock",
+    ]
 
 
 @pytest.mark.unit
@@ -1668,6 +1688,78 @@ def test_get_or_build_cog_keeps_marker_on_cache_hit(processor_instance, tmp_path
 
     assert build_called == []
     assert os.path.exists(marker_path)
+    assert not os.path.exists(f"{cog_path}.lock")
+
+
+BUILD_SECONDS = 1.0
+
+
+def _build_concurrently(
+    processor: LidarFetchProcessor, cog_paths: list[str], runs_log: str
+) -> list[dict[str, float]]:
+    """Run _get_or_build_cog once per cog_path in forked children started
+    together, with a slow builder that logs each build it runs."""
+    context = multiprocessing.get_context("fork")
+    start_together = context.Barrier(len(cog_paths))
+
+    def slow_logging_build(output_path: str) -> None:
+        started = time.time()
+        time.sleep(BUILD_SECONDS)
+        with open(output_path, "wb") as f:
+            f.write(b"built")
+        with open(runs_log, "a") as log:
+            log.write(json.dumps({"start": started, "end": time.time()}) + "\n")
+
+    def run(cog_path: str) -> None:
+        start_together.wait(timeout=30)
+        processor._get_or_build_cog(cog_path, "dtm", slow_logging_build)
+
+    children = [context.Process(target=run, args=(path,)) for path in cog_paths]
+    try:
+        for child in children:
+            child.start()
+        for child in children:
+            child.join(timeout=60)
+    finally:
+        for child in children:
+            if child.is_alive():
+                child.kill()
+                child.join()
+    assert [child.exitcode for child in children] == [0] * len(children)
+    with open(runs_log) as log:
+        runs = [json.loads(line) for line in log]
+    return sorted(runs, key=lambda entry: entry["start"])
+
+
+@pytest.mark.unit
+def test_concurrent_builds_of_the_same_cog_build_once(
+    processor_instance: LidarFetchProcessor, tmp_path: Path
+) -> None:
+    """A sync request and an async job (or two workers) racing on one COG:
+    one builds it, the other waits and reuses it."""
+    cog_path = str(tmp_path / "lidar_dtm_test.tif")
+
+    runs = _build_concurrently(
+        processor_instance, [cog_path, cog_path], str(tmp_path / "runs.jsonl")
+    )
+
+    assert len(runs) == 1
+    with open(cog_path, "rb") as f:
+        assert f.read() == b"built"
+    assert not os.path.exists(f"{cog_path}.partial")
+
+
+@pytest.mark.unit
+def test_concurrent_builds_of_different_cogs_overlap(
+    processor_instance: LidarFetchProcessor, tmp_path: Path
+) -> None:
+    first, second = _build_concurrently(
+        processor_instance,
+        [str(tmp_path / "lidar_dtm_a.tif"), str(tmp_path / "lidar_dtm_b.tif")],
+        str(tmp_path / "runs.jsonl"),
+    )
+
+    assert second["start"] < first["end"]
 
 
 @pytest.mark.unit
