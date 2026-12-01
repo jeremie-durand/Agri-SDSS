@@ -148,11 +148,12 @@ def valid_output_products():
 
 
 @pytest.fixture
-def processor_instance():
-    """Create a SentinelFetchProcessor instance for testing."""
-
-    processor_def = {"name": "sentinel-fetch"}
-    return SentinelFetchProcessor(processor_def)
+def processor_instance(tmp_path: Path) -> SentinelFetchProcessor:
+    """A SentinelFetchProcessor writing to tmp_path, never to the real /data
+    mount that `docker compose run process-api` binds."""
+    instance = SentinelFetchProcessor({"name": "sentinel-fetch"})
+    instance.output_dir = str(tmp_path)
+    return instance
 
 
 @pytest.fixture
@@ -252,11 +253,11 @@ def test_process_outputs_defined():
 # ------------------------------------------
 # Test Processor Initialization
 # ------------------------------------------
-def test_processor_initialization(processor_instance):
+def test_processor_initialization() -> None:
     """Test processor initializes correctly."""
-    assert processor_instance is not None
-    assert processor_instance.output_dir == "/data"
-    assert hasattr(processor_instance, "execute")
+    processor = SentinelFetchProcessor({"name": "sentinel-fetch"})
+    assert processor.output_dir == "/data"
+    assert hasattr(processor, "execute")
 
 
 def test_repr(processor_instance):

@@ -18,7 +18,9 @@ pytestmark = pytest.mark.unit
 HOLD_SECONDS = 1.0
 
 
-def _hold_concurrently(lock_paths: list[Path], runs_log: Path) -> list[dict]:
+def _hold_concurrently(
+    lock_paths: list[Path], runs_log: Path
+) -> list[dict[str, float]]:
     ctx = multiprocessing.get_context("spawn")
     start_together = ctx.Barrier(len(lock_paths))
     children = [
@@ -43,7 +45,7 @@ def _hold_concurrently(lock_paths: list[Path], runs_log: Path) -> list[dict]:
     return sorted(runs, key=lambda run: run["start"])
 
 
-def test_same_path_holders_do_not_overlap(tmp_path):
+def test_same_path_holders_do_not_overlap(tmp_path: Path) -> None:
     lock_path = tmp_path / "a.lock"
 
     first, second = _hold_concurrently([lock_path, lock_path], tmp_path / "runs.jsonl")
@@ -51,7 +53,7 @@ def test_same_path_holders_do_not_overlap(tmp_path):
     assert second["start"] >= first["end"]
 
 
-def test_different_paths_overlap(tmp_path):
+def test_different_paths_overlap(tmp_path: Path) -> None:
     first, second = _hold_concurrently(
         [tmp_path / "a.lock", tmp_path / "b.lock"], tmp_path / "runs.jsonl"
     )
@@ -59,7 +61,7 @@ def test_different_paths_overlap(tmp_path):
     assert second["start"] < first["end"]
 
 
-def test_lock_file_is_kept_after_release(tmp_path):
+def test_lock_file_is_kept_after_release(tmp_path: Path) -> None:
     lock_path = tmp_path / "a.lock"
 
     with exclusive_file_lock(lock_path):
@@ -68,7 +70,7 @@ def test_lock_file_is_kept_after_release(tmp_path):
     assert lock_path.exists()
 
 
-def test_killed_holder_does_not_block_the_next_taker(tmp_path):
+def test_killed_holder_does_not_block_the_next_taker(tmp_path: Path) -> None:
     """The kernel drops a dead holder's lock: a non-blocking take succeeds
     instead of raising BlockingIOError."""
     lock_path = tmp_path / "a.lock"

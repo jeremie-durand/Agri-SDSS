@@ -1345,7 +1345,7 @@ def test_execute_gdal_failure_raises(
 
 
 @pytest.mark.mocked
-def test_execute_timeout_leaves_nothing_behind(
+def test_execute_timeout_caches_and_publishes_nothing(
     processor_instance, sample_farm_geometry, tmp_path
 ):
     """A product that runs out of time is neither cached nor published, and
