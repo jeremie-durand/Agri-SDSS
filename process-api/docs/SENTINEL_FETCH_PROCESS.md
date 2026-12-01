@@ -99,6 +99,15 @@ A cached COG is reused whenever its file exists, so each one is written under a
 `.tif.partial` name and renamed only once `gdalwarp` succeeds: an interrupted
 or failed conversion never leaves a truncated COG to be served on the next call.
 
+Each product COG is built under an exclusive lock on `<cog>.tif.lock`, held from
+the cache check through the openEO batch job, the download and the conversion.
+When two runs need the same missing product at once (a sync request and an
+async job, or two `process-worker` replicas), only one openEO batch job runs:
+the other run waits, then reuses the COG. Different products never wait for
+each other, and a killed run releases its lock. The empty `.lock` files stay
+beside the COGs; remove one together with its COG, and only when no run is
+building that COG. The lock holds between processes on one host only.
+
 ---
 
 ## Examples

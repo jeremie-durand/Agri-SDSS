@@ -10,6 +10,7 @@ import os
 import signal
 import time
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -147,11 +148,12 @@ def valid_output_products():
 
 
 @pytest.fixture
-def processor_instance():
-    """Create a SentinelFetchProcessor instance for testing."""
-
-    processor_def = {"name": "sentinel-fetch"}
-    return SentinelFetchProcessor(processor_def)
+def processor_instance(tmp_path: Path) -> SentinelFetchProcessor:
+    """A SentinelFetchProcessor writing to tmp_path, never to the real /data
+    mount that `docker compose run process-api` binds."""
+    instance = SentinelFetchProcessor({"name": "sentinel-fetch"})
+    instance.output_dir = str(tmp_path)
+    return instance
 
 
 @pytest.fixture
@@ -251,11 +253,11 @@ def test_process_outputs_defined():
 # ------------------------------------------
 # Test Processor Initialization
 # ------------------------------------------
-def test_processor_initialization(processor_instance):
+def test_processor_initialization() -> None:
     """Test processor initializes correctly."""
-    assert processor_instance is not None
-    assert processor_instance.output_dir == "/data"
-    assert hasattr(processor_instance, "execute")
+    processor = SentinelFetchProcessor({"name": "sentinel-fetch"})
+    assert processor.output_dir == "/data"
+    assert hasattr(processor, "execute")
 
 
 def test_repr(processor_instance):
@@ -1305,9 +1307,10 @@ def test_execute_requires_openeo_token(processor_instance, sample_farm_geometry)
 # Test OpenEO Authentication
 # ------------------------------------------
 def test_openeo_authentication_auto_load_success(
-    processor_instance, sample_farm_geometry, mock_openeo_connection
+    processor_instance, sample_farm_geometry, mock_openeo_connection, tmp_path
 ):
     """Test successful authentication via auto-load from persistent storage."""
+    processor_instance.output_dir = str(tmp_path)
     data = {
         "farm_geometry": sample_farm_geometry,
         "temporal_extent": ["2024-06-01", "2024-08-31"],
@@ -1341,9 +1344,10 @@ def test_openeo_authentication_auto_load_success(
 
 
 def test_openeo_authentication_called(
-    processor_instance, sample_farm_geometry, mock_openeo_connection
+    processor_instance, sample_farm_geometry, mock_openeo_connection, tmp_path
 ):
     """Test that OpenEO OIDC authentication is called."""
+    processor_instance.output_dir = str(tmp_path)
     data = {
         "farm_geometry": sample_farm_geometry,
         "temporal_extent": ["2024-06-01", "2024-08-31"],
@@ -1779,6 +1783,7 @@ def test_full_execution_flow_with_geometry(
     tmp_path,
 ):
     """Test full execution flow with farm geometry."""
+    processor_instance.output_dir = str(tmp_path)
 
     data = {
         "farm_geometry": sample_farm_geometry_small,
@@ -1812,6 +1817,7 @@ def test_full_execution_flow_with_farm_id(
     tmp_path,
 ):
     """Test full execution flow with farm ID."""
+    processor_instance.output_dir = str(tmp_path)
     data = {
         "farm_id": 4,
         "temporal_extent": valid_temporal_extent,
@@ -3228,6 +3234,63 @@ def test_generate_assets_fresh_download_publishes_a_public_href(
         "https://agri-sdss.duckdns.org/cog"
         "/sentinel2_farm_4_ndvi_2024-06-01_2024-08-31.tif"
     )
+
+
+def test_concurrent_runs_for_the_same_product_run_one_openeo_job(
+    processor_instance: SentinelFetchProcessor, tmp_path: Path
+) -> None:
+    """Two runs racing on one product COG: one runs the openEO batch job, the
+    other waits for it and reuses the COG."""
+    processor_instance.output_dir = str(tmp_path)
+    downloads_log = tmp_path / "downloads.jsonl"
+    context = multiprocessing.get_context("fork")
+    start_together = context.Barrier(2)
+
+    def slow_download(output_path: str) -> None:
+        time.sleep(1.0)
+        _write_sentinel_test_raster(output_path)
+        with downloads_log.open("a") as log:
+            log.write(json.dumps({"pid": os.getpid()}) + "\n")
+
+    product_cube = MagicMock()
+    job = product_cube.mask_polygon.return_value.execute_batch.return_value
+    job.download_result.side_effect = slow_download
+
+    def run(result_path: str) -> None:
+        start_together.wait(timeout=30)
+        assets = processor_instance._generate_assets(
+            MagicMock(),
+            {"type": "Polygon", "coordinates": [[[0, 0], [0, 1], [1, 1], [0, 0]]]},
+            ["ndvi"],
+            "mean",
+            ["2024-06-01", "2024-08-31"],
+            "farm_4",
+        )
+        Path(result_path).write_text(json.dumps(assets["ndvi"]["href"]))
+
+    results = [tmp_path / "result_a.json", tmp_path / "result_b.json"]
+    with patch.object(
+        processor_instance, "_calculate_product", return_value=product_cube
+    ):
+        children = [
+            context.Process(target=run, args=(str(result),)) for result in results
+        ]
+        try:
+            for child in children:
+                child.start()
+            for child in children:
+                child.join(timeout=60)
+        finally:
+            for child in children:
+                if child.is_alive():
+                    child.kill()
+                    child.join()
+
+    assert [child.exitcode for child in children] == [0, 0]
+    assert len(downloads_log.read_text().splitlines()) == 1
+    hrefs = {json.loads(result.read_text()) for result in results}
+    assert len(hrefs) == 1
+    assert hrefs.pop().endswith("/sentinel2_farm_4_ndvi_2024-06-01_2024-08-31.tif")
 
 
 # ------------------------------------------

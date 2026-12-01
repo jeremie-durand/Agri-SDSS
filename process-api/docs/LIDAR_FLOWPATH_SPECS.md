@@ -101,6 +101,12 @@ summary. `ALGORITHM_VERSION` in
 old layers are never served. As for `lidar-fetch`, nothing is deleted; a
 field takes a few MB.
 
+Each layer COG is written under the same per-COG lock as `lidar-fetch`
+(`<cog>.tif.lock`, see [LIDAR_QUERY_SPECS.md](LIDAR_QUERY_SPECS.md)), so two
+concurrent runs for one field write each layer once. Both runs still warp the
+terrain and compute the hydrology; the second one then reuses the layers the
+first wrote.
+
 ### STAC
 
 One item per layer in the **`lidar_flowpath`** collection (created on first

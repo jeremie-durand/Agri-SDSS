@@ -31,6 +31,7 @@ from agri_i18n import _
 
 from .asset_url_utils import cog_href, preview_href, tilejson_href
 from .config import ApiConfig, DatabaseConfig, FarmConfig, StorageConfig
+from .file_lock import exclusive_file_lock
 from .lidar_backend.quebec_lidar_config import VALID_PRODUCTS
 from .lidar_backend.quebec_lidar_tile_index import LidarTileIndex
 from .quebec_lidar_fetch_metadata import PROCESS_METADATA
@@ -79,6 +80,7 @@ class LidarFetchProcessor(BaseProcessor):
     COG_OVERVIEW_RESAMPLING: str = "NEAREST"
     # Not ".tif": raster-api's /collections lists every *.tif in /data.
     PARTIAL_COG_SUFFIX: str = ".partial"
+    COG_LOCK_SUFFIX: str = ".lock"
     # Shared by every GDAL call of one request.
     PROCESS_TIME_BUDGET_SECONDS: int = 570
 
@@ -451,21 +453,35 @@ class LidarFetchProcessor(BaseProcessor):
         Rebuilding invalidates any cached STAC-publish marker for the same
         path, so a stale item describing the previous raster isn't served
         by _add_product_asset.
+
+        A missing COG is built under an exclusive lock on <cog>.lock, so
+        concurrent runs on the same host build it once: the others wait,
+        find the COG and reuse it. Only the lock holder touches the fixed
+        partial path, so a killed holder's leftover is overwritten by the
+        next build.
         """
-        if os.path.exists(cog_path):
-            logger.info(
-                "Cache hit: reusing existing COG for '%s': %s", product, cog_path
-            )
+        if self._reuse_cached_cog(cog_path, product):
             return
 
-        partial_path = f"{cog_path}{self.PARTIAL_COG_SUFFIX}"
-        try:
-            build(partial_path)
-            os.replace(partial_path, cog_path)
-        finally:
-            if os.path.exists(partial_path):
-                os.remove(partial_path)
-        self._invalidate_stac_marker(cog_path)
+        with exclusive_file_lock(f"{cog_path}{self.COG_LOCK_SUFFIX}"):
+            if self._reuse_cached_cog(cog_path, product):
+                return
+            partial_path = f"{cog_path}{self.PARTIAL_COG_SUFFIX}"
+            try:
+                build(partial_path)
+                os.replace(partial_path, cog_path)
+            finally:
+                if os.path.exists(partial_path):
+                    os.remove(partial_path)
+            self._invalidate_stac_marker(cog_path)
+
+    @staticmethod
+    def _reuse_cached_cog(cog_path: str, product: str) -> bool:
+        """Return True, logging the cache hit, when cog_path already exists."""
+        if not os.path.exists(cog_path):
+            return False
+        logger.info("Cache hit: reusing existing COG for '%s': %s", product, cog_path)
+        return True
 
     def _clip_and_convert_to_cog(
         self,

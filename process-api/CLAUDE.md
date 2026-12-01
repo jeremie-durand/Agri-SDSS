@@ -180,6 +180,11 @@ Backends that call slow external services cache results in a module-level
   public `/stac-api/` path is read-only and rejects writes with 403. With
   `STAC_PUBLISH_ENABLED=false` they send nothing to the STAC API and write no
   publish marker; the results are unchanged.
+- COG writers take a per-COG `flock` on `<cog>.tif.lock` through
+  `processes/file_lock.py` (`_get_or_build_cog` for LiDAR, `_generate_assets`
+  for Sentinel), so concurrent runs on one host build each COG once. Keep
+  every write to the fixed `.partial` path, and its rename onto the COG,
+  inside that lock. Lock files are never deleted by the code.
 - Build every public href with `asset_url_utils.py`. `COG_ROUTE` is one of the
   four `/cog` copies guarded by `test/test_cog_route_consistency.py`, and
   `RASTER_API_DATA_DIR = "/data"` must match raster-api's mount (see

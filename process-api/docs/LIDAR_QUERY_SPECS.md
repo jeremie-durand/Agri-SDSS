@@ -98,6 +98,14 @@ published for that product, and the process returns a `ProcessorExecuteError` as
 smaller area or fewer products. COGs are written under a `.tif.partial` name and renamed only
 once complete, so an interrupted run never leaves a cached COG behind.
 
+**Concurrent runs:** each COG is built under an exclusive lock on `<cog>.tif.lock`. When two
+runs need the same missing COG at once (a sync request and an async job, or two
+`process-worker` replicas), one builds it and the other waits, then reuses it. Builds of
+different COGs never wait for each other. A killed run releases its lock, and the next run
+rebuilds the COG. The empty `.lock` files stay beside the COGs; remove one together with its
+COG, and only when no run is building that COG. The lock holds between processes on one
+host only, not across hosts or on NFS.
+
 ---
 
 ## Process Outputs
