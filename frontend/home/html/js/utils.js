@@ -98,3 +98,12 @@ export function bboxAreaHa(bounds) {
     const latRad = (bounds.getNorth() + bounds.getSouth()) / 2 * Math.PI / 180;
     return dlat * 111320 * dlon * 111320 * Math.cos(latRad) / 10000;
 }
+
+export function findParcelAtPoint(features, lng, lat, turfLib) {
+    if (!features || !features.length) return null;
+    const pt = turfLib.point([lng, lat]);
+    const match = features.find(function(f) {
+        try { return turfLib.booleanPointInPolygon(pt, f); } catch (_) { return false; }
+    });
+    return match || null;
+}
