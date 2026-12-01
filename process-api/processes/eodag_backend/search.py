@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import date
 from typing import Any
 from urllib.parse import urlencode
 
@@ -172,20 +173,35 @@ class EodagBackend:
         _cache.set(key, result)
         return result
 
-    def _search_uncached(
-        self, inputs: EodagSearchInput, geometry: BaseGeometry
-    ) -> dict[str, Any]:
+    def search_products(
+        self,
+        *,
+        collection: str,
+        provider: str,
+        geometry: BaseGeometry,
+        start: date,
+        end: date,
+        cloud_cover_max: float | None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Search the provider and return the raw EODAG product dicts.
+
+        Raises:
+            ProcessorExecuteError: When the collection is not offered by the
+                provider, the search parameters are rejected, or the provider
+                cannot be searched.
+        """
         filters: dict[str, Any] = {}
-        if inputs.cloud_cover_max is not None:
-            filters["eo:cloud_cover"] = inputs.cloud_cover_max
+        if cloud_cover_max is not None:
+            filters["eo:cloud_cover"] = cloud_cover_max
         try:
             results = self._gateway().search(
-                collection=inputs.collection,
-                start=inputs.start_date.isoformat(),
-                end=f"{inputs.end_date.isoformat()}T23:59:59Z",
+                collection=collection,
+                start=start.isoformat(),
+                end=f"{end.isoformat()}T23:59:59Z",
                 geom=geometry,
-                provider=inputs.provider,
-                limit=inputs.limit,
+                provider=provider,
+                limit=limit,
                 raise_errors=True,
                 **filters,
             )
@@ -196,13 +212,13 @@ class EodagBackend:
         ) as exc:
             logger.warning(
                 "EODAG collection %s unavailable on %s: %s",
-                inputs.collection,
-                inputs.provider,
+                collection,
+                provider,
                 exc,
             )
             raise ProcessorExecuteError(
                 _("Collection {collection} is not available on {provider}.").format(
-                    collection=inputs.collection, provider=inputs.provider
+                    collection=collection, provider=provider
                 )
             ) from exc
         except EodagValidationError as exc:
@@ -211,15 +227,28 @@ class EodagBackend:
                 _("Invalid inputs: {errors}").format(errors=exc)
             ) from exc
         except EodagError as exc:
-            logger.error("EODAG search on %s failed: %s", inputs.provider, exc)
+            logger.error("EODAG search on %s failed: %s", provider, exc)
             raise ProcessorExecuteError(
                 _("Provider {provider} could not be searched.").format(
-                    provider=inputs.provider
+                    provider=provider
                 )
             ) from exc
+        return [product.as_dict() for product in results]
 
+    def _search_uncached(
+        self, inputs: EodagSearchInput, geometry: BaseGeometry
+    ) -> dict[str, Any]:
+        products = self.search_products(
+            collection=inputs.collection,
+            provider=inputs.provider,
+            geometry=geometry,
+            start=inputs.start_date,
+            end=inputs.end_date,
+            cloud_cover_max=inputs.cloud_cover_max,
+            limit=inputs.limit,
+        )
         features = [
-            to_feature(product.as_dict(), inputs.provider, inputs.collection)
-            for product in results
+            to_feature(product, inputs.provider, inputs.collection)
+            for product in products
         ]
         return {"type": "FeatureCollection", "features": features}

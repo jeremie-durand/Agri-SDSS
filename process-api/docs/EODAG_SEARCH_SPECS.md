@@ -12,7 +12,9 @@ To produce vegetation-index COGs stored in the platform, use
 [`sentinel-fetch`](SENTINEL_FETCH_PROCESS.md).
 
 **Implementation:** [eodag_search.py](../processes/eodag_search.py) and
-[eodag_backend/](../processes/eodag_backend/)
+[eodag_backend/](../processes/eodag_backend/). `EodagBackend.search_products()`
+returns the raw EODAG products, with the same error mapping, for backends that
+need properties the curated Features leave out.
 
 ---
 

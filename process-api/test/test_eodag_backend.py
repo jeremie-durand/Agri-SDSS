@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -393,3 +394,58 @@ def test_failed_search_is_not_cached(gateway: MagicMock) -> None:
     with pytest.raises(ProcessorExecuteError):
         _search()
     assert _search()["features"] == []
+
+
+# ---------------------------------------------------------------------------
+# Raw product search
+# ---------------------------------------------------------------------------
+
+
+def _search_products(**overrides: Any) -> list[dict[str, Any]]:
+    kwargs: dict[str, Any] = {
+        "collection": "S2_MSI_L2A",
+        "provider": "planetary_computer",
+        "geometry": shape(FOOTPRINT),
+        "start": date(2025, 4, 1),
+        "end": date(2025, 10, 31),
+        "cloud_cover_max": 80,
+        "limit": 51,
+    }
+    kwargs.update(overrides)
+    return EodagBackend().search_products(**kwargs)
+
+
+@pytest.mark.mocked
+def test_search_products_passes_search_arguments(gateway: MagicMock) -> None:
+    _search_products()
+    kwargs = gateway.return_value.search.call_args.kwargs
+    assert kwargs["collection"] == "S2_MSI_L2A"
+    assert kwargs["provider"] == "planetary_computer"
+    assert kwargs["start"] == "2025-04-01"
+    assert kwargs["end"] == "2025-10-31T23:59:59Z"
+    assert kwargs["limit"] == 51
+    assert kwargs["raise_errors"] is True
+    assert kwargs["eo:cloud_cover"] == 80
+    assert kwargs["geom"].equals(shape(FOOTPRINT))
+
+
+@pytest.mark.mocked
+def test_search_products_omits_cloud_cover_when_not_set(gateway: MagicMock) -> None:
+    _search_products(cloud_cover_max=None)
+    assert "eo:cloud_cover" not in gateway.return_value.search.call_args.kwargs
+
+
+@pytest.mark.mocked
+def test_search_products_returns_raw_dicts(gateway: MagicMock) -> None:
+    product = _pc_product()
+    product["properties"]["s2:processing_baseline"] = 5.11
+    gateway.return_value.search.return_value = [_FakeProduct(product)]
+    assert _search_products() == [product]
+
+
+@pytest.mark.mocked
+def test_search_products_maps_provider_errors(gateway: MagicMock) -> None:
+    gateway.return_value.search.side_effect = RequestError("down")
+    with agri_i18n.use_locale("en"), pytest.raises(ProcessorExecuteError) as exc:
+        _search_products()
+    assert str(exc.value) == "Provider planetary_computer could not be searched."
