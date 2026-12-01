@@ -1,5 +1,5 @@
 import { map, vectorState, somContext } from './state.js';
-import { getColorForCollection, apiFetch } from './utils.js';
+import { getColorForCollection, apiFetch, findParcelAtPoint } from './utils.js';
 import { openSomModal } from './som.js';
 import { showHoverHint, hideHoverHint } from './hover-hint.js';
 import { config } from './config.js';
@@ -63,10 +63,7 @@ function buildVectorTileLayer(collectionId, color) {
                 const features = fc.features || [];
                 let match = null;
                 try {
-                    const pt = turf.point([e.latlng.lng, e.latlng.lat]);
-                    match = features.find(function(f) {
-                        try { return turf.booleanPointInPolygon(pt, f); } catch(_) { return false; }
-                    }) || features[0];
+                    match = findParcelAtPoint(features, e.latlng.lng, e.latlng.lat, turf);
                 } catch(err) {
                     console.warn('Exact parcel lookup skipped, turf unavailable:', err);
                 }
