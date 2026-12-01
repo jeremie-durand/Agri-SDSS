@@ -69,7 +69,7 @@ What needs a rebuild:
   exact `location = /stac-api/search` that also allows `POST`. Do not loosen
   it; add an exact-match location for any new read-only `POST`. See
   [stac-api/CLAUDE.md](../../stac-api/CLAUDE.md#security).
-- The chatbot backend is proxied only for `/api/*`, `/sdss/*` and three root
+- The chatbot backend is proxied only for `/api/*`, `/sdss/*` and a few root
   JSON documents. `chatbot/overrides/frontend/nginx.conf` mirrors these blocks
   and their timeouts, so change both together.
 - Timeouts are sized to the backends: `/api` and `/sdss` 600 s (LLM tool
@@ -82,7 +82,7 @@ What needs a rebuild:
 - `/cog/<file>.tif` is served statically from `./data/output/raster_cog`,
   mounted at `/usr/share/nginx/cog`. The regex admits only `.tif`/`.tiff`, and
   the location is rate-limited. The route string and the mount are one of the
-  four `/cog` copies, so run `make test-repo-consistency` after touching
+  `/cog` copies, so run `make test-repo-consistency` after touching
   either.
 - **CORS has one owner per location**, because browsers reject a response with
   two `Access-Control-Allow-Origin` values. stac-api (`CORS_ORIGINS`),
@@ -165,12 +165,12 @@ What needs a rebuild:
 non-minified `.js` file of `html/js` with the real ES module linker without
 running any of them, so an import of a missing export or module fails the test
 the way it blanks the map in the browser. It does not check behaviour, apart
-from five small tests: `map-i18n.test.mjs` (see [Language](#language-fren)),
+from a few small tests: `map-i18n.test.mjs` (see [Language](#language-fren)),
 `map-zoom.test.mjs` (`formatZoom`), `parcel-match.test.mjs`
 (`findParcelAtPoint` returns the parcel containing the click or `null`, never
 a neighbour, with the vendored turf), `chatbot-layout.test.mjs`
 (`nav-inject.js` publishes `--sdss-nav-height`, and `chatbot-bridge.js` reads
-it and overrides the six upstream full-height containers) and
+it and overrides the upstream full-height containers) and
 `vendored-csp.test.mjs` (no `eval` or `Function` in `html/js/*.min.js`, and
 turf exposes `point`, `booleanPointInPolygon` and `area`).
 `make test-all` (CI) runs it. The classic scripts in `html/js` (loaded with a
