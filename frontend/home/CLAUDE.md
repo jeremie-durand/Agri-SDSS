@@ -113,7 +113,11 @@ What needs a rebuild:
   `/raster-api/`, `/stac-api/`, `/process-api/`, `/aac-identify/`). Never use a
   service host or port.
 - `chart.umd.min.js` and `turf.min.js` are vendored minified builds. Replace
-  them wholesale; never edit them.
+  them wholesale; never edit them. `turf.min.js` is `@turf/turf` 7.4.0 from
+  jsDelivr (`sha256-XbXdpQIQ+g8lOUZyODukoub83jyela4OIdYtMn/GbQU=`). A
+  replacement must not use `eval` or `new Function`: Caddy's CSP has no
+  `'unsafe-eval'`, so such a build loads half-initialised in the browser.
+  `test/vendored-csp.test.mjs` checks this.
 - `data-catalog.js` drives `/data` from `catalog.json` plus the live
   collection lists.
 - `leaflet-offline-sw.js` caches only `/raster-api/` tiles. Keep other APIs out
@@ -161,10 +165,12 @@ What needs a rebuild:
 non-minified `.js` file of `html/js` with the real ES module linker without
 running any of them, so an import of a missing export or module fails the test
 the way it blanks the map in the browser. It does not check behaviour, apart
-from three small tests: `map-i18n.test.mjs` (see [Language](#language-fren)),
-`map-zoom.test.mjs` (`formatZoom`) and `chatbot-layout.test.mjs`
+from four small tests: `map-i18n.test.mjs` (see [Language](#language-fren)),
+`map-zoom.test.mjs` (`formatZoom`), `chatbot-layout.test.mjs`
 (`nav-inject.js` publishes `--sdss-nav-height`, and `chatbot-bridge.js` reads
-it and overrides the six upstream full-height containers).
+it and overrides the six upstream full-height containers) and
+`vendored-csp.test.mjs` (no `eval` or `Function` in `html/js/*.min.js`, and
+turf exposes `point`, `booleanPointInPolygon` and `area`).
 `make test-all` (CI) runs it. The classic scripts in `html/js` (loaded with a
 plain `<script src>`, injected by `sub_filter`, or the service worker) are
 parsed as modules too, so they must also be valid module code (strict mode).

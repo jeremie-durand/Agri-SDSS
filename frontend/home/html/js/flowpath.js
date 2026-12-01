@@ -18,6 +18,7 @@ const TEXT = {
         error: 'Erreur',
         noField: 'Aucune parcelle sélectionnée',
         approximate: 'Contour exact de la parcelle indisponible : le calcul demande le polygone de la parcelle',
+        aacUnsupported: 'Sélectionnez une parcelle BDPPAD pour calculer l’écoulement et le facteur LS',
         noTiles: 'Aucune tuile LS dans la réponse',
         legend: 'Facteur LS (RUSLE)',
         slope: 'Pente moyenne',
@@ -32,6 +33,7 @@ const TEXT = {
         error: 'Error',
         noField: 'No field selected',
         approximate: 'Exact field outline unavailable: the computation needs the field polygon',
+        aacUnsupported: 'Select a BDPPAD parcel to compute flow paths and the LS factor',
         noTiles: 'No LS tiles in the response',
         legend: 'LS factor (RUSLE)',
         slope: 'Mean slope',
@@ -77,10 +79,11 @@ function renderStatus() {
         return;
     }
     const text = t();
-    status.textContent = statusState.error
-        ? `${text.error}${text.sep}${statusState.error}`
+    const error = statusState.errorKey ? text[statusState.errorKey] : statusState.error;
+    status.textContent = error
+        ? `${text.error}${text.sep}${error}`
         : text[statusState.key];
-    status.className = statusState.error ? 'som-field__status error' : 'som-field__status';
+    status.className = error ? 'som-field__status error' : 'som-field__status';
 }
 
 function renderLegend() {
@@ -130,12 +133,13 @@ export async function runFlowpath() {
     const btn = el('somFlowpathRun');
     const feature = somContext.feature;
     if (!feature || !feature.geometry) {
-        statusState = { error: t().noField };
+        statusState = { errorKey: 'noField' };
         renderStatus();
         return;
     }
     if (feature.approximate) {
-        statusState = { error: t().approximate };
+        const fromAac = (somContext.collectionId || '').startsWith('aac_');
+        statusState = { errorKey: fromAac ? 'aacUnsupported' : 'approximate' };
         renderStatus();
         return;
     }

@@ -60,10 +60,16 @@ function buildVectorTileLayer(collectionId, color) {
                     if (areaStatus) areaStatus.textContent = '';
                     return;
                 }
-                const pt = turf.point([e.latlng.lng, e.latlng.lat]);
-                const match = (fc.features || []).find(function(f) {
-                    try { return turf.booleanPointInPolygon(pt, f); } catch(_) { return false; }
-                }) || (fc.features || [])[0];
+                const features = fc.features || [];
+                let match = null;
+                try {
+                    const pt = turf.point([e.latlng.lng, e.latlng.lat]);
+                    match = features.find(function(f) {
+                        try { return turf.booleanPointInPolygon(pt, f); } catch(_) { return false; }
+                    }) || features[0];
+                } catch(err) {
+                    console.warn('Exact parcel lookup skipped, turf unavailable:', err);
+                }
                 if (match && somContext.feature === snap) {
                     somContext.feature = match;
                     // sendFeatureContext(collectionId, match, center);
