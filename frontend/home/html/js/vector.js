@@ -41,7 +41,7 @@ function buildVectorTileLayer(collectionId, color) {
         if (!parcelBounds) parcelBounds = L.latLng(e.latlng).toBounds(500);
 
         const parcelGeom = { type: 'Polygon', coordinates: [[[parcelBounds.getWest(), parcelBounds.getSouth()], [parcelBounds.getEast(), parcelBounds.getSouth()], [parcelBounds.getEast(), parcelBounds.getNorth()], [parcelBounds.getWest(), parcelBounds.getNorth()], [parcelBounds.getWest(), parcelBounds.getSouth()]]] };
-        const feature = { id: featureId, properties: props, type: 'Feature', geometry: parcelGeom };
+        const feature = { id: featureId, properties: props, type: 'Feature', geometry: parcelGeom, approximate: true };
         const layer = { getBounds: function() { return parcelBounds; } };
 
         // sendFeatureContext(collectionId, feature, center);
@@ -60,10 +60,16 @@ function buildVectorTileLayer(collectionId, color) {
                     if (areaStatus) areaStatus.textContent = '';
                     return;
                 }
-                const pt = turf.point([e.latlng.lng, e.latlng.lat]);
-                const match = (fc.features || []).find(function(f) {
-                    try { return turf.booleanPointInPolygon(pt, f); } catch(_) { return false; }
-                }) || (fc.features || [])[0];
+                const features = fc.features || [];
+                let match = null;
+                try {
+                    const pt = turf.point([e.latlng.lng, e.latlng.lat]);
+                    match = features.find(function(f) {
+                        try { return turf.booleanPointInPolygon(pt, f); } catch(_) { return false; }
+                    }) || features[0];
+                } catch(err) {
+                    console.warn('Exact parcel lookup skipped, turf unavailable:', err);
+                }
                 if (match && somContext.feature === snap) {
                     somContext.feature = match;
                     // sendFeatureContext(collectionId, match, center);
