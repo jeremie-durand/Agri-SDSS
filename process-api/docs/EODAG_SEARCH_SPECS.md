@@ -31,6 +31,11 @@ allowed, and no `EODAG__*` credential is configured.
 A `cop_dataspace` `download_link` needs the user's own Copernicus account.
 Agri-SDSS does not follow it.
 
+Sentinel products are under the
+[Copernicus Sentinel licence](https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice).
+Other collections carry their provider's licence (for example USGS terms for
+Landsat).
+
 ---
 
 ## Collections
