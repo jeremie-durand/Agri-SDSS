@@ -35,7 +35,8 @@ replaces upstream, a new path is additive.
 - `overrides/frontend/nginx.conf` is the only file that replaces upstream.
 - Change upstream behaviour without shadowing it:
   - wrap it at startup, as `sdss_main.py` does (mounts `/sdss`, adds
-    `LocaleASGIMiddleware`, hoists CORS outside the API-key middleware);
+    `LocaleASGIMiddleware`, hoists CORS outside the API-key middleware, gates
+    upstream's feature lookup on public collections);
   - patch data at import, as `sitecustomize.py` does (MODIS NDVI rescale);
   - route Agri-SDSS–specific flows through `/sdss/*` instead of upstream's
     router agent;
@@ -81,6 +82,7 @@ overrides/backend/           Copied to /app (upstream container-app/ root)
   entrypoint.sh              Starts Ollama only if LLM_BASE_URL is :11434; runs uvicorn
   sdss_main.py               uvicorn target (sdss_main:app) — wraps upstream app
   sdss_api.py                POST /sdss/query: OpenAI-compatible tool-calling loop
+  public_collections.py      Public collection prefixes + gate on upstream's feature lookup
   tools_registry.py          process-api tool functions + unimplemented stubs
   sitecustomize.py           Import-time patch of upstream render configs
   tools/                     Pure helpers (region bbox, land-use, SOM wrapper)
@@ -104,6 +106,17 @@ test/                        Copied to /app/chatbot/test in the test image
   `som-predict-soil` and `som-field-match` stay off it because they return
   private field data. An unlisted id gets a translated refusal and no request.
   A new process stays hidden until someone adds it on purpose.
+- Upstream's `/api/query` can route a message to `gis_feature_query`, which
+  fetches a vector-api feature and puts its attributes in the LLM prompt.
+  `sdss_main.py` wraps `routers.query.classify_router_action` with
+  `public_collections.gate_feature_lookup`: a collection outside
+  `PUBLIC_COLLECTION_PREFIXES`, or a collection or feature id that is not a
+  plain identifier (upstream puts both into the URL unescaped, and `..` would
+  reach a private table), is refused before any fetch, and the question the
+  LLM answers is replaced by a "not public" one. The list must match the one in
+  `frontend/home/html/js/chatbot-bridge.js`; `make test-repo-consistency`
+  checks it (`test_public_prefixes_consistency.py`, skipped inside the
+  chatbot image).
 - The `tools/` helpers and the four `NotImplementedError` stubs in
   `tools_registry.py` are not wired into any tool yet; do not assume they run.
 - Every server-side call to process-api forwards the request locale via
