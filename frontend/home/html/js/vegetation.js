@@ -1,11 +1,13 @@
 import { runProcessJob } from './utils.js';
 
 export const VEG_MAX_CLOUD_PCT = 10;
+const PUBLIC_PARCEL_PREFIX = 'bdppad';
 
 let leafletMap = null;
 let runJob = runProcessJob;
 let getContext = () => ({});
 let feature = null;
+let collectionId = null;
 let seriesMemo = new Map();
 let imageMemo = new Map();
 let currentSeries = null;
@@ -15,6 +17,10 @@ let seriesStatus = null;
 let imageStatus = null;
 let panelToken = 0;
 let selectToken = 0;
+
+export function isPublicParcelCollection(id) {
+    return typeof id === 'string' && id.startsWith(PUBLIC_PARCEL_PREFIX);
+}
 
 function _tL() { return (window.T && window.T[window.lang]) || {}; }
 
@@ -102,6 +108,9 @@ async function requestImage(scene, geometry) {
 }
 
 function fetchImage(scene) {
+    if (!isPublicParcelCollection(collectionId)) {
+        return Promise.reject(new Error('not a BDPPAD parcel'));
+    }
     const memo = imageMemo;
     if (!memo.has(scene.item_id)) {
         const pending = requestImage(scene, feature.geometry);
@@ -204,8 +213,10 @@ function drawSeries(series) {
 }
 
 function adoptCurrentParcel() {
-    const parcel = getContext().feature || null;
-    if (parcel === feature) return;
+    const context = getContext();
+    const parcel = context.feature || null;
+    const parcelCollection = context.collectionId || null;
+    if (parcel === feature && parcelCollection === collectionId) return;
     panelToken += 1;
     selectToken += 1;
     removeOverlay();
@@ -213,6 +224,7 @@ function adoptCurrentParcel() {
     clearMemos();
     currentSeries = null;
     feature = parcel;
+    collectionId = parcelCollection;
     el('somVegResults').hidden = true;
     el('somVegDetail').hidden = true;
     el('somVegImageWrap').hidden = true;
@@ -224,10 +236,16 @@ function adoptCurrentParcel() {
 async function runSeries() {
     adoptCurrentParcel();
     if (!feature || !feature.geometry) return;
+    if ((collectionId || '').startsWith('aac_')) {
+        _setVegStatus('veg-status-aac', '', true);
+        return;
+    }
+    if (!isPublicParcelCollection(collectionId)) {
+        _setVegStatus('veg-status-not-bdppad', '', true);
+        return;
+    }
     if (feature.approximate) {
-        const fromAac = (getContext().collectionId || '').startsWith('aac_');
-        if (fromAac) _setVegStatus('veg-status-aac', '', true);
-        else _setVegStatus('veg-status-approximate', '', true);
+        _setVegStatus('veg-status-approximate', '', true);
         return;
     }
     const start = el('somVegStart').value;
@@ -278,7 +296,9 @@ export function initVegetationTab(mapInstance, contextGetter, jobRunner = runPro
 }
 
 export function showVegetationTab() {
-    if (getContext().feature === feature && (seriesMemo.size || seriesStatus)) return;
+    const context = getContext();
+    const unchanged = context.feature === feature && (context.collectionId || null) === collectionId;
+    if (unchanged && (seriesMemo.size || seriesStatus)) return;
     runSeries();
 }
 
@@ -290,6 +310,7 @@ export function resetVegetationPanel() {
     clearMemos();
     currentSeries = null;
     feature = null;
+    collectionId = null;
     const season = defaultSeason(new Date());
     el('somVegStart').value = season.start;
     el('somVegEnd').value = season.end;

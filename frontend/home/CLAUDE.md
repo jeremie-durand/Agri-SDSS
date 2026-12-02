@@ -171,7 +171,8 @@ from a few small tests: `map-i18n.test.mjs` (see [Language](#language-fren)),
 today), `vegetation-panel.test.mjs` (the vegetation tab, on a fake DOM with
 an injected job runner: one job per date range, nothing for an approximate
 parcel, late answers for a previous parcel or date dropped, a single overlay,
-the cloud threshold it sends matches its source line), `parcel-match.test.mjs`
+the cloud threshold it sends matches its source line, and the BDPPAD-only
+gate: nothing is sent for a parcel of another collection), `parcel-match.test.mjs`
 (`findParcelAtPoint` returns the parcel containing the click or `null`, never
 a neighbour, with the vendored turf), `chatbot-layout.test.mjs`
 (`nav-inject.js` publishes `--sdss-nav-height`, and `chatbot-bridge.js` reads

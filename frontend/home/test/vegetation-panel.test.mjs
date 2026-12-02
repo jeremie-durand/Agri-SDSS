@@ -4,6 +4,7 @@ import { beforeEach, test } from "node:test";
 import {
   VEG_MAX_CLOUD_PCT,
   initVegetationTab,
+  isPublicParcelCollection,
   resetVegetationPanel,
   showVegetationTab,
 } from "../html/js/vegetation.js";
@@ -261,4 +262,59 @@ test("reopening the modal computes the series again", async () => {
   resetVegetationPanel();
   showVegetationTab();
   assert.equal(jobCalls.length, 2);
+});
+
+test("only bdppad collections are public parcels", () => {
+  assert.equal(isPublicParcelCollection("bdppad_an_2024"), true);
+  for (const id of ["som_field_boundaries", "aac_2024", "parcels_2024", "", null, undefined, 42]) {
+    assert.equal(isPublicParcelCollection(id), false, String(id));
+  }
+});
+
+for (const approximate of [true, false]) {
+  test(`a som_field_boundaries parcel sends nothing (approximate: ${approximate})`, async () => {
+    context = { collectionId: "som_field_boundaries", feature: { ...parcel("A"), approximate } };
+    showVegetationTab();
+    el("somVegRun").dispatch("click");
+    await flush();
+    assert.equal(jobCalls.length, 0);
+    assert.equal(el("somVegStatus").textContent, "veg-status-not-bdppad");
+    assert.equal(el("somVegRun").disabled, false);
+  });
+}
+
+test("a parcels_2024 parcel sends nothing", async () => {
+  context = { collectionId: "parcels_2024", feature: parcel("A") };
+  showVegetationTab();
+  el("somVegRun").dispatch("click");
+  await flush();
+  assert.equal(jobCalls.length, 0);
+  assert.equal(el("somVegStatus").textContent, "veg-status-not-bdppad");
+});
+
+test("an approximate AAC cell keeps its own message", async () => {
+  context = { collectionId: "aac_2024", feature: { ...parcel("A"), approximate: true } };
+  showVegetationTab();
+  await flush();
+  assert.equal(jobCalls.length, 0);
+  assert.equal(el("somVegStatus").textContent, "veg-status-aac");
+});
+
+test("the not-bdppad message follows the language toggle", () => {
+  context = { collectionId: "som_field_boundaries", feature: parcel("A") };
+  showVegetationTab();
+  window.T.fr["veg-status-not-bdppad"] = "BDPPAD seulement";
+  window.lang = "fr";
+  windowListeners["sdss-lang-change"]();
+  assert.equal(el("somVegStatus").textContent, "BDPPAD seulement");
+});
+
+test("a parcel moved to another collection is adopted again", async () => {
+  showVegetationTab();
+  assert.equal(jobCalls.length, 1);
+  context = { collectionId: "som_field_boundaries", feature: context.feature };
+  showVegetationTab();
+  await flush();
+  assert.equal(jobCalls.length, 1);
+  assert.equal(el("somVegStatus").textContent, "veg-status-not-bdppad");
 });
