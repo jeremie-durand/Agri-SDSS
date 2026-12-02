@@ -41,7 +41,8 @@ function buildVectorTileLayer(collectionId, color) {
         if (!parcelBounds) parcelBounds = L.latLng(e.latlng).toBounds(500);
 
         const parcelGeom = { type: 'Polygon', coordinates: [[[parcelBounds.getWest(), parcelBounds.getSouth()], [parcelBounds.getEast(), parcelBounds.getSouth()], [parcelBounds.getEast(), parcelBounds.getNorth()], [parcelBounds.getWest(), parcelBounds.getNorth()], [parcelBounds.getWest(), parcelBounds.getSouth()]]] };
-        const feature = { id: featureId, properties: props, type: 'Feature', geometry: parcelGeom, approximate: true };
+        const feature = { id: featureId, properties: props, type: 'Feature', geometry: parcelGeom, approximate: true,
+            clickPoint: [e.latlng.lng, e.latlng.lat], outlinePending: true };
         const layer = { getBounds: function() { return parcelBounds; } };
 
         // sendFeatureContext(collectionId, feature, center);
@@ -54,6 +55,7 @@ function buildVectorTileLayer(collectionId, color) {
         apiFetch('/vector-api/parquet/collections/' + collectionId + '/items?bbox=' + clickBbox + '&limit=10&f=json')
             .then(function(r) { return r.ok ? r.json() : null; })
             .then(function(fc) {
+                snap.outlinePending = false;
                 var areaEl = document.getElementById('somArea');
                 var areaStatus = document.getElementById('somAreaStatus');
                 if (!fc) {
@@ -87,6 +89,7 @@ function buildVectorTileLayer(collectionId, color) {
                 if (areaStatus) areaStatus.textContent = '';
             })
             .catch(function() {
+                snap.outlinePending = false;
                 var areaStatus = document.getElementById('somAreaStatus');
                 if (areaStatus) areaStatus.textContent = '';
             });

@@ -1,4 +1,4 @@
-import { pickParcelUnderField, runProcessJob } from './utils.js';
+import { findParcelAtPoint, pickParcelUnderField, runProcessJob } from './utils.js';
 
 export const VEG_MAX_CLOUD_PCT = 10;
 const PUBLIC_PARCEL_PREFIX = 'bdppad';
@@ -49,18 +49,40 @@ export function bdppadCollectionForYear(collectionIds, year) {
     })[0] || null;
 }
 
+const POINT_SEARCH_PAD = 0.0002;
+
+// A click box (AAC cell, or a map feature whose exact outline never came) is
+// not a field: take the BDPPAD parcel under the click instead.
+async function parcelAtClick(collectionId, lngLat, fetchItems, turfLib) {
+    const [lng, lat] = lngLat;
+    const bbox = [lng - POINT_SEARCH_PAD, lat - POINT_SEARCH_PAD, lng + POINT_SEARCH_PAD, lat + POINT_SEARCH_PAD];
+    const parcel = findParcelAtPoint(await fetchItems(collectionId, bbox), lng, lat, turfLib);
+    return parcel ? parcel.geometry : null;
+}
+
 // Only a BDPPAD outline may be sent to an external provider: a BDPPAD feature
 // is its own outline, any other field is replaced by the BDPPAD parcel under it.
 export async function bdppadOutlineFor(options) {
     const { collectionId, feature, collectionIds, year, fetchItems, turfLib } = options;
     if (!feature || !feature.geometry) return null;
-    if (isPublicParcelCollection(collectionId)) return feature.geometry;
+    const ownParcel = isPublicParcelCollection(collectionId);
+    if (feature.approximate) {
+        if (!feature.clickPoint) return null;
+        const searchId = ownParcel ? collectionId : bdppadCollectionForYear(collectionIds, year);
+        return searchId ? parcelAtClick(searchId, feature.clickPoint, fetchItems, turfLib) : null;
+    }
+    if (ownParcel) return feature.geometry;
     const bdppadId = bdppadCollectionForYear(collectionIds, year);
     if (!bdppadId) return null;
     const field = { type: 'Feature', properties: {}, geometry: feature.geometry };
     const parcels = await fetchItems(bdppadId, turfLib.bbox(field));
     const parcel = pickParcelUnderField(field, parcels, turfLib, MIN_FIELD_SHARE);
     return parcel ? parcel.geometry : null;
+}
+
+// True only while vector.js is still fetching the clicked feature's exact outline.
+export function awaitsExactOutline(feature) {
+    return !!(feature && feature.approximate && feature.outlinePending);
 }
 
 // The SOM panel's NDVI: the stored-product search and the sentinel-fetch job

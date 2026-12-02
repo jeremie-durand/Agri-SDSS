@@ -2,7 +2,7 @@ import { map, somContext, somChartInstance, setSomChartInstance, vectorState, la
 import { bboxAreaHa, apiFetch, runProcessJob } from './utils.js';
 import { somRasterUrl } from './config.js';
 import { resetFlowpathPanel } from './flowpath.js';
-import { parcelNdviItem, initVegetationTab, showVegetationTab, resetVegetationPanel } from './vegetation.js';
+import { awaitsExactOutline, parcelNdviItem, initVegetationTab, showVegetationTab, resetVegetationPanel } from './vegetation.js';
 
 function _tL() { return (window.T && window.T[window.lang]) || {}; }
 
@@ -1149,7 +1149,9 @@ export async function somAutoGenScenes() {
         if (!(somContext.feature && somContext.feature.geometry)) {
             throw new Error(tLang['som-err-no-feature-geom'] || 'No feature geometry');
         }
-        if (somContext.feature.approximate) throw new Error(tLang['veg-status-approximate']);
+        if (awaitsExactOutline(somContext.feature)) {
+            throw new Error(tLang['veg-status-approximate']);
+        }
         var ym = (somContext.collectionId || '').match(/_an_(\d{4})/) ||
                  (somContext.collectionId || '').match(/[_-](20\d{2})[_-]/) ||
                  (somContext.collectionId || '').match(/(20\d{2})/);
