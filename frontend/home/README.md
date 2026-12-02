@@ -177,8 +177,13 @@ The main page. Modules loaded via ES imports from `html/js/`:
 
 `chatbot-bridge.js` is injected into the chatbot iframe via `sub_filter`. It:
 
-- Listens for `AGRI_SDSS_CONTEXT` postMessages (sent when the user clicks a parcel on the map)
-- Enriches the context with live parcel data and STAC collections, then injects an analysis prompt into the chatbot
+- Listens for `AGRI_SDSS_CONTEXT` postMessages. The map does not send them at the moment:
+  `sendFeatureContext` in `chat.js` is a stub and its callers are commented out
+- Enriches the context with live parcel data and STAC collections, then injects an analysis prompt into the chatbot,
+  only for open-data collections (`PUBLIC_COLLECTION_PREFIXES`: `bdppad`, `grhq`,
+  `couverture_pedo`, `irda_`, `arda_`, `courbes_`, `stations_hydrometriques`). The
+  prompt goes to an external LLM, so any other collection fetches and injects nothing
+  and the banner says the layer is not public
 - Intercepts Axios responses from the chatbot backend and forwards map commands to the parent map:
   - `AGRI_SDSS_ZOOM` — zooms the Leaflet map to a bbox or lat/lon
   - `AGRI_SDSS_TILES` — adds a raster tile layer to the Leaflet map

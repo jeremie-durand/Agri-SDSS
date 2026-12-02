@@ -177,7 +177,9 @@ gate: nothing is sent for a parcel of another collection), `parcel-match.test.mj
 a neighbour, with the vendored turf), `bdppad-outline.test.mjs` (the SOM
 panel's NDVI outline: a BDPPAD feature is sent as is, any other field is
 replaced by the BDPPAD parcel covering at least half of it, or nothing is
-sent), `chatbot-layout.test.mjs`
+sent), `chatbot-analyse.test.mjs` (`chatbot-bridge.js` in a sandbox: the
+"Analyse" button injects a prompt for a BDPPAD parcel and fetches and injects
+nothing for a collection outside its public list), `chatbot-layout.test.mjs`
 (`nav-inject.js` publishes `--sdss-nav-height`, and `chatbot-bridge.js` reads
 it and overrides the upstream full-height containers) and
 `vendored-csp.test.mjs` (no `eval` or `Function` in `html/js/*.min.js`, and

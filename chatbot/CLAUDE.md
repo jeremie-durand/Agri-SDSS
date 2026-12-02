@@ -99,6 +99,11 @@ test/                        Copied to /app/chatbot/test in the test image
 - `_TOOL_DEFS` and `_TOOL_FNS` in `sdss_api.py` are what the LLM sees. Adding a
   tool means a function in `tools_registry.py` **and** entries in both.
   `SDSS_TOOLS` is not consumed by upstream at this tag.
+- Tool results go to the external LLM, so `CHATBOT_PROCESSES` in
+  `tools_registry.py` lists the processes the model may see, describe and run.
+  `som-predict-soil` and `som-field-match` stay off it because they return
+  private field data. An unlisted id gets a translated refusal and no request.
+  A new process stays hidden until someone adds it on purpose.
 - The `tools/` helpers and the four `NotImplementedError` stubs in
   `tools_registry.py` are not wired into any tool yet; do not assume they run.
 - Every server-side call to process-api forwards the request locale via

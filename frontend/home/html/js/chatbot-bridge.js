@@ -44,7 +44,8 @@
       askFeature:   'Please analyze this geographic feature based on the information above. What does the data suggest about this location in the context of Quebec agriculture or land use?',
       fallbackA:    'I am looking at agricultural parcel ID ',
       fallbackB:    ' from dataset ',
-      fallbackC:    ' Please provide an agronomic analysis of what you know about this kind of parcel.'
+      fallbackC:    ' Please provide an agronomic analysis of what you know about this kind of parcel.',
+      notPublic:    'This layer is not public: nothing about it is sent to the assistant.'
     },
     // NOTE: attrs / parcelId / featureId stay in English on purpose.
     // The upstream router agent short-circuits to `contextual` via hardcoded
@@ -66,13 +67,28 @@
       askFeature:   'Veuillez analyser cette entité géographique à partir des informations ci-dessus. Que suggèrent ces données sur ce lieu dans le contexte de l’agriculture ou de l’occupation du sol au Québec ?',
       fallbackA:    'Je consulte la parcelle agricole ID ',
       fallbackB:    ' du jeu de données ',
-      fallbackC:    ' Veuillez fournir une analyse agronomique de ce que vous savez sur ce type de parcelle.'
+      fallbackC:    ' Veuillez fournir une analyse agronomique de ce que vous savez sur ce type de parcelle.',
+      notPublic:    'Cette couche n’est pas publique : rien à son sujet n’est envoyé à l’assistant.'
     }
   };
 
-  function _p(key) {
-    var lang = localStorage.getItem('sdss-lang') || 'fr';
+  function _p(key, lang) {
+    lang = lang || localStorage.getItem('sdss-lang') || 'fr';
     return (_P[lang] || _P.fr)[key];
+  }
+
+  /* The prompt goes to an external LLM, so only open-data collections may be
+     described; any collection not listed here sends nothing. */
+  var PUBLIC_COLLECTION_PREFIXES = [
+    'bdppad', 'grhq', 'couverture_pedo', 'irda_', 'arda_', 'courbes_',
+    'stations_hydrometriques'
+  ];
+
+  function isPublicCollection(collection) {
+    var id = (collection || '').replace(/^public\./, '').toLowerCase();
+    return PUBLIC_COLLECTION_PREFIXES.some(function (prefix) {
+      return id.indexOf(prefix) === 0;
+    });
   }
 
   /* ── Banner DOM ─────────────────────────────────────────────────────────── */
@@ -143,8 +159,11 @@
     }
   }
 
+  var notPublicShown = false;
+
   function showContext(data) {
     ctx = data;
+    notPublicShown = false;
     var id  = data.featureId  || '';
     var col = data.collection || '';
     label.textContent = '📍 ' + (id ? id + ' — ' : '') + col;
@@ -220,6 +239,12 @@
     var props    = ctx.properties || {};
     var center   = ctx.center || null;
     var stacItem = ctx.stacItem   || null;
+
+    if (!isPublicCollection(col)) {
+      notPublicShown = true;
+      label.textContent = _p('notPublic');
+      return;
+    }
 
     analyseBtn.textContent = 'Loading…';
     analyseBtn.disabled = true;
@@ -467,6 +492,10 @@
   window.addEventListener('message', function (e) {
     if (!e.data || e.data.type !== 'AGRI_SDSS_CONTEXT') return;
     showContext(e.data);
+  });
+
+  window.addEventListener('sdss-lang-change', function (e) {
+    if (notPublicShown) label.textContent = _p('notPublic', e.detail && e.detail.lang);
   });
 
   if (document.readyState === 'loading') {
