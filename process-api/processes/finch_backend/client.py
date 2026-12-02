@@ -269,6 +269,8 @@ class FinchClient:
                 self._sleep(min(self.config.FINCH_POLL_SECONDS, deadline - now))
                 status = self._fetch_status("GET", status_url, deadline)
             if status.state == "ProcessSucceeded":
+                if "output" not in status.outputs:
+                    raise _RemoteFailure("succeeded without an 'output' reference")
                 for href in status.outputs.values():
                     self._check_origin(href)
                 return FinchStepResult(process, status_url, status.outputs)
@@ -292,7 +294,7 @@ class FinchClient:
             )
             raise _failure_error() from exc
         except requests.RequestException as exc:
-            if isinstance(exc, requests.Timeout) and self._clock() >= deadline:
+            if self._clock() >= deadline:
                 logger.warning(
                     "Finch step %s cut off by the chain deadline (%s): %s",
                     process,
@@ -334,7 +336,7 @@ class FinchClient:
             logger.warning("Finch CSV unreadable (%s): %s", url, exc)
             raise _failure_error() from exc
         except requests.RequestException as exc:
-            if isinstance(exc, requests.Timeout) and self._clock() >= deadline:
+            if self._clock() >= deadline:
                 logger.warning("Finch CSV download cut off by the deadline (%s)", url)
                 raise _timeout_error() from exc
             logger.warning("Finch CSV download failed (%s): %s", url, exc)

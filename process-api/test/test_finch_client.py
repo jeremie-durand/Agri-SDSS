@@ -599,3 +599,54 @@ def test_download_csv_deadline_passing_while_reading_raises_timeout() -> None:
         client.download_csv(ZIP_URL, 5)
 
     assert str(exc.value) == TIMEOUT_FR
+
+
+@pytest.mark.mocked
+@responses.activate
+def test_stream_error_at_the_deadline_raises_timeout(
+    client: FinchClient, clock: FakeClock
+) -> None:
+    def cut_off(request: requests.PreparedRequest) -> tuple[int, dict, Exception]:
+        clock.now = 540
+        return 200, {}, requests.ConnectionError("read timed out while streaming")
+
+    responses.add_callback(responses.GET, ZIP_URL, callback=cut_off)
+
+    with pytest.raises(ProcessorExecuteError) as exc:
+        client.download_csv(ZIP_URL, 540)
+
+    assert str(exc.value) == TIMEOUT_FR
+
+
+@pytest.mark.mocked
+@responses.activate
+def test_success_without_output_reference_raises_failure(client: FinchClient) -> None:
+    succeeded = _fixture("synthetic_succeeded.xml").replace(
+        "<ows:Identifier>output</ows:Identifier>",
+        "<ows:Identifier>ref</ows:Identifier>",
+    )
+    responses.post(FINCH_URL, body=_fixture("accepted.xml"))
+    responses.get(STATUS_URL, body=succeeded)
+
+    with pytest.raises(ProcessorExecuteError) as exc:
+        _run(client)
+
+    assert str(exc.value) == FAILED_FR
+
+
+@pytest.mark.mocked
+@responses.activate
+def test_status_stream_error_at_the_deadline_raises_timeout(
+    client: FinchClient, clock: FakeClock
+) -> None:
+    def cut_off(request: requests.PreparedRequest) -> tuple[int, dict, Exception]:
+        clock.now = 540
+        return 200, {}, requests.ConnectionError("read timed out while streaming")
+
+    responses.post(FINCH_URL, body=_fixture("accepted.xml"))
+    responses.add_callback(responses.GET, STATUS_URL, callback=cut_off)
+
+    with pytest.raises(ProcessorExecuteError) as exc:
+        _run(client)
+
+    assert str(exc.value) == TIMEOUT_FR

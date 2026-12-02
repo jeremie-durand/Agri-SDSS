@@ -1,0 +1,59 @@
+# Dataset registry of the pavics-indicators process (Finch on PAVICS).
+#
+# Finch opens each dataset over OPeNDAP from the public PAVICS THREDDS:
+#   {thredds_base}/dodsC/{opendap_path}
+#
+# registry: weather  → opendap_path and valid_time_range come from
+#                      weather_datasets.yaml (same key; ERA5-Land end is rolling)
+# registry: climate  → catalog_path, filename_template, models and
+#                      valid_time_range come from climate_datasets.yaml
+# no registry        → opendap_path and valid_time_range are set here
+#
+# variables: the Finch/NetCDF variable names the dataset holds.
+# cell_size_deg: grid spacing read from the dataset's lat/lon (or rlat/rlon)
+#   coordinates on THREDDS (2026-12-02); rotated_pole grids are spaced in
+#   rotated degrees.
+
+thredds_base: "https://pavics.ouranos.ca/twitcher/ows/proxy/thredds"
+
+datasets:
+  era5_land:
+    title: "ERA5-Land"
+    registry: weather
+    variables: ["tas", "tasmin", "tasmax", "pr"]
+    cell_size_deg: 0.1
+    rotated_pole: false
+
+  rdrs_v2_1:
+    title: "RDRS v2.1 (CaSR v2.1)"
+    registry: weather
+    variables: ["tas", "tasmin", "tasmax", "pr"]
+    cell_size_deg: 0.09
+    rotated_pole: true
+
+  casr_v3_2:
+    title: "CaSR v3.2"
+    opendap_path: "datasets/reanalyses/day_NAM_GovCan_CaSR_v32_1968-2024.ncml"
+    valid_time_range:
+      start: "1968-01-01"
+      end: "2024-12-31"
+    variables: ["tas", "tasmin", "tasmax", "pr"]
+    cell_size_deg: 0.09
+    rotated_pole: true
+
+  nrcanmet_v2022:
+    title: "NRCanMET daily v2022"
+    opendap_path: "datasets/gridded_obs/NRCAN/day_NAM_GovCan_NRCanMET-daily_v2022_1949-2020.ncml"
+    valid_time_range:
+      start: "1949-01-01"
+      end: "2020-12-31"
+    variables: ["tasmin", "tasmax", "pr"]
+    cell_size_deg: 0.0833333
+    rotated_pole: false
+
+  cmip6_espo_g6_r2:
+    title: "CMIP6 ESPO-G6-R2 v1.0.0"
+    registry: climate
+    variables: ["tasmin", "tasmax", "pr"]
+    cell_size_deg: 0.09
+    rotated_pole: true

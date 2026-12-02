@@ -70,6 +70,17 @@ resources:
     processor:
       name: processes.climate_indicators.ClimateIndicatorsProcessor
 
+  pavics-indicators:
+    type: process
+    title: PAVICS Indicators (Finch)
+    description: >
+      Computes agro-climate indicators (xclim) with Finch on PAVICS for a point,
+      bbox, polygon or farm, on ERA5-Land, RDRS v2.1 (CaSR v2.1), CaSR v3.2,
+      NRCanMET or CMIP6 ESPO-G6-R2. Returns a GeoJSON Feature with one value per
+      period and the provenance of every Finch step. Use async execution.
+    processor:
+      name: processes.pavics_indicators.PavicsIndicatorsProcessor
+
   msc-observations:
     type: process
     title: MSC GeoMet Weather Station Observations

@@ -10,7 +10,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  Agri-SDSS\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-02 20:47+0000\n"
+"POT-Creation-Date: 2026-12-02 21:19+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: fr\n"
@@ -76,6 +76,7 @@ msgstr "La parcelle n'a pas pu être vérifiée dans la BDPPAD ; réessayez plus
 #: process-api/processes/eodag_search.py:85
 #: process-api/processes/lidar_flowpath.py:220
 #: process-api/processes/msc_observations.py:81
+#: process-api/processes/pavics_indicators.py:86
 #: process-api/processes/pedo_coverage.py:64
 #: process-api/processes/som_field_match.py:66
 #: process-api/processes/som_predict_soil.py:137
@@ -91,6 +92,7 @@ msgstr "Une erreur inattendue s'est produite lors de l'exécution de ce traiteme
 #: process-api/processes/eodag_search.py:106
 #: process-api/processes/hydro_backend/field_grid.py:131
 #: process-api/processes/msc_observations.py:112
+#: process-api/processes/pavics_indicators.py:103
 #: process-api/processes/spatial_backend/models.py:70
 #: process-api/processes/vegetation_indices.py:98
 #: process-api/processes/weather_timeseries.py:117
@@ -554,6 +556,7 @@ msgstr ""
 
 #: process-api/processes/climate_backend/models.py:111
 #: process-api/processes/climate_backend/models.py:212
+#: process-api/processes/finch_backend/models.py:86
 #: process-api/processes/weather_backend/models.py:55
 #: process-api/processes/weather_backend/msc_backend.py:102
 #, python-brace-format
@@ -563,6 +566,7 @@ msgstr "Format de date invalide (AAAA-MM-JJ attendu) : {value!r}"
 #: process-api/processes/climate_backend/models.py:124
 #: process-api/processes/climate_backend/models.py:225
 #: process-api/processes/eodag_backend/models.py:56
+#: process-api/processes/finch_backend/models.py:99
 #: process-api/processes/vegetation_backend/models.py:82
 #: process-api/processes/weather_backend/models.py:78
 #: process-api/processes/weather_backend/msc_backend.py:117
@@ -593,6 +597,10 @@ msgstr "La collection {collection} n’est pas disponible chez {provider}."
 msgid "Provider {provider} could not be searched."
 msgstr "La recherche auprès du fournisseur {provider} a échoué."
 
+#: process-api/processes/finch_backend/chain.py:118
+msgid "The PAVICS indicator result could not be read."
+msgstr "Le résultat de l’indicateur PAVICS n’a pas pu être lu."
+
 #: process-api/processes/finch_backend/client.py:85
 msgid ""
 "The PAVICS remote computation service (Finch) failed. Please try again "
@@ -616,6 +624,29 @@ msgid ""
 msgstr ""
 "Le service de calcul distant de PAVICS (Finch) est occupé. Veuillez "
 "réessayer plus tard."
+
+#: process-api/processes/finch_backend/models.py:107
+#, python-brace-format
+msgid "The period must lie within the {dataset} range, {start} to {end}."
+msgstr ""
+"La période doit être comprise dans l’étendue de {dataset}, {start} à "
+"{end}."
+
+#: process-api/processes/finch_backend/models.py:124
+msgid "'scenario' and 'model' are required for the cmip6_espo_g6_r2 dataset."
+msgstr ""
+"« scenario » et « model » sont requis pour le jeu de données "
+"cmip6_espo_g6_r2."
+
+#: process-api/processes/finch_backend/models.py:139
+#, python-brace-format
+msgid "The {indicator} indicator takes no 'thresh'."
+msgstr "L’indicateur {indicator} n’accepte pas de « thresh »."
+
+#: process-api/processes/finch_backend/models.py:145
+#, python-brace-format
+msgid "The {indicator} indicator takes no 'freq'."
+msgstr "L’indicateur {indicator} n’accepte pas de « freq »."
 
 #: process-api/processes/hydro_backend/field_grid.py:132
 #, python-brace-format
