@@ -127,8 +127,8 @@ Backends that call slow external services cache results in a module-level
   `Dummy` manager: same outputs, failure body (`400`,
   `Error executing process: …`) and status. It writes no job row, so it does
   not depend on the database, unless the process itself reads PostGIS (the
-  PostGIS processes, and `vegetation-indices`, whose BDPPAD parcel check
-  fails closed without it).
+  PostGIS processes, `vegetation-indices`, and `eodag-search` given a
+  `polygon` or `farm_id`, whose BDPPAD parcel check fails closed without it).
 - **Async** (`Prefer: respond-async` on `sentinel-fetch`, `lidar-fetch`,
   `lidar-flowpath`, `som-predict-soil`, `eodag-search` or
   `vegetation-indices`): the row is queued

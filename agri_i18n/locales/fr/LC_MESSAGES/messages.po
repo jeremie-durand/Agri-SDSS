@@ -10,7 +10,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  Agri-SDSS\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-02 16:32+0000\n"
+"POT-Creation-Date: 2026-12-02 17:38+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: fr\n"
@@ -54,15 +54,27 @@ msgstr "bbox miny ({miny}) doit être < maxy ({maxy})"
 msgid "'{field}' must be provided when location_type is '{field}'"
 msgstr "« {field} » doit être fourni lorsque location_type vaut « {field} »"
 
+#: process-api/processes/bdppad_parcels.py:53
+msgid ""
+"Only BDPPAD parcels can be sent to external providers: the outline must "
+"be one parcel of a BDPPAD collection."
+msgstr ""
+"Seules les parcelles BDPPAD peuvent être envoyées à des fournisseurs "
+"externes : le contour doit être une parcelle d'une collection BDPPAD."
+
+#: process-api/processes/bdppad_parcels.py:110
+msgid "The parcel could not be checked against BDPPAD; try again later."
+msgstr "La parcelle n'a pas pu être vérifiée dans la BDPPAD ; réessayez plus tard."
+
 #: process-api/processes/climate_indicators.py:94
 #: process-api/processes/climate_timeseries.py:88
-#: process-api/processes/eodag_search.py:76
+#: process-api/processes/eodag_search.py:84
 #: process-api/processes/lidar_flowpath.py:220
 #: process-api/processes/msc_observations.py:81
 #: process-api/processes/pedo_coverage.py:64
 #: process-api/processes/som_field_match.py:66
 #: process-api/processes/som_predict_soil.py:137
-#: process-api/processes/vegetation_indices.py:79
+#: process-api/processes/vegetation_indices.py:77
 #: process-api/processes/water_distance.py:66
 #: process-api/processes/weather_timeseries.py:86
 msgid "An unexpected error occurred while running this process."
@@ -71,11 +83,11 @@ msgstr "Une erreur inattendue s'est produite lors de l'exécution de ce traiteme
 #: process-api/processes/climate_indicators.py:111
 #: process-api/processes/climate_timeseries.py:115
 #: process-api/processes/eodag_backend/search.py:248
-#: process-api/processes/eodag_search.py:97
+#: process-api/processes/eodag_search.py:105
 #: process-api/processes/hydro_backend/field_grid.py:131
 #: process-api/processes/msc_observations.py:112
 #: process-api/processes/spatial_backend/models.py:70
-#: process-api/processes/vegetation_indices.py:100
+#: process-api/processes/vegetation_indices.py:98
 #: process-api/processes/weather_timeseries.py:117
 #, python-brace-format
 msgid "Invalid inputs: {errors}"
@@ -626,19 +638,6 @@ msgstr "Indice {index!r} non pris en charge. Indices autorisés : {allowed}"
 #, python-brace-format
 msgid "The date range must not exceed {days} days."
 msgstr "La période ne doit pas dépasser {days} jours."
-
-#: process-api/processes/vegetation_backend/parcels.py:49
-msgid ""
-"Vegetation indices are computed only for BDPPAD parcels: 'polygon' must "
-"be the outline of one parcel of a BDPPAD collection."
-msgstr ""
-"Les indices de végétation ne sont calculés que pour les parcelles BDPPAD : "
-"« polygon » doit être le contour d'une parcelle d'une collection BDPPAD."
-
-#: process-api/processes/vegetation_backend/parcels.py:104
-msgid "The parcel could not be checked against BDPPAD; try again later."
-msgstr ""
-"La parcelle n'a pas pu être vérifiée dans la BDPPAD ; réessayez plus tard."
 
 #: process-api/processes/vegetation_backend/series.py:190
 msgid "Planetary Computer could not compute statistics for this parcel."

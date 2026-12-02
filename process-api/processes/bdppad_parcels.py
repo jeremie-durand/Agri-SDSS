@@ -50,8 +50,8 @@ _PROBE_SQL = sql.SQL("""
 def _refusal() -> ProcessorExecuteError:
     return ProcessorExecuteError(
         _(
-            "Vegetation indices are computed only for BDPPAD parcels: "
-            "'polygon' must be the outline of one parcel of a BDPPAD collection."
+            "Only BDPPAD parcels can be sent to external providers: the outline "
+            "must be one parcel of a BDPPAD collection."
         )
     )
 

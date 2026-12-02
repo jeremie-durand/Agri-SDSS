@@ -209,7 +209,7 @@ def test_invalid_polygon_is_rejected_before_the_parcel_check(
     ("locale", "expected"),
     [
         ("fr", "parcelles BDPPAD"),
-        ("en", "Vegetation indices are computed only for BDPPAD parcels"),
+        ("en", "Only BDPPAD parcels can be sent to external providers"),
     ],
 )
 def test_bdppad_refusal_is_translated(
