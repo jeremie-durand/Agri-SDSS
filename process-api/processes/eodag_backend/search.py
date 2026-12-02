@@ -4,12 +4,15 @@ Searches one public-search provider through EODAG and returns a GeoJSON
 FeatureCollection of curated product properties. Planetary Computer
 Sentinel-2 L2A products also get an NDVI TileJSON link rendered by the
 Planetary Computer data API, so no imagery is downloaded or computed here.
+``EodagBackend.search_products()`` returns the raw product dicts for other
+backends, such as the vegetation-indices series.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+from datetime import date
 from typing import Any
 from urllib.parse import urlencode
 
@@ -29,6 +32,12 @@ from agri_i18n import _
 
 from ..backend_utils import LocationType
 from ..cache_utils import TTLCache
+from ..vegetation_index_utils import (
+    build_expression,
+    parse_acquired,
+    parse_baseline,
+    read_baseline,
+)
 from .models import EodagSearchInput
 
 logger = logging.getLogger(__name__)
@@ -38,8 +47,8 @@ PC_PROVIDER: str = "planetary_computer"
 PC_TILEJSON_URL: str = (
     "https://planetarycomputer.microsoft.com/api/data/v1/item/tilejson.json"
 )
-PC_NDVI_COLLECTIONS: dict[str, tuple[str, str]] = {
-    "S2_MSI_L2A": ("sentinel-2-l2a", "(B08-B04)/(B08+B04)"),
+PC_NDVI_COLLECTIONS: dict[str, str] = {
+    "S2_MSI_L2A": "sentinel-2-l2a",
 }
 
 _cache: TTLCache[dict[str, Any]] = TTLCache(ttl=CACHE_TTL_SECONDS)
@@ -58,17 +67,28 @@ def search_geometry(
     return box(*bbox)
 
 
-def pc_ndvi_tilejson(collection: str, item_id: str) -> str | None:
-    """Return the PC data API NDVI TileJSON URL, or None if unsupported."""
-    pc_collection = PC_NDVI_COLLECTIONS.get(collection)
-    if pc_collection is None:
+def _offset_baseline(source: dict[str, Any]) -> float | None:
+    raw_baseline = source.get("s2:processing_baseline")
+    try:
+        acquired = parse_acquired(source["datetime"])
+    except (KeyError, ValueError):
+        return read_baseline(raw_baseline)
+    return parse_baseline(raw_baseline, acquired)
+
+
+def pc_ndvi_tilejson(collection: str, item_id: str, baseline: float) -> str | None:
+    """Return the PC data API NDVI TileJSON URL, or None if unsupported.
+
+    The expression removes the L2A reflectance offset when ``baseline`` has it.
+    """
+    pc_collection_id = PC_NDVI_COLLECTIONS.get(collection)
+    if pc_collection_id is None:
         return None
-    pc_collection_id, expression = pc_collection
     query = urlencode(
         {
             "collection": pc_collection_id,
             "item": item_id,
-            "expression": expression,
+            "expression": build_expression("ndvi", baseline),
             "asset_as_band": "true",
             "rescale": "-1,1",
             "colormap_name": "rdylgn",
@@ -112,7 +132,9 @@ def to_feature(
         "stac_item": _absolute_href(self_link),
     }
     if provider == PC_PROVIDER and item_id:
-        optional["ndvi_tilejson"] = pc_ndvi_tilejson(collection, item_id)
+        baseline = _offset_baseline(source)
+        if baseline is not None:
+            optional["ndvi_tilejson"] = pc_ndvi_tilejson(collection, item_id, baseline)
     properties.update({k: v for k, v in optional.items() if v is not None})
     return {
         "type": "Feature",
@@ -172,20 +194,35 @@ class EodagBackend:
         _cache.set(key, result)
         return result
 
-    def _search_uncached(
-        self, inputs: EodagSearchInput, geometry: BaseGeometry
-    ) -> dict[str, Any]:
+    def search_products(
+        self,
+        *,
+        collection: str,
+        provider: str,
+        geometry: BaseGeometry,
+        start: date,
+        end: date,
+        cloud_cover_max: float | None,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Search the provider and return the raw EODAG product dicts.
+
+        Raises:
+            ProcessorExecuteError: When the collection is not offered by the
+                provider, the search parameters are rejected, or the provider
+                cannot be searched.
+        """
         filters: dict[str, Any] = {}
-        if inputs.cloud_cover_max is not None:
-            filters["eo:cloud_cover"] = inputs.cloud_cover_max
+        if cloud_cover_max is not None:
+            filters["eo:cloud_cover"] = cloud_cover_max
         try:
             results = self._gateway().search(
-                collection=inputs.collection,
-                start=inputs.start_date.isoformat(),
-                end=f"{inputs.end_date.isoformat()}T23:59:59Z",
+                collection=collection,
+                start=start.isoformat(),
+                end=f"{end.isoformat()}T23:59:59Z",
                 geom=geometry,
-                provider=inputs.provider,
-                limit=inputs.limit,
+                provider=provider,
+                limit=limit,
                 raise_errors=True,
                 **filters,
             )
@@ -196,13 +233,13 @@ class EodagBackend:
         ) as exc:
             logger.warning(
                 "EODAG collection %s unavailable on %s: %s",
-                inputs.collection,
-                inputs.provider,
+                collection,
+                provider,
                 exc,
             )
             raise ProcessorExecuteError(
                 _("Collection {collection} is not available on {provider}.").format(
-                    collection=inputs.collection, provider=inputs.provider
+                    collection=collection, provider=provider
                 )
             ) from exc
         except EodagValidationError as exc:
@@ -211,15 +248,28 @@ class EodagBackend:
                 _("Invalid inputs: {errors}").format(errors=exc)
             ) from exc
         except EodagError as exc:
-            logger.error("EODAG search on %s failed: %s", inputs.provider, exc)
+            logger.error("EODAG search on %s failed: %s", provider, exc)
             raise ProcessorExecuteError(
                 _("Provider {provider} could not be searched.").format(
-                    provider=inputs.provider
+                    provider=provider
                 )
             ) from exc
+        return [product.as_dict() for product in results]
 
+    def _search_uncached(
+        self, inputs: EodagSearchInput, geometry: BaseGeometry
+    ) -> dict[str, Any]:
+        products = self.search_products(
+            collection=inputs.collection,
+            provider=inputs.provider,
+            geometry=geometry,
+            start=inputs.start_date,
+            end=inputs.end_date,
+            cloud_cover_max=inputs.cloud_cover_max,
+            limit=inputs.limit,
+        )
         features = [
-            to_feature(product.as_dict(), inputs.provider, inputs.collection)
-            for product in results
+            to_feature(product, inputs.provider, inputs.collection)
+            for product in products
         ]
         return {"type": "FeatureCollection", "features": features}

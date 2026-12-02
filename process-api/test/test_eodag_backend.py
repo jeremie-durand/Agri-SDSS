@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -268,9 +269,17 @@ def test_empty_result_is_an_empty_feature_collection(gateway: MagicMock) -> None
 # ---------------------------------------------------------------------------
 
 
+CORRECTED_NDVI = "((B08-1000)-(B04-1000))/((B08-1000)+(B04-1000))"
+
+
+def _tilejson_expression(url: str | None) -> str:
+    assert url is not None
+    return parse_qs(urlparse(url).query)["expression"][0]
+
+
 @pytest.mark.unit
 def test_pc_ndvi_tilejson_url() -> None:
-    url = pc_ndvi_tilejson("S2_MSI_L2A", PC_ITEM_ID)
+    url = pc_ndvi_tilejson("S2_MSI_L2A", PC_ITEM_ID, 3.01)
     parsed = urlparse(url)
     assert f"{parsed.scheme}://{parsed.netloc}{parsed.path}" == (
         "https://planetarycomputer.microsoft.com/api/data/v1/item/tilejson.json"
@@ -286,8 +295,53 @@ def test_pc_ndvi_tilejson_url() -> None:
 
 
 @pytest.mark.unit
+def test_pc_ndvi_tilejson_removes_offset_from_baseline_4() -> None:
+    url = pc_ndvi_tilejson("S2_MSI_L2A", PC_ITEM_ID, 5.11)
+    assert _tilejson_expression(url) == CORRECTED_NDVI
+
+
+@pytest.mark.unit
 def test_pc_ndvi_tilejson_unsupported_collection() -> None:
-    assert pc_ndvi_tilejson("S1_SAR_GRD", "any") is None
+    assert pc_ndvi_tilejson("S1_SAR_GRD", "any", 5.11) is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("baseline", "acquired", "expected"),
+    [
+        ("05.11", "2025-07-30T15:38:31Z", CORRECTED_NDVI),
+        (None, "2025-07-30T15:38:31Z", CORRECTED_NDVI),
+        ("03.01", "2021-06-01T15:38:31Z", "(B08-B04)/(B08+B04)"),
+        ("03.01", "2025-07-30T15:38:31Z", "(B08-B04)/(B08+B04)"),
+        (None, "2021-06-01T15:38:31Z", "(B08-B04)/(B08+B04)"),
+    ],
+)
+def test_pc_feature_ndvi_follows_processing_baseline(
+    baseline: str | None, acquired: str, expected: str
+) -> None:
+    product = _pc_product()
+    product["properties"]["datetime"] = acquired
+    if baseline is not None:
+        product["properties"]["s2:processing_baseline"] = baseline
+    properties = to_feature(product, "planetary_computer", "S2_MSI_L2A")["properties"]
+    assert _tilejson_expression(properties["ndvi_tilejson"]) == expected
+
+
+@pytest.mark.unit
+def test_pc_feature_with_baseline_and_no_datetime_keeps_ndvi() -> None:
+    product = _pc_product()
+    del product["properties"]["datetime"]
+    product["properties"]["s2:processing_baseline"] = "05.11"
+    properties = to_feature(product, "planetary_computer", "S2_MSI_L2A")["properties"]
+    assert _tilejson_expression(properties["ndvi_tilejson"]) == CORRECTED_NDVI
+
+
+@pytest.mark.unit
+def test_pc_feature_without_baseline_or_datetime_has_no_ndvi() -> None:
+    product = _pc_product()
+    del product["properties"]["datetime"]
+    properties = to_feature(product, "planetary_computer", "S2_MSI_L2A")["properties"]
+    assert "ndvi_tilejson" not in properties
 
 
 @pytest.mark.unit
@@ -302,7 +356,7 @@ def test_pc_feature_is_curated_with_ndvi_link() -> None:
         "cloud_cover": 12.5,
         "quicklook": "https://planetarycomputer.microsoft.com/preview.png",
         "stac_item": "https://planetarycomputer.microsoft.com/api/stac/v1/item",
-        "ndvi_tilejson": pc_ndvi_tilejson("S2_MSI_L2A", PC_ITEM_ID),
+        "ndvi_tilejson": pc_ndvi_tilejson("S2_MSI_L2A", PC_ITEM_ID, 4.0),
     }
 
 
@@ -393,3 +447,58 @@ def test_failed_search_is_not_cached(gateway: MagicMock) -> None:
     with pytest.raises(ProcessorExecuteError):
         _search()
     assert _search()["features"] == []
+
+
+# ---------------------------------------------------------------------------
+# Raw product search
+# ---------------------------------------------------------------------------
+
+
+def _search_products(**overrides: Any) -> list[dict[str, Any]]:
+    kwargs: dict[str, Any] = {
+        "collection": "S2_MSI_L2A",
+        "provider": "planetary_computer",
+        "geometry": shape(FOOTPRINT),
+        "start": date(2025, 4, 1),
+        "end": date(2025, 10, 31),
+        "cloud_cover_max": 80,
+        "limit": 51,
+    }
+    kwargs.update(overrides)
+    return EodagBackend().search_products(**kwargs)
+
+
+@pytest.mark.mocked
+def test_search_products_passes_search_arguments(gateway: MagicMock) -> None:
+    _search_products()
+    kwargs = gateway.return_value.search.call_args.kwargs
+    assert kwargs["collection"] == "S2_MSI_L2A"
+    assert kwargs["provider"] == "planetary_computer"
+    assert kwargs["start"] == "2025-04-01"
+    assert kwargs["end"] == "2025-10-31T23:59:59Z"
+    assert kwargs["limit"] == 51
+    assert kwargs["raise_errors"] is True
+    assert kwargs["eo:cloud_cover"] == 80
+    assert kwargs["geom"].equals(shape(FOOTPRINT))
+
+
+@pytest.mark.mocked
+def test_search_products_omits_cloud_cover_when_not_set(gateway: MagicMock) -> None:
+    _search_products(cloud_cover_max=None)
+    assert "eo:cloud_cover" not in gateway.return_value.search.call_args.kwargs
+
+
+@pytest.mark.mocked
+def test_search_products_returns_raw_dicts(gateway: MagicMock) -> None:
+    product = _pc_product()
+    product["properties"]["s2:processing_baseline"] = 5.11
+    gateway.return_value.search.return_value = [_FakeProduct(product)]
+    assert _search_products() == [product]
+
+
+@pytest.mark.mocked
+def test_search_products_maps_provider_errors(gateway: MagicMock) -> None:
+    gateway.return_value.search.side_effect = RequestError("down")
+    with agri_i18n.use_locale("en"), pytest.raises(ProcessorExecuteError) as exc:
+        _search_products()
+    assert str(exc.value) == "Provider planetary_computer could not be searched."

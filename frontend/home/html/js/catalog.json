@@ -93,8 +93,8 @@
       "icon": "EO",
       "org": "EODAG — CS GROUP",
       "description": {
-        "fr": "Passerelle de recherche de produits d'observation de la Terre auprès de fournisseurs publics (Planetary Computer, Copernicus Data Space, Earth Search). Pour Sentinel-2 L2A sur Planetary Computer, ajoute des liens vers des tuiles NDVI rendues par Planetary Computer. Agri-SDSS ne télécharge ni ne calcule aucune donnée.",
-        "en": "Gateway that searches Earth observation products across public providers (Planetary Computer, Copernicus Data Space, Earth Search). For Sentinel-2 L2A on Planetary Computer, adds links to NDVI tiles rendered by Planetary Computer. Agri-SDSS downloads and computes nothing."
+        "fr": "Passerelle de recherche de produits d'observation de la Terre auprès de fournisseurs publics (Planetary Computer, Copernicus Data Space, Earth Search). Pour Sentinel-2 L2A sur Planetary Computer, ajoute des liens vers des tuiles NDVI rendues par Planetary Computer. La série NDVI d'une parcelle est calculée par le processus vegetation-indices, avec l'API de données de Planetary Computer. Agri-SDSS ne télécharge aucune image et ne calcule aucun raster.",
+        "en": "Gateway that searches Earth observation products across public providers (Planetary Computer, Copernicus Data Space, Earth Search). For Sentinel-2 L2A on Planetary Computer, adds links to NDVI tiles rendered by Planetary Computer. A parcel's NDVI series is computed by the vegetation-indices process, with the Planetary Computer data API. Agri-SDSS downloads no imagery and computes no raster."
       },
       "license": { "label": "Copernicus Sentinel licence", "url": "https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice" },
       "source": { "label": "eodag.readthedocs.io", "url": "https://eodag.readthedocs.io/en/stable/providers.html", "kind": "service", "formats": ["STAC"] },
@@ -105,6 +105,14 @@
           "formats": [ { "label": "GeoJSON", "tag": "geojson" } ],
           "match": [
             { "api": "process", "idPattern": "^eodag-search$" }
+          ]
+        },
+        {
+          "name": { "fr": "Indice de végétation d'une parcelle (Sentinel-2)", "en": "Parcel vegetation index (Sentinel-2)" },
+          "years": { "fr": "Juin 2015 – présent", "en": "June 2015 – present" },
+          "formats": [ { "label": "JSON", "tag": "json" } ],
+          "match": [
+            { "api": "process", "idPattern": "^vegetation-indices$" }
           ]
         }
       ]

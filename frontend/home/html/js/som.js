@@ -1,7 +1,8 @@
-import { somContext, somChartInstance, setSomChartInstance, vectorState, layers } from './state.js';
+import { map, somContext, somChartInstance, setSomChartInstance, vectorState, layers } from './state.js';
 import { bboxAreaHa, apiFetch, runProcessJob } from './utils.js';
 import { somRasterUrl } from './config.js';
 import { resetFlowpathPanel } from './flowpath.js';
+import { initVegetationTab, showVegetationTab, resetVegetationPanel } from './vegetation.js';
 
 function _tL() { return (window.T && window.T[window.lang]) || {}; }
 
@@ -111,15 +112,20 @@ var _somScenesProgress = _makeProgressController(
     _SCENES_STAGES
 );
 
+const SOM_TABS = {
+    poc: { tab: 'somTabPoc', panel: 'somPanelPoc' },
+    predict: { tab: 'somTabPredict', panel: 'somPanelPredict' },
+    veg: { tab: 'somTabVeg', panel: 'somPanelVeg' },
+};
+
 function somSwitchTab(tab) {
+    Object.entries(SOM_TABS).forEach(function([name, ids]) {
+        var active = name === tab;
+        document.getElementById(ids.panel).hidden = !active;
+        document.getElementById(ids.tab).classList.toggle('som-tab--active', active);
+        document.getElementById(ids.tab).setAttribute('aria-selected', String(active));
+    });
     var isPoc = tab === 'poc';
-    document.getElementById('somPanelPoc').hidden = !isPoc;
-    document.getElementById('somPanelPredict').hidden = isPoc;
-    document.getElementById('somTabPoc').classList.toggle('som-tab--active', isPoc);
-    document.getElementById('somTabPoc').setAttribute('aria-selected', String(isPoc));
-    document.getElementById('somTabPredict').classList.toggle('som-tab--active', !isPoc);
-    document.getElementById('somTabPredict').setAttribute('aria-selected', String(!isPoc));
-    // Show Run + status only on PoC tab; hide Export PDF when leaving PoC
     document.getElementById('somRun').hidden = !isPoc;
     document.getElementById('somRunStatus').hidden = !isPoc;
     if (!isPoc) document.getElementById('somExportPdf').hidden = true;
@@ -401,6 +407,7 @@ export function openSomModal(collectionId, feature, layer) {
     somContext.feature = feature;
     somContext.layer = layer;
     resetFlowpathPanel();
+    resetVegetationPanel();
 
     var b = layer.getBounds ? layer.getBounds() : null;
     document.getElementById('somExtent').value = b
@@ -467,6 +474,11 @@ export function openSomModal(collectionId, feature, layer) {
     if (!tabPoc._somTabWired) {
         tabPoc.addEventListener('click', function() { somSwitchTab('poc'); });
         tabPredict.addEventListener('click', function() { somSwitchTab('predict'); });
+        document.getElementById('somTabVeg').addEventListener('click', function() {
+            somSwitchTab('veg');
+            showVegetationTab();
+        });
+        initVegetationTab(map, function() { return somContext; });
         tabPoc._somTabWired = true;
         // Wire unit toggle once
         ['somUnitGkg', 'somUnitPct'].forEach(function(id) {

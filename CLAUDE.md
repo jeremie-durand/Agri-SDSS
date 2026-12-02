@@ -113,7 +113,8 @@ make test-<service>       # gis-pipeline | stac-api | vector-api | raster-api |
                           # process-api | chatbot | i18n | home
 make test-repo-consistency  # Guards the duplicated /cog route, the vector-api memory defaults (compose vs code),
                             # the private SOM tables in the TIPG_DB_EXCLUDE_TABLES compose default,
-                            # the Caddy builder/runtime versions (Dockerfile.caddy) and the database PGDATA pin
+                            # the Caddy builder/runtime versions (Dockerfile.caddy), the database PGDATA pin
+                            # and the Babel pin (process-api vs agri_i18n/requirements-i18n.txt)
 make test-caddy           # Rate-limit integration tests (hot-reloads Caddyfile.test)
 
 # Single test file or test (inside the service container)
