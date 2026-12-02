@@ -2,7 +2,7 @@
 
 The process sends its polygon to Microsoft Planetary Computer, so only public
 BDPPAD parcels may go through: a polygon is accepted when it matches one parcel
-of a PostGIS ``public.bdppad*`` table.
+of a PostGIS ``public.bdppad*`` table, and only that stored parcel is sent on.
 """
 
 from __future__ import annotations
@@ -33,11 +33,16 @@ _TABLES_SQL = """
 """
 
 _PROBE_SQL = sql.SQL("""
-    SELECT 1 FROM {table}, (SELECT ST_Transform(p.g, {srid}) AS g FROM p) AS q
-    WHERE {geom} && q.g
-      AND ST_Intersects({geom}, q.g)
-      AND ST_Area(ST_Intersection({geom}, q.g))
-          >= %(ratio)s * ST_Area(ST_Union({geom}, q.g))
+    SELECT ST_AsGeoJSON(ST_Transform(t.{geom}, 4326)) AS parcel, o.ratio
+    FROM {table} AS t
+    CROSS JOIN (SELECT ST_Transform(p.g, {srid}) AS g FROM p) AS q
+    CROSS JOIN LATERAL (
+        SELECT ST_Area(ST_Intersection(t.{geom}, q.g))
+               / NULLIF(ST_Area(ST_Union(t.{geom}, q.g)), 0) AS ratio
+    ) AS o
+    WHERE t.{geom} && q.g
+      AND ST_Intersects(t.{geom}, q.g)
+      AND o.ratio >= %(ratio)s
     """)
 
 
@@ -61,17 +66,19 @@ def _probe_query(tables: list[tuple[str, str, int]]) -> sql.Composed:
     ]
     return sql.SQL(
         "WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON(%(geom)s), 4326) AS g) "
-        "SELECT 1 FROM ({probes}) AS matches LIMIT 1"
+        "SELECT parcel FROM ({probes}) AS matches ORDER BY ratio DESC LIMIT 1"
     ).format(probes=sql.SQL(" UNION ALL ").join(probes))
 
 
 def ensure_bdppad_parcel(
     geometry: dict[str, Any], *, table_prefix: str = BDPPAD_TABLE_PREFIX
-) -> None:
-    """Raise unless *geometry* matches one parcel of a BDPPAD PostGIS table.
+) -> dict[str, Any]:
+    """Return the stored BDPPAD parcel that *geometry* matches, in EPSG:4326.
 
     A parcel matches when its overlap with *geometry* covers at least
-    ``MIN_OVERLAP_RATIO`` of their union. The check fails closed: no BDPPAD
+    ``MIN_OVERLAP_RATIO`` of their union; the best match wins. Callers send
+    the returned parcel on, never *geometry*: a ratio test alone would let a
+    small extra part or hole through. The check fails closed: no BDPPAD
     table, or a database error, refuses the polygon.
 
     Raises:
@@ -95,11 +102,13 @@ def ensure_bdppad_parcel(
                     _probe_query(tables),
                     {"geom": json.dumps(geometry), "ratio": MIN_OVERLAP_RATIO},
                 )
-                matched = cur.fetchone() is not None
+                row = cur.fetchone()
     except psycopg.Error as exc:
         logger.error("BDPPAD parcel lookup failed: %s", exc)
         raise ProcessorExecuteError(
             _("The parcel could not be checked against BDPPAD; try again later.")
         ) from exc
-    if not matched:
+    if row is None:
         raise _refusal()
+    parcel: dict[str, Any] = json.loads(row[0])
+    return parcel

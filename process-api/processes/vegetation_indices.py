@@ -33,7 +33,7 @@ class VegetationIndicesProcessor(BaseProcessor):
     """OGC API Process: vegetation index series over one parcel."""
 
     _backend: VegetationSeriesBackend | None = None
-    _ensure_parcel: Callable[[dict[str, Any]], None] = staticmethod(
+    _ensure_parcel: Callable[[dict[str, Any]], dict[str, Any]] = staticmethod(
         ensure_bdppad_parcel
     )
 
@@ -63,8 +63,9 @@ class VegetationIndicesProcessor(BaseProcessor):
         """
         try:
             validated = self._validate_inputs(data)
-            self._ensure_parcel(validated.polygon)
-            series = self._backend.series(validated)  # type: ignore[union-attr]
+            parcel = self._ensure_parcel(validated.polygon)
+            stored = validated.model_copy(update={"polygon": parcel})
+            series = self._backend.series(stored)  # type: ignore[union-attr]
             return "application/json", {"id": "result", "value": series}
 
         except ProcessorExecuteError:

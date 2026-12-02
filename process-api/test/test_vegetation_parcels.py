@@ -22,6 +22,7 @@ from processes.config import DatabaseConfig
 from processes.vegetation_backend import ensure_bdppad_parcel
 from psycopg import sql
 from pygeoapi.process.base import ProcessorExecuteError
+from shapely.geometry import Polygon, shape
 
 import agri_i18n
 
@@ -47,6 +48,14 @@ PARCEL: dict[str, Any] = _ring(WEST, SOUTH, EAST, NORTH)
 DISJOINT: dict[str, Any] = _ring(-71.95, 45.40, -71.94, 45.407)
 RECTANGLE_OVER_PARCEL: dict[str, Any] = _ring(
     WEST - 0.002, SOUTH - 0.002, EAST + 0.002, NORTH + 0.002
+)
+SHIFTED_PARCEL: dict[str, Any] = _ring(WEST + 0.00002, SOUTH, EAST + 0.00002, NORTH)
+PRIVATE_SQUARE_SIDE: float = 0.0002
+PRIVATE_NEXT_TO_PARCEL: dict[str, Any] = _ring(
+    EAST + 0.0005, SOUTH, EAST + 0.0005 + PRIVATE_SQUARE_SIDE, SOUTH + 0.0002
+)
+PRIVATE_INSIDE_PARCEL: dict[str, Any] = _ring(
+    WEST + 0.001, SOUTH + 0.0005, WEST + 0.001 + PRIVATE_SQUARE_SIDE, SOUTH + 0.0007
 )
 REFUSAL_FRAGMENT = "parcelles BDPPAD"
 DB_FAILURE_FRAGMENT = "réessayez plus tard"
@@ -128,6 +137,26 @@ def two_tables_prefix(conn_params: dict[str, Any]) -> Iterator[str]:
         _drop_tables(conn_params, first, second)
 
 
+@pytest.fixture
+def two_matches_prefix(conn_params: dict[str, Any]) -> Iterator[str]:
+    """A shifted copy of the parcel, still a match, beside the exact parcel."""
+    prefix = f"bdppad_zz_it_{uuid4().hex[:8]}"
+    shifted, exact = f"{prefix}_a", f"{prefix}_b"
+    try:
+        _create_table(conn_params, shifted, 4326, polygon=SHIFTED_PARCEL)
+        _create_table(conn_params, exact, 4326)
+        yield prefix
+    finally:
+        _drop_tables(conn_params, shifted, exact)
+
+
+def _assert_is_stored_parcel(result: dict[str, Any]) -> None:
+    returned = shape(result)
+    assert isinstance(returned, Polygon)
+    assert not returned.interiors
+    assert returned.symmetric_difference(shape(PARCEL)).area < 1e-12
+
+
 def _rounded(geometry: dict[str, Any], digits: int) -> dict[str, Any]:
     return {
         "type": geometry["type"],
@@ -140,17 +169,50 @@ def _rounded(geometry: dict[str, Any], digits: int) -> dict[str, Any]:
 
 @pytest.mark.integration
 def test_exact_parcel_is_accepted(table: str) -> None:
-    ensure_bdppad_parcel(PARCEL, table_prefix=table)
+    _assert_is_stored_parcel(ensure_bdppad_parcel(PARCEL, table_prefix=table))
 
 
 @pytest.mark.integration
 def test_parcel_rounded_like_vector_api_is_accepted(table: str) -> None:
-    ensure_bdppad_parcel(_rounded(PARCEL, 6), table_prefix=table)
+    result = ensure_bdppad_parcel(_rounded(PARCEL, 6), table_prefix=table)
+    _assert_is_stored_parcel(result)
 
 
 @pytest.mark.integration
 def test_parcel_in_another_srid_is_accepted(lambert_table: str) -> None:
-    ensure_bdppad_parcel(PARCEL, table_prefix=lambert_table)
+    _assert_is_stored_parcel(ensure_bdppad_parcel(PARCEL, table_prefix=lambert_table))
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "polygon",
+    [
+        pytest.param(
+            {
+                "type": "MultiPolygon",
+                "coordinates": [
+                    PARCEL["coordinates"],
+                    PRIVATE_NEXT_TO_PARCEL["coordinates"],
+                ],
+            },
+            id="extra-part",
+        ),
+        pytest.param(
+            {
+                "type": "Polygon",
+                "coordinates": [
+                    PARCEL["coordinates"][0],
+                    PRIVATE_INSIDE_PARCEL["coordinates"][0][::-1],
+                ],
+            },
+            id="hole",
+        ),
+    ],
+)
+def test_only_the_stored_parcel_is_returned(
+    table: str, polygon: dict[str, Any]
+) -> None:
+    _assert_is_stored_parcel(ensure_bdppad_parcel(polygon, table_prefix=table))
 
 
 @pytest.mark.integration
@@ -179,7 +241,16 @@ def test_no_matching_table_refuses(conn_params: dict[str, Any]) -> None:
 def test_parcel_in_a_later_table_of_the_prefix_is_accepted(
     two_tables_prefix: str,
 ) -> None:
-    ensure_bdppad_parcel(PARCEL, table_prefix=two_tables_prefix)
+    _assert_is_stored_parcel(
+        ensure_bdppad_parcel(PARCEL, table_prefix=two_tables_prefix)
+    )
+
+
+@pytest.mark.integration
+def test_the_best_matching_parcel_wins(two_matches_prefix: str) -> None:
+    _assert_is_stored_parcel(
+        ensure_bdppad_parcel(PARCEL, table_prefix=two_matches_prefix)
+    )
 
 
 @pytest.mark.integration

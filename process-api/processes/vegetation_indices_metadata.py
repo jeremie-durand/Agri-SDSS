@@ -26,7 +26,8 @@ PROCESS_METADATA: dict[str, Any] = {
             "parcel-clipped index PNG. Processing baseline 04.00 and later scenes "
             "are corrected for the 1000 DN reflectance offset. At most 50 scenes "
             "are processed per request. Only BDPPAD parcels are accepted: the polygon "
-            "must match one parcel of a BDPPAD collection."
+            "must match one parcel of a BDPPAD collection, and the stored parcel "
+            "outline is used in its place."
         ),
         "fr": (
             "Calcule un indice de végétation (NDVI) sur une parcelle pour chaque "
@@ -44,7 +45,7 @@ PROCESS_METADATA: dict[str, Any] = {
             "04.00 et plus sont corrigées du décalage de réflectance de 1000. Au "
             "plus 50 scènes sont traitées par requête. Seules les parcelles BDPPAD "
             "sont acceptées : le polygone doit correspondre à une parcelle d’une "
-            "collection BDPPAD."
+            "collection BDPPAD, dont le contour enregistré est utilisé à sa place."
         ),
     },
     "keywords": [
@@ -70,7 +71,8 @@ PROCESS_METADATA: dict[str, Any] = {
             "description": (
                 "Outline of one BDPPAD parcel, as a GeoJSON Polygon or "
                 "MultiPolygon in EPSG:4326, at most 10 km². Any other polygon "
-                "is refused, because it is sent to Microsoft Planetary Computer."
+                "is refused, and the stored parcel outline is what is sent to "
+                "Microsoft Planetary Computer."
             ),
             "schema": {"type": "object"},
         },

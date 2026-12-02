@@ -33,6 +33,18 @@ PARCEL: dict[str, Any] = {
         ]
     ],
 }
+STORED_PARCEL: dict[str, Any] = {
+    "type": "Polygon",
+    "coordinates": [
+        [
+            [-71.9500001, 45.40],
+            [-71.94, 45.40],
+            [-71.94, 45.407],
+            [-71.9500001, 45.407],
+            [-71.9500001, 45.40],
+        ]
+    ],
+}
 RESULT: dict[str, Any] = {"index": "ndvi", "scenes": []}
 WIRED_PARCEL_CHECK: Any = VegetationIndicesProcessor.__dict__["_ensure_parcel"]
 
@@ -49,7 +61,7 @@ def _data(**overrides: Any) -> dict[str, Any]:
 
 @pytest.fixture(autouse=True)
 def parcel_check() -> Iterator[MagicMock]:
-    mock = MagicMock(return_value=None)
+    mock = MagicMock(return_value=STORED_PARCEL)
     with patch.object(VegetationIndicesProcessor, "_ensure_parcel", mock):
         yield mock
 
@@ -114,8 +126,8 @@ def test_happy_path_returns_json(
     assert mime == "application/json"
     assert output == {"id": "result", "value": RESULT}
     inputs = backend.series.call_args.args[0]
-    assert inputs.polygon == PARCEL
     parcel_check.assert_called_once_with(PARCEL)
+    assert inputs.polygon == STORED_PARCEL
     assert inputs.max_cloud_pct == 20
     assert inputs.index == "ndvi"
 
