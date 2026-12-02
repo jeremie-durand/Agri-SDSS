@@ -1,6 +1,9 @@
 import { runProcessJob } from './utils.js';
 
+export const VEG_MAX_CLOUD_PCT = 10;
+
 let leafletMap = null;
+let runJob = runProcessJob;
 let getContext = () => ({});
 let feature = null;
 let seriesMemo = new Map();
@@ -44,6 +47,11 @@ function renderStatus(elementId, state) {
     const text = _tL()[state.key] || '';
     node.textContent = state.detail ? `${text} ${state.detail}` : text;
     node.className = state.error ? 'som-field__status error' : 'som-field__status';
+}
+
+function renderSource() {
+    const node = el('somVegSource');
+    if (node) node.textContent = (_tL()['veg-source'] || '').replace('{pct}', String(VEG_MAX_CLOUD_PCT));
 }
 
 function _setVegStatus(key, detail = '', error = false) {
@@ -234,8 +242,13 @@ async function runSeries() {
     button.disabled = true;
     _setVegStatus('veg-status-running');
     try {
-        const data = await runProcessJob('vegetation-indices', {
-            inputs: { polygon: feature.geometry, start_date: start, end_date: end },
+        const data = await runJob('vegetation-indices', {
+            inputs: {
+                polygon: feature.geometry,
+                start_date: start,
+                end_date: end,
+                max_cloud_pct: VEG_MAX_CLOUD_PCT,
+            },
         });
         if (token !== panelToken) return;
         const series = data && data.value && data.value.scenes ? data.value : data;
@@ -249,13 +262,16 @@ async function runSeries() {
     }
 }
 
-export function initVegetationTab(mapInstance, contextGetter) {
+export function initVegetationTab(mapInstance, contextGetter, jobRunner = runProcessJob) {
     leafletMap = mapInstance;
     getContext = contextGetter;
+    runJob = jobRunner;
+    renderSource();
     el('somVegRun').addEventListener('click', runSeries);
     el('somVegDate').addEventListener('change', event => selectScene(Number(event.target.value)));
     el('somVegRemoveOverlay').addEventListener('click', removeOverlay);
     window.addEventListener('sdss-lang-change', () => {
+        renderSource();
         renderStatus('somVegStatus', seriesStatus);
         renderStatus('somVegImageStatus', imageStatus);
     });

@@ -690,6 +690,7 @@ main {
 
 /* Unit toggle pill */
 .som-unit-toggle { display:flex; align-items:center; gap:.4rem; margin-bottom:.6rem; font-size:.75rem; color:var(--muted); }
+.som-unit-toggle[hidden] { display:none; }
 .som-unit-btn { padding:.2rem .75rem; border-radius:999px; border:1px solid var(--border);
     background:transparent; color:var(--muted); cursor:pointer; font-size:.75rem;
     transition:background .15s, color .15s; }

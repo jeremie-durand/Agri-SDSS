@@ -117,7 +117,8 @@ correction, NDVI reads low: 0.19 instead of 0.35 on a test field
 
 - The process accepts `Prefer: respond-async` and runs as a job on
   `process-worker`. The map's "Vegetation properties" tab always runs it
-  this way.
+  this way, with `max_cloud_pct` set explicitly by `VEG_MAX_CLOUD_PCT` in
+  `vegetation.js`, the value its source line shows.
 - Results are kept in an in-process cache for 15 minutes, keyed on the inputs
   and the parcel. Only sync executions benefit, because each async job runs in
   a fresh child process. A result with a failed scene is not cached, so a

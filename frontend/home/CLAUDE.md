@@ -168,7 +168,10 @@ the way it blanks the map in the browser. It does not check behaviour, apart
 from a few small tests: `map-i18n.test.mjs` (see [Language](#language-fren)),
 `map-zoom.test.mjs` (`formatZoom`), `vegetation-season.test.mjs`
 (`defaultSeason` gives the latest growing season, April 1 to October 31 or
-today), `parcel-match.test.mjs`
+today), `vegetation-panel.test.mjs` (the vegetation tab, on a fake DOM with
+an injected job runner: one job per date range, nothing for an approximate
+parcel, late answers for a previous parcel or date dropped, a single overlay,
+the cloud threshold it sends matches its source line), `parcel-match.test.mjs`
 (`findParcelAtPoint` returns the parcel containing the click or `null`, never
 a neighbour, with the vendored turf), `chatbot-layout.test.mjs`
 (`nav-inject.js` publishes `--sdss-nav-height`, and `chatbot-bridge.js` reads
