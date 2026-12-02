@@ -94,6 +94,18 @@ resources:
     processor:
       name: processes.eodag_search.EodagSearchProcessor
 
+  vegetation-indices:
+    type: process
+    title: Parcel Vegetation Index Series (Sentinel-2, Planetary Computer)
+    description: >
+      Computes NDVI over one parcel for each clear Sentinel-2 L2A scene of a date
+      range. Scenes are searched on Planetary Computer through EODAG and the
+      statistics are computed by the Planetary Computer data API. Each scene carries
+      the mean, median, minimum and maximum, and a URL rendering the parcel-clipped
+      NDVI image.
+    processor:
+      name: processes.vegetation_indices.VegetationIndicesProcessor
+
   lidar-fetch:
     type: process
     title: Quebec LiDAR Derived Products Fetch

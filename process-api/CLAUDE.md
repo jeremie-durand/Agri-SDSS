@@ -14,6 +14,7 @@ Dockerfile's `i18n` build stage compiles the catalogs.
 | --- | --- | --- | --- |
 | `sentinel-fetch` | `eo_sentinel_fetch.py` | Copernicus openEO | [docs/SENTINEL_FETCH_PROCESS.md](docs/SENTINEL_FETCH_PROCESS.md) |
 | `eodag-search` | `eodag_search.py` | EODAG (Planetary Computer, CDSE, Earth Search) | [docs/EODAG_SEARCH_SPECS.md](docs/EODAG_SEARCH_SPECS.md) |
+| `vegetation-indices` | `vegetation_indices.py` | Planetary Computer (EODAG search + data API) | [docs/VEGETATION_INDICES_SPECS.md](docs/VEGETATION_INDICES_SPECS.md) |
 | `lidar-fetch` | `quebec_lidar_fetch.py` | Quebec MRNF LiDAR tiles | [docs/LIDAR_QUERY_SPECS.md](docs/LIDAR_QUERY_SPECS.md) |
 | `lidar-flowpath` | `lidar_flowpath.py` (subclasses `LidarFetchProcessor`) | Quebec MRNF LiDAR tiles | [docs/LIDAR_FLOWPATH_SPECS.md](docs/LIDAR_FLOWPATH_SPECS.md) |
 | `weather-timeseries` | `weather_timeseries.py` | PAVICS THREDDS | [docs/CLIMATE_WEATHER_SPECS.md](docs/CLIMATE_WEATHER_SPECS.md) |
@@ -74,6 +75,7 @@ processes/
   worker.py                process-worker entry: claim loop, one spawn child per job
   climate_backend/ weather_backend/ eo_backend/ eodag_backend/ lidar_backend/
   som_backend/
+  vegetation_backend/      Planetary Computer index series for vegetation-indices
   hydro_backend/           Terrain hydrology (fill, MFD, slope, LS) for lidar-flowpath
 config/
   pygeoapi-config.yaml     Server + process registry; ${HOST_*} filled by start.sh
@@ -122,7 +124,8 @@ Backends that call slow external services cache results in a module-level
   `Error executing process: …`) and status. It writes no job row, so it does
   not depend on the database.
 - **Async** (`Prefer: respond-async` on `sentinel-fetch`, `lidar-fetch`,
-  `lidar-flowpath`, `som-predict-soil` or `eodag-search`): the row is queued
+  `lidar-flowpath`, `som-predict-soil`, `eodag-search` or
+  `vegetation-indices`): the row is queued
   as `accepted` with the inputs and the request locale. The answer is `201` plus
   `Location`, and `process-worker` runs the job (see `processes/jobs/`).
   Declare `async-execute` in a process's `jobControlOptions` only if its
