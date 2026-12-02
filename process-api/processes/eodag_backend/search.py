@@ -4,6 +4,8 @@ Searches one public-search provider through EODAG and returns a GeoJSON
 FeatureCollection of curated product properties. Planetary Computer
 Sentinel-2 L2A products also get an NDVI TileJSON link rendered by the
 Planetary Computer data API, so no imagery is downloaded or computed here.
+``EodagBackend.search_products()`` returns the raw product dicts for other
+backends, such as the vegetation-indices series.
 """
 
 from __future__ import annotations

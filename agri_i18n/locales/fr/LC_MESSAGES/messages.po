@@ -10,7 +10,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  Agri-SDSS\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-02 03:56+0000\n"
+"POT-Creation-Date: 2026-12-02 14:39+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: fr\n"
@@ -62,6 +62,7 @@ msgstr "« {field} » doit être fourni lorsque location_type vaut « {field} »
 #: process-api/processes/pedo_coverage.py:64
 #: process-api/processes/som_field_match.py:66
 #: process-api/processes/som_predict_soil.py:137
+#: process-api/processes/vegetation_indices.py:70
 #: process-api/processes/water_distance.py:66
 #: process-api/processes/weather_timeseries.py:86
 msgid "An unexpected error occurred while running this process."
@@ -69,11 +70,12 @@ msgstr "Une erreur inattendue s'est produite lors de l'exécution de ce traiteme
 
 #: process-api/processes/climate_indicators.py:111
 #: process-api/processes/climate_timeseries.py:115
-#: process-api/processes/eodag_backend/search.py:227
+#: process-api/processes/eodag_backend/search.py:248
 #: process-api/processes/eodag_search.py:97
 #: process-api/processes/hydro_backend/field_grid.py:131
 #: process-api/processes/msc_observations.py:112
 #: process-api/processes/spatial_backend/models.py:70
+#: process-api/processes/vegetation_indices.py:91
 #: process-api/processes/weather_timeseries.py:117
 #, python-brace-format
 msgid "Invalid inputs: {errors}"
@@ -238,7 +240,7 @@ msgstr "Erreur inattendue lors du traitement des données Sentinel-2."
 
 #: process-api/processes/lidar_flowpath.py:254
 #: process-api/processes/quebec_lidar_fetch.py:216
-#: process-api/processes/vegetation_backend/models.py:52
+#: process-api/processes/vegetation_backend/models.py:60
 #, python-brace-format
 msgid "Farm area ({area} km²) exceeds maximum allowed ({maximum} km²)"
 msgstr ""
@@ -544,7 +546,7 @@ msgstr "Format de date invalide (AAAA-MM-JJ attendu) : {value!r}"
 #: process-api/processes/climate_backend/models.py:124
 #: process-api/processes/climate_backend/models.py:225
 #: process-api/processes/eodag_backend/models.py:56
-#: process-api/processes/vegetation_backend/models.py:74
+#: process-api/processes/vegetation_backend/models.py:82
 #: process-api/processes/weather_backend/models.py:78
 #: process-api/processes/weather_backend/msc_backend.py:117
 #, python-brace-format
@@ -564,12 +566,12 @@ msgstr "« model » est requis avec un jeu de données CMIP6"
 msgid "Provider {provider!r} is not allowed. Allowed: {allowed}"
 msgstr "Fournisseur {provider!r} non autorisé. Fournisseurs autorisés : {allowed}"
 
-#: process-api/processes/eodag_backend/search.py:220
+#: process-api/processes/eodag_backend/search.py:241
 #, python-brace-format
 msgid "Collection {collection} is not available on {provider}."
 msgstr "La collection {collection} n’est pas disponible chez {provider}."
 
-#: process-api/processes/eodag_backend/search.py:232
+#: process-api/processes/eodag_backend/search.py:253
 #, python-brace-format
 msgid "Provider {provider} could not be searched."
 msgstr "La recherche auprès du fournisseur {provider} a échoué."
@@ -606,26 +608,26 @@ msgstr "Les propriétés de la zone {zone} doivent être un objet ou null"
 msgid "location_type 'bbox' is not supported by this process"
 msgstr "location_type « bbox » n'est pas pris en charge par ce processus"
 
-#: process-api/processes/vegetation_backend/models.py:43
-#: process-api/processes/vegetation_backend/models.py:45
+#: process-api/processes/vegetation_backend/models.py:50
+#: process-api/processes/vegetation_backend/models.py:53
 msgid "'polygon' must be a GeoJSON Polygon or MultiPolygon."
 msgstr "« polygon » doit être un Polygon ou un MultiPolygon GeoJSON."
 
-#: process-api/processes/vegetation_backend/models.py:47
+#: process-api/processes/vegetation_backend/models.py:55
 msgid "'polygon' is not a valid geometry."
 msgstr "« polygon » n'est pas une géométrie valide."
 
-#: process-api/processes/vegetation_backend/models.py:63
+#: process-api/processes/vegetation_backend/models.py:71
 #, python-brace-format
 msgid "Index {index!r} is not supported. Allowed: {allowed}"
 msgstr "Indice {index!r} non pris en charge. Indices autorisés : {allowed}"
 
-#: process-api/processes/vegetation_backend/models.py:80
+#: process-api/processes/vegetation_backend/models.py:88
 #, python-brace-format
 msgid "The date range must not exceed {days} days."
 msgstr "La période ne doit pas dépasser {days} jours."
 
-#: process-api/processes/vegetation_backend/series.py:188
+#: process-api/processes/vegetation_backend/series.py:190
 msgid "Planetary Computer could not compute statistics for this parcel."
 msgstr "Planetary Computer n'a pas pu calculer les statistiques de cette parcelle."
 

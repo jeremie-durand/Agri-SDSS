@@ -758,4 +758,4 @@ main {
 .som-veg-legend__bar { height:10px; border-radius:2px; background:linear-gradient(to right, #a50026, #f46d43, #fee08b, #d9ef8b, #66bd63, #006837); }
 .som-veg-legend__labels { display:flex; justify-content:space-between; }
 .veg-overlay { image-rendering:pixelated; }
-.som-section[hidden] { display: none; }
+.som-section[hidden] { display:none; }

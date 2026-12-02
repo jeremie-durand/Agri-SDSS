@@ -29,7 +29,7 @@ from processes.vegetation_backend.series import unusable_pct
 from processes.vegetation_index_utils import build_expression, parse_baseline
 from pydantic import ValidationError
 from pygeoapi.process.base import ProcessorExecuteError
-from shapely.geometry import shape
+from shapely.geometry import Polygon, shape
 
 import agri_i18n
 
@@ -236,6 +236,15 @@ def test_area_ignores_ring_orientation() -> None:
         geodesic_area_m2(shape(PARCEL))
     )
     assert geodesic_area_m2(shape(PARCEL)) == pytest.approx(608_000, rel=0.01)
+
+
+@pytest.mark.unit
+def test_area_subtracts_a_hole_wound_like_the_exterior() -> None:
+    outer = [(-71.95, 45.40), (-71.94, 45.40), (-71.94, 45.407), (-71.95, 45.407)]
+    hole = [(-71.948, 45.402), (-71.942, 45.402), (-71.942, 45.405), (-71.948, 45.405)]
+    holed = Polygon(outer, [hole])
+    expected = geodesic_area_m2(Polygon(outer)) - geodesic_area_m2(Polygon(hole))
+    assert geodesic_area_m2(holed) == pytest.approx(expected, rel=1e-6)
 
 
 @pytest.mark.unit
