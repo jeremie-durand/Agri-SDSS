@@ -39,7 +39,7 @@ Run from the repo root.
 ```bash
 make test-process-api       # Rebuilds the image, runs process_api/test/
 make test-i18n              # agri_i18n tests — they run in this image
-make test-repo-consistency  # /cog route guard — runs in this image with the repo mounted
+make test-repo-consistency  # /cog route and Babel pin guards — run in this image with the repo mounted
 
 # Single test — test/ is bind-mounted, so no rebuild needed for test edits
 docker compose run --rm process-api pytest process_api/test/test_msc_observations.py -v
@@ -247,6 +247,7 @@ Backends that call slow external services cache results in a module-level
 - Keep the pattern of one `test_<process>.py` per processor. Cover validation
   errors (translated, French by default), the backend-failure wrap, and a
   happy path with a mocked backend.
-- `test_cog_route_consistency.py` needs the whole repo. It skips itself in
-  `make test-process-api` and really runs only through
+- `test_cog_route_consistency.py` and `test_babel_pin_consistency.py` need
+  the whole repo. They skip themselves in
+  `make test-process-api` and really run only through
   `make test-repo-consistency`.
