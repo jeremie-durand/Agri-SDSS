@@ -343,6 +343,7 @@
     <div id="somPanelVeg" role="tabpanel" hidden>
       <div class="som-section">
         <p class="som-section__title" data-i18n="veg-title">Parcel NDVI (Sentinel-2)</p>
+        <p class="som-field__status" data-i18n="veg-source">Sentinel-2 L2A (ESA Copernicus), 10 m, via Microsoft Planetary Computer. NDVI = (B08 − B04) / (B08 + B04). Dates with more than 10 % of the parcel unusable (cloud, shadow, snow, no data) are excluded.</p>
         <div class="som-veg-range">
           <div class="som-field">
             <label for="somVegStart" data-i18n="veg-start">Start date</label>
@@ -378,6 +379,7 @@
               <td id="somVegMean"></td><td id="somVegMedian"></td><td id="somVegMin"></td><td id="somVegMax"></td><td id="somVegUnusable"></td>
             </tr></tbody>
           </table>
+          <p class="som-field__status"><span data-i18n="veg-scene">Scene:</span> <span id="somVegSceneId"></span><span id="somVegBaselineWrap">, <span data-i18n="veg-baseline">processing baseline</span> <span id="somVegBaseline"></span></span></p>
           <span class="som-field__status" id="somVegImageStatus" aria-live="polite"></span>
           <div id="somVegImageWrap" class="som-veg-image" hidden>
             <img id="somVegImage" alt="NDVI" />
@@ -512,6 +514,9 @@
       'som-tab-predict':    'SOM Predict',
       'som-tab-veg':        'Vegetation properties',
       'veg-title':          'Parcel NDVI (Sentinel-2)',
+      'veg-source':         'Sentinel-2 L2A (ESA Copernicus), 10 m, via Microsoft Planetary Computer. NDVI = (B08 − B04) / (B08 + B04). Dates with more than 10 % of the parcel unusable (cloud, shadow, snow, no data) are excluded.',
+      'veg-scene':          'Scene:',
+      'veg-baseline':       'processing baseline',
       'veg-start':          'Start date',
       'veg-end':            'End date',
       'veg-run':            'Run',
@@ -684,6 +689,9 @@
       'som-tab-predict':    'Prédiction MOS',
       'som-tab-veg':        'Propriétés de la végétation',
       'veg-title':          'NDVI de la parcelle (Sentinel-2)',
+      'veg-source':         'Sentinel-2 L2A (ESA Copernicus), 10 m, via Microsoft Planetary Computer. NDVI = (B08 − B04) / (B08 + B04). Les dates où plus de 10 % de la parcelle est inutilisable (nuage, ombre, neige, absence de données) sont exclues.',
+      'veg-scene':          'Scène :',
+      'veg-baseline':       'version de traitement',
       'veg-start':          'Date de début',
       'veg-end':            'Date de fin',
       'veg-run':            'Calculer',

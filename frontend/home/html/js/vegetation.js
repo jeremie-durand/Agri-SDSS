@@ -77,6 +77,10 @@ function showStats(scene) {
     el('somVegMin').textContent = formatStat(scene.min);
     el('somVegMax').textContent = formatStat(scene.max);
     el('somVegUnusable').textContent = scene.unusable_pct == null ? '—' : `${scene.unusable_pct} %`;
+    el('somVegSceneId').textContent = scene.item_id;
+    const hasBaseline = scene.processing_baseline != null;
+    el('somVegBaseline').textContent = hasBaseline ? Number(scene.processing_baseline).toFixed(2) : '';
+    el('somVegBaselineWrap').hidden = !hasBaseline;
 }
 
 async function requestImage(scene, geometry) {
