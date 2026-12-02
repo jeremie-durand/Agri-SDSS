@@ -21,7 +21,7 @@ pyarrow==26.0.1
 pydantic==2.14.4
 pydantic-settings==2.16.2
 pydantic_core==2.50.5
-pyparsing==3.3.2
+pyparsing==3.3.3
 pyproj==3.7.2
 pygeoif==1.5.1
 pystac-core==1.16.1
