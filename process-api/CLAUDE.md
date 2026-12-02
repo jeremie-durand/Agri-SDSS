@@ -124,7 +124,9 @@ Backends that call slow external services cache results in a module-level
   the process runs inline in the gunicorn worker exactly as under pygeoapi's
   `Dummy` manager: same outputs, failure body (`400`,
   `Error executing process: …`) and status. It writes no job row, so it does
-  not depend on the database.
+  not depend on the database, unless the process itself reads PostGIS (the
+  PostGIS processes, and `vegetation-indices`, whose BDPPAD parcel check
+  fails closed without it).
 - **Async** (`Prefer: respond-async` on `sentinel-fetch`, `lidar-fetch`,
   `lidar-flowpath`, `som-predict-soil`, `eodag-search` or
   `vegetation-indices`): the row is queued
@@ -232,15 +234,18 @@ Backends that call slow external services cache results in a module-level
 
 ## Testing
 
-- The suite is `unit` and `mocked`, with one exception. openEO
+- The suite is `unit` and `mocked`, apart from the integration tests below. openEO
   (`openeo.connect`), THREDDS, GeoMet, LiDAR downloads, `requests` and
   `psycopg` are always patched, and a test must never reach a real external
   service.
-- The exception is the job store and queue: `test_jobs_*_integration.py`
+- One exception is the job store and queue: `test_jobs_*_integration.py`
   (`integration`) run against the live database. Each test creates a
   throwaway `zz_it_jobs_*` table and drops it afterwards, and the module skips
   when PostgreSQL is unreachable. `SKIP LOCKED` claims and advisory-lock crash
-  detection cannot be mocked. Keep every other database access patched.
+  detection cannot be mocked. `test_vegetation_parcels.py` is the other
+  exception: the BDPPAD overlap ratio is computed by PostGIS, so it runs on a
+  throwaway `bdppad_zz_it_*` table, dropped afterwards, and skips the same
+  way. Keep every other database access patched.
 - Tests import `processes.<module>`. Inside `processes/`, prefer relative
   imports; `asset_url_utils.py` is the one module using
   `from processes.config import …`.

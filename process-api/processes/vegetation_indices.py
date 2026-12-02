@@ -9,6 +9,7 @@ Planetary Computer data API; nothing is downloaded here.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from pydantic import ValidationError
@@ -18,7 +19,11 @@ from agri_i18n import _
 
 from .eodag_backend import EodagBackend
 from .eodag_search import EodagSearchProcessor
-from .vegetation_backend import VegetationIndicesInput, VegetationSeriesBackend
+from .vegetation_backend import (
+    VegetationIndicesInput,
+    VegetationSeriesBackend,
+    ensure_bdppad_parcel,
+)
 from .vegetation_indices_metadata import PROCESS_METADATA
 
 logger = logging.getLogger(__name__)
@@ -28,6 +33,9 @@ class VegetationIndicesProcessor(BaseProcessor):
     """OGC API Process: vegetation index series over one parcel."""
 
     _backend: VegetationSeriesBackend | None = None
+    _ensure_parcel: Callable[[dict[str, Any]], None] = staticmethod(
+        ensure_bdppad_parcel
+    )
 
     def __init__(self, processor_def: dict[str, Any]) -> None:
         super().__init__(processor_def, PROCESS_METADATA)
@@ -55,6 +63,7 @@ class VegetationIndicesProcessor(BaseProcessor):
         """
         try:
             validated = self._validate_inputs(data)
+            self._ensure_parcel(validated.polygon)
             series = self._backend.series(validated)  # type: ignore[union-attr]
             return "application/json", {"id": "result", "value": series}
 
