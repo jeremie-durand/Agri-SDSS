@@ -1,6 +1,7 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import tools_registry
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sdss_api import (
@@ -114,6 +115,50 @@ async def test_build_process_catalog_handles_schema_failure():
         catalog = await _build_process_catalog()
 
     assert "broken-process" in catalog
+
+
+@pytest.mark.mocked
+async def test_build_process_catalog_leaves_out_private_processes(monkeypatch):
+    class _Response:
+        def __init__(self, body):
+            self._body = body
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._body
+
+    class _Client:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, url):
+            if url.endswith("/processes?f=json"):
+                return _Response(
+                    {
+                        "processes": [
+                            {"id": "som-predict-soil", "title": "SOM"},
+                            {"id": "som-field-match", "title": "Match"},
+                            {"id": "water-distance", "title": "Water"},
+                        ]
+                    }
+                )
+            return _Response({"inputs": {}})
+
+    monkeypatch.setattr(tools_registry.httpx, "AsyncClient", _Client)
+
+    catalog = await _build_process_catalog()
+
+    assert "water-distance" in catalog
+    assert "som-predict-soil" not in catalog
+    assert "som-field-match" not in catalog
 
 
 @pytest.mark.mocked

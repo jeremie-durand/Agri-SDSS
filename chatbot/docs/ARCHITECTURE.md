@@ -182,6 +182,11 @@ Before merging:
    overrides the heights of `#root`, `.app-container`, `.app`, `.right`,
    `.center` and `.landing-container` and assumes the 64 px `.top-header`, so an
    upstream layout change can break it
+7. `routers.query` still imports `classify_router_action` by name from
+   `services.query_pipeline.routing`, and its `gis_feature_query` branch still
+   fetches the feature from vector-api. `sdss_main.py` wraps that binding so a
+   non-public collection is never fetched; `test_public_collections.py` fails
+   if the wrapper is no longer what `/api/query` calls
 
 To upgrade manually: bump `CHATBOT_VERSION` in the four files above plus `.env`, then
 rebuild. Diff the upstream counterpart of `nginx.conf`, the only file an override

@@ -57,6 +57,20 @@ Exactly one of `farm_id` or `farm_geometry` must be provided — not both.
 | `farm_id` | integer | PostGIS primary key — geometry is looked up from the table set in `FARM_TABLE_NAME` (`.env`) |
 | `farm_geometry` | object | GeoJSON Polygon or MultiPolygon in EPSG:4326 |
 
+### BDPPAD parcels only
+
+openEO runs at Copernicus, outside Agri-SDSS, so the outline (`farm_geometry`,
+or the farm geometry looked up for `farm_id`) is accepted only when it matches
+one public BDPPAD parcel, with the same rule as `vegetation-indices` (see
+[BDPPAD parcels only](VEGETATION_INDICES_SPECS.md#bdppad-parcels-only)). The
+stored parcel then replaces the outline for the openEO extent and mask, the
+output file name and the published STAC item. Products are named
+`geom_<8 hex>`, a hash of the parcel's bounds at 4 decimals, for `farm_id` too,
+so a parcel gets the same files whichever input names it. Any other outline fails with
+`Only BDPPAD parcels can be sent to external providers: …` before openEO is
+contacted; an unreachable PostGIS fails with
+`The parcel could not be checked against BDPPAD; try again later.`
+
 ---
 
 ## Parameters
@@ -87,7 +101,7 @@ Two filters apply, in this order:
 The mask is built on the raw `SCL` codes, before the reflectance scale factor,
 and the `SCL` band is dropped from the products. Masked products are cached and
 published under names ending in `_scl` (for example
-`sentinel2_farm_4_scl_ndvi_2024-06-01_2024-08-31.tif`), so a COG computed
+`sentinel2_geom_1a2b3c4d_scl_ndvi_2024-06-01_2024-08-31.tif`), so a COG computed
 without the mask is never served for a masked request; `cloud_mask: false`
 keeps the original names. Each published STAC item records both filters in its
 properties (`agri_sdss:cloud_cover_max`, `agri_sdss:cloud_mask`,
@@ -166,6 +180,10 @@ curl -s -X POST https://<host>/process-api/processes/sentinel-fetch/execution \
 
 ### Raw bands via explicit polygon geometry
 
+`farm_geometry` must be a BDPPAD parcel outline, for example one fetched from
+`/vector-api/parquet/collections/bdppad_demo_an_2025/items`; the rectangle
+below only shows the shape of the request and is refused.
+
 ```bash
 curl -s -X POST https://<host>/process-api/processes/sentinel-fetch/execution \
   -H "Content-Type: application/json" \
@@ -194,21 +212,21 @@ curl -s -X POST https://<host>/process-api/processes/sentinel-fetch/execution \
 {
   "id": "result",
   "value": {
-    "stac_item_id": "sentinel2_farm_4_2024-06-01_2024-08-31",
+    "stac_item_id": "sentinel2_geom_1a2b3c4d_2024-06-01_2024-08-31",
     "stac_item": {
       "type": "Feature",
-      "id": "sentinel2_farm_4_2024-06-01_2024-08-31",
+      "id": "sentinel2_geom_1a2b3c4d_2024-06-01_2024-08-31",
       "assets": {
-        "ndvi": {"href": "https://<host>/cog/sentinel2_farm_4_ndvi_2024-06-01_2024-08-31.tif"},
-        "ndvi_preview": {"href": "https://<host>/raster-api/cog/preview.png?url=/data/sentinel2_farm_4_ndvi_2024-06-01_2024-08-31.tif&rescale=0,1"},
-        "ndvi_tilejson": {"href": "https://<host>/raster-api/cog/WebMercatorQuad/tilejson.json?url=/data/sentinel2_farm_4_ndvi_2024-06-01_2024-08-31.tif&rescale=0,1"}
+        "ndvi": {"href": "https://<host>/cog/sentinel2_geom_1a2b3c4d_ndvi_2024-06-01_2024-08-31.tif"},
+        "ndvi_preview": {"href": "https://<host>/raster-api/cog/preview.png?url=/data/sentinel2_geom_1a2b3c4d_ndvi_2024-06-01_2024-08-31.tif&rescale=0,1"},
+        "ndvi_tilejson": {"href": "https://<host>/raster-api/cog/WebMercatorQuad/tilejson.json?url=/data/sentinel2_geom_1a2b3c4d_ndvi_2024-06-01_2024-08-31.tif&rescale=0,1"}
       }
     },
     "assets": {
-      "ndvi": "https://<host>/cog/sentinel2_farm_4_ndvi_2024-06-01_2024-08-31.tif",
-      "true_color": "https://<host>/cog/sentinel2_farm_4_true_color_2024-06-01_2024-08-31.tif"
+      "ndvi": "https://<host>/cog/sentinel2_geom_1a2b3c4d_ndvi_2024-06-01_2024-08-31.tif",
+      "true_color": "https://<host>/cog/sentinel2_geom_1a2b3c4d_true_color_2024-06-01_2024-08-31.tif"
     },
-    "preview_url": "https://<host>/raster-api/cog/preview.png?url=/data/sentinel2_farm_4_ndvi_2024-06-01_2024-08-31.tif&rescale=0,1",
+    "preview_url": "https://<host>/raster-api/cog/preview.png?url=/data/sentinel2_geom_1a2b3c4d_ndvi_2024-06-01_2024-08-31.tif&rescale=0,1",
     "bbox": [-71.5, 45.5, -71.4, 45.6],
     "temporal_extent": ["2024-06-01", "2024-08-31"],
     "area_km2": 98.5

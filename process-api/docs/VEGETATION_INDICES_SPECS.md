@@ -19,13 +19,38 @@ through `EodagBackend.search_products()` of
 
 | Input | Type | Default | Rule |
 | --- | --- | --- | --- |
-| `polygon` | GeoJSON Polygon or MultiPolygon, EPSG:4326 | required | Valid geometry, geodesic area ≤ 10 km² |
+| `polygon` | GeoJSON Polygon or MultiPolygon, EPSG:4326 | required | Valid geometry, geodesic area ≤ 10 km², outline of one BDPPAD parcel (see below) |
 | `start_date` | `YYYY-MM-DD` | required | ≤ `end_date` |
 | `end_date` | `YYYY-MM-DD` | required | At most 366 days after `start_date` |
 | `index` | string | `ndvi` | One of the registered indices: `ndvi` |
 | `max_cloud_pct` | number 0–100 | `10` | Highest unusable share of the parcel's pixels for a kept scene |
 
 Invalid inputs fail with a translated message (French by default).
+
+### BDPPAD parcels only
+
+The parcel outline is sent to Microsoft Planetary Computer, outside
+Agri-SDSS, so only public BDPPAD parcels (CC BY 4.0) are accepted. Before any provider is
+contacted, [bdppad_parcels.py](../processes/bdppad_parcels.py)
+looks for a parcel in every PostGIS table `public.bdppad*` whose overlap with
+the polygon covers at least 98 % of their union. The ratio absorbs coordinate
+rounding (vector-api serves 6 decimals), and refuses part of a parcel or a
+rectangle drawn over several.
+
+On a match, the process sends the **stored** parcel geometry (the best match,
+in EPSG:4326) to Planetary Computer, never the caller's polygon. The ratio
+alone would accept a parcel carrying a small extra part or a hole that traces
+a private field; replacing the polygon guarantees that only BDPPAD geometry
+leaves Agri-SDSS.
+
+- No match, or no `bdppad*` table: the process fails with a translated
+  message naming BDPPAD parcels.
+- PostGIS unreachable: the process fails with a translated "try again later"
+  message. It never falls back to sending the polygon.
+- The check runs for sync and async executions alike, so the process now
+  depends on the database even when run synchronously.
+- BDPPAD years served only as GeoParquet, without a PostGIS table, are
+  refused.
 
 ## How a series is computed
 
@@ -126,8 +151,14 @@ correction, NDVI reads low: 0.19 instead of 0.35 on a test field
 
 ## Example
 
+Fetch the outline of a BDPPAD parcel from vector-api, then send it:
+
 ```bash
+POLYGON=$(curl -sk "https://localhost/vector-api/parquet/collections/bdppad_demo_an_2025/items?bbox=-72.7539,45.7992,-72.7506,45.8015&limit=1&f=json" \
+  | jq -c '.features[0].geometry')
 curl -sk -X POST https://localhost/process-api/processes/vegetation-indices/execution \
   -H "Content-Type: application/json" \
-  -d '{"inputs": {"polygon": {"type": "Polygon", "coordinates": [[[-71.95, 45.40], [-71.94, 45.40], [-71.94, 45.407], [-71.95, 45.407], [-71.95, 45.40]]]}, "start_date": "2025-04-01", "end_date": "2025-10-31"}}'
+  -d "{\"inputs\": {\"polygon\": $POLYGON, \"start_date\": \"2025-04-01\", \"end_date\": \"2025-10-31\"}}"
 ```
+
+A rectangle or any other polygon that is not a BDPPAD parcel is refused.

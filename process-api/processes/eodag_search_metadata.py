@@ -20,7 +20,9 @@ PROCESS_METADATA: dict[str, Any] = {
             "product (footprint, date, cloud cover, quicklook, download and STAC "
             "links when available). Planetary Computer Sentinel-2 L2A products also "
             "carry an NDVI TileJSON link rendered by the Planetary Computer data "
-            "API; nothing is downloaded or computed by Agri-SDSS."
+            "API; nothing is downloaded or computed by Agri-SDSS. A polygon or "
+            "farm_id outline must match a BDPPAD parcel, which is searched in its "
+            "place; point and bbox locations are sent as given."
         ),
         "fr": (
             "Recherche des produits d’observation de la Terre (Sentinel, Landsat et "
@@ -31,7 +33,10 @@ PROCESS_METADATA: dict[str, Any] = {
             "nuageuse, aperçu, liens de téléchargement et STAC lorsque disponibles). "
             "Les produits Sentinel-2 L2A de Planetary Computer incluent aussi un "
             "lien TileJSON NDVI calculé par l’API de données de Planetary Computer; "
-            "Agri-SDSS ne télécharge ni ne calcule aucune image."
+            "Agri-SDSS ne télécharge ni ne calcule aucune image. Un contour "
+            "polygon ou farm_id doit correspondre à une parcelle BDPPAD, qui est "
+            "recherchée à sa place; les emplacements point et bbox sont envoyés "
+            "tels quels."
         ),
     },
     "keywords": [
@@ -64,7 +69,9 @@ PROCESS_METADATA: dict[str, Any] = {
         "farm_id": {
             "title": "Farm ID",
             "description": (
-                "Database farm identifier (required when location_type is farm_id)."
+                "Database farm identifier (required when location_type is farm_id). "
+                "The farm outline must match a BDPPAD parcel, which is searched "
+                "in its place."
             ),
             "schema": {"type": "string"},
             "minOccurs": 0,
@@ -99,7 +106,9 @@ PROCESS_METADATA: dict[str, Any] = {
         "polygon": {
             "title": "Polygon",
             "description": (
-                "GeoJSON Polygon geometry (required when location_type is polygon)."
+                "GeoJSON Polygon geometry (required when location_type is polygon). "
+                "It must match a BDPPAD parcel, which is searched in its place; "
+                "any other outline is refused."
             ),
             "schema": {"type": "object"},
             "minOccurs": 0,

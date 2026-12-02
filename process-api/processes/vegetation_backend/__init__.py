@@ -4,4 +4,8 @@ from ..vegetation_index_utils import INDICES
 from .models import VegetationIndicesInput
 from .series import VegetationSeriesBackend
 
-__all__ = ["INDICES", "VegetationIndicesInput", "VegetationSeriesBackend"]
+__all__ = [
+    "INDICES",
+    "VegetationIndicesInput",
+    "VegetationSeriesBackend",
+]

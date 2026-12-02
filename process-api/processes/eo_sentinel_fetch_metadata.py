@@ -10,8 +10,8 @@ PROCESS_METADATA = {
         "fr": "Récupération de données d'observation de la Terre Sentinel-2",
     },
     "description": {
-        "en": "Fetches Sentinel-2 data from openEO backends for a farm polygon, calculates vegetation indices (NDVI, EVI, SAVI), and stores as Cloud Optimized GeoTIFF in STAC catalog",
-        "fr": "Récupère les données Sentinel-2 depuis les backends openEO pour un polygone de ferme, calcule les indices de végétation (NDVI, EVI, SAVI), et stocke au format Cloud Optimized GeoTIFF dans le catalogue STAC",
+        "en": "Fetches Sentinel-2 data from openEO backends for a farm polygon, calculates vegetation indices (NDVI, EVI, SAVI), and stores as Cloud Optimized GeoTIFF in STAC catalog. The polygon must match a BDPPAD parcel, which is sent to openEO in its place; any other outline is refused.",
+        "fr": "Récupère les données Sentinel-2 depuis les backends openEO pour un polygone de ferme, calcule les indices de végétation (NDVI, EVI, SAVI), et stocke au format Cloud Optimized GeoTIFF dans le catalogue STAC. Le polygone doit correspondre à une parcelle BDPPAD, envoyée à openEO à sa place; tout autre contour est refusé.",
     },
     "keywords": [
         "sentinel-2",
@@ -25,14 +25,14 @@ PROCESS_METADATA = {
     "inputs": {
         "farm_geometry": {
             "title": "Farm Geometry (GeoJSON)",
-            "description": "GeoJSON Polygon or MultiPolygon representing the farm boundary (optional if farm_id provided)",
+            "description": "GeoJSON Polygon or MultiPolygon of one BDPPAD parcel (optional if farm_id provided); the stored parcel is sent to openEO in its place",
             "schema": {"type": "object", "contentMediaType": "application/geo+json"},
             "minOccurs": 0,
             "maxOccurs": 1,
         },
         "farm_id": {
             "title": "Farm ID",
-            "description": "Database ID to lookup farm geometry from PostGIS table (optional if farm_geometry provided)",
+            "description": "Database ID to lookup farm geometry from PostGIS table (optional if farm_geometry provided); the farm outline must match a BDPPAD parcel",
             "schema": {"type": "integer"},
             "minOccurs": 0,
             "maxOccurs": 1,

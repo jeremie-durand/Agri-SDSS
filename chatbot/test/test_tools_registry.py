@@ -205,7 +205,7 @@ def test_wait_cap_returns_the_job_id_and_status(job_client, monkeypatch):
         _JobResponse(200, {"status": "running"}),
     ]
 
-    result = asyncio.run(execute_pygeoapi_process("som-predict-soil", {}))
+    result = asyncio.run(execute_pygeoapi_process("sentinel-fetch", {}))
 
     assert result["job_id"] == "abc"
     assert result["job_url"] == PUBLIC_LOCATION
@@ -264,3 +264,49 @@ def test_calls_of_one_request_share_the_wait_budget(job_client, monkeypatch):
     assert second["job_id"] == "def"
     assert second["status"] == "running"
     assert job_client.answers == []
+
+
+PRIVATE_PROCESSES = ["som-predict-soil", "som-field-match"]
+
+
+@pytest.mark.mocked
+def test_process_list_hides_processes_outside_the_allowlist(job_client):
+    listed = [{"id": pid, "title": pid} for pid in PRIVATE_PROCESSES]
+    listed.append({"id": "water-distance", "title": "Water distance"})
+    job_client.answers = [_JobResponse(200, {"processes": listed})]
+
+    result = asyncio.run(list_pygeoapi_processes())
+
+    assert [p["id"] for p in result] == ["water-distance"]
+
+
+@pytest.mark.mocked
+@pytest.mark.parametrize("process_id", PRIVATE_PROCESSES)
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda pid: execute_pygeoapi_process(pid, {"field_ids": [1]}),
+        lambda pid: get_process_schema(pid),
+    ],
+    ids=["execute", "schema"],
+)
+def test_private_process_is_refused_in_french_without_a_request(
+    job_client, process_id, call
+):
+    result = asyncio.run(call(process_id))
+
+    assert job_client.calls == []
+    assert result == {
+        "error": f"Le processus {process_id} n’est pas disponible dans l’assistant."
+    }
+
+
+@pytest.mark.mocked
+def test_private_process_refusal_in_english(job_client):
+    with agri_i18n.use_locale("en"):
+        result = asyncio.run(execute_pygeoapi_process("som-predict-soil", {}))
+
+    assert job_client.calls == []
+    assert result == {
+        "error": "The process som-predict-soil is not available in the assistant."
+    }

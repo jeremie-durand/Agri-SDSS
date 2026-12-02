@@ -67,13 +67,20 @@ collection. EODAG 4.12, for instance, does not map `S2_MSI_L2A` on
 
 | `location_type` | Required field | Searched geometry |
 | --- | --- | --- |
-| `"farm_id"` | `farm_id` | the farm geometry from `FARM_TABLE_NAME` |
+| `"farm_id"` | `farm_id` | the stored BDPPAD parcel matching the farm geometry from `FARM_TABLE_NAME` |
 | `"point"` | `point` (`[lon, lat]`) | the point |
 | `"bbox"` | `bbox` (`[minx, miny, maxx, maxy]`) | the box |
-| `"polygon"` | `polygon` (GeoJSON Polygon) | the polygon |
+| `"polygon"` | `polygon` (GeoJSON Polygon) | the stored BDPPAD parcel matching the polygon |
 
 All coordinates are EPSG:4326. Products whose footprint intersects the
 geometry are returned. Fields that do not match `location_type` are ignored.
+
+The search geometry is sent to the provider, outside Agri-SDSS, so an outline
+(`polygon`, or the farm geometry of `farm_id`) is accepted only when it matches
+one public BDPPAD parcel, with the same rule as `vegetation-indices` (see
+[BDPPAD parcels only](VEGETATION_INDICES_SPECS.md#bdppad-parcels-only)). The
+stored parcel and its bounding box replace the outline before anything is sent,
+and before the result cache is consulted. `point` and `bbox` are sent as given.
 
 ---
 
@@ -141,6 +148,8 @@ All messages are translated (French by default, `lang=en` for English).
 | Provider outside the allow-list | `Invalid inputs: provider: … Provider 'x' is not allowed. Allowed: …` |
 | Collection not offered by the provider | `Collection <c> is not available on <p>.` |
 | Provider unreachable, timeout, quota, HTTP error | `Provider <p> could not be searched.` |
+| `polygon` or farm outline that matches no BDPPAD parcel | `Only BDPPAD parcels can be sent to external providers: …` |
+| PostGIS unreachable during the parcel check | `The parcel could not be checked against BDPPAD; try again later.` |
 
 A provider failure is never returned as an empty result. Its cause is logged
 in English.

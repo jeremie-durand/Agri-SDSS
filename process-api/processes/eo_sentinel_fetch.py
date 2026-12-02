@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -30,6 +31,7 @@ from shapely.geometry import MultiPolygon, Polygon, shape
 from agri_i18n import _
 
 from .asset_url_utils import cog_href, preview_href, tilejson_href
+from .bdppad_parcels import ensure_bdppad_parcel
 from .config import ApiConfig, DatabaseConfig, FarmConfig, StorageConfig
 from .eo_backend import vegetation_indices as veg_indices
 from .eo_sentinel_fetch_metadata import PROCESS_METADATA
@@ -68,6 +70,10 @@ def _extract_cog_stats(cog_path: str) -> list[dict[str, float]]:
 
 class SentinelFetchProcessor(BaseProcessor):
     """Processor for fetching and processing Sentinel-2 data via openEO"""
+
+    _ensure_parcel: Callable[[dict[str, Any]], dict[str, Any]] = staticmethod(
+        ensure_bdppad_parcel
+    )
 
     # Area limits
     MAX_FARM_AREA_KM2: float = 100.0
@@ -1261,22 +1267,7 @@ class SentinelFetchProcessor(BaseProcessor):
             else:
                 geometry_geojson = farm_geometry  # type: ignore
 
-            # Extract bbox from geometry
             geom_shape: Union[Polygon, MultiPolygon] = shape(geometry_geojson)
-
-            # Deterministic farm identifier: use farm_id or MD5 of bbox for geometry input
-            if farm_id:
-                farm_identifier = f"farm_{farm_id}"
-            else:
-                bbox_key = "_".join(f"{v:.4f}" for v in geom_shape.bounds)
-                farm_identifier = (
-                    f"geom_{hashlib.md5(bbox_key.encode()).hexdigest()[:8]}"
-                )
-            # Masked products get their own COG and STAC item names, so the
-            # unmasked ones cached before masking existed are never served for
-            # a masked request (and still are for cloud_mask=false).
-            if cloud_mask:
-                farm_identifier = f"{farm_identifier}_scl"
 
             # Validate geometry
             if not geom_shape.is_valid:
@@ -1291,11 +1282,8 @@ class SentinelFetchProcessor(BaseProcessor):
                     _("Empty geometry provided. Geometry must contain coordinates.")
                 )
 
-            bbox: Tuple[float, float, float, float] = (
-                geom_shape.bounds
-            )  # (west, south, east, north)
-
-            # Validate farm size (prevent timeouts on large areas)
+            # Validate farm size before the parcel probe, which unions the
+            # outline with every BDPPAD parcel it overlaps.
             area_km2: float = self._calculate_area_km2(geom_shape.bounds)
             if area_km2 > self.MAX_FARM_AREA_KM2:
                 raise ProcessorExecuteError(
@@ -1305,6 +1293,23 @@ class SentinelFetchProcessor(BaseProcessor):
                         "contact administrator for async processing."
                     ).format(area=f"{area_km2:.2f}", maximum=self.MAX_FARM_AREA_KM2)
                 )
+
+            geometry_geojson = self._ensure_parcel(geometry_geojson)
+            geom_shape = shape(geometry_geojson)
+
+            # Named after the stored parcel, whatever the input, so no product
+            # built from a caller's outline before the BDPPAD rule is reused.
+            bbox_key = "_".join(f"{v:.4f}" for v in geom_shape.bounds)
+            farm_identifier = f"geom_{hashlib.md5(bbox_key.encode()).hexdigest()[:8]}"
+            # Masked products get their own COG and STAC item names, so the
+            # unmasked ones cached before masking existed are never served for
+            # a masked request (and still are for cloud_mask=false).
+            if cloud_mask:
+                farm_identifier = f"{farm_identifier}_scl"
+
+            bbox: Tuple[float, float, float, float] = (
+                geom_shape.bounds
+            )  # (west, south, east, north)
 
             # Fetch and process Sentinel-2 data
             assets: Dict[str, Dict[str, Any]]

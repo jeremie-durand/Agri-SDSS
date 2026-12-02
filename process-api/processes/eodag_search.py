@@ -9,6 +9,7 @@ Feature per product.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from pydantic import ValidationError
@@ -16,9 +17,10 @@ from pygeoapi.process.base import BaseProcessor, ProcessorExecuteError
 
 from agri_i18n import _
 
+from .bdppad_parcels import ensure_bdppad_parcel
 from .eodag_backend import EodagBackend, EodagSearchInput
 from .eodag_search_metadata import PROCESS_METADATA
-from .location_utils import resolve_location
+from .location_utils import calc_bbox_from_geojson, resolve_location
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +29,9 @@ class EodagSearchProcessor(BaseProcessor):
     """OGC API Process: search Earth observation products through EODAG."""
 
     _backend: EodagBackend | None = None
+    _ensure_parcel: Callable[[dict[str, Any]], dict[str, Any]] = staticmethod(
+        ensure_bdppad_parcel
+    )
 
     def __init__(self, processor_def: dict[str, Any]) -> None:
         super().__init__(processor_def, PROCESS_METADATA)
@@ -58,6 +63,10 @@ class EodagSearchProcessor(BaseProcessor):
                 bbox=validated.bbox,
                 polygon=validated.polygon,
             )
+            if polygon is not None:
+                polygon = self._ensure_parcel(polygon)
+                bbox = calc_bbox_from_geojson(polygon)
+                validated = validated.model_copy(update={"polygon": polygon})
             feature_collection = self._backend.search(  # type: ignore[union-attr]
                 validated, bbox, polygon
             )

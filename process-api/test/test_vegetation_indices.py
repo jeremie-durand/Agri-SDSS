@@ -13,6 +13,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from processes.bdppad_parcels import ensure_bdppad_parcel
 from processes.eodag_search import EodagSearchProcessor
 from processes.vegetation_backend import INDICES
 from processes.vegetation_indices import VegetationIndicesProcessor
@@ -33,7 +34,20 @@ PARCEL: dict[str, Any] = {
         ]
     ],
 }
+STORED_PARCEL: dict[str, Any] = {
+    "type": "Polygon",
+    "coordinates": [
+        [
+            [-71.9500001, 45.40],
+            [-71.94, 45.40],
+            [-71.94, 45.407],
+            [-71.9500001, 45.407],
+            [-71.9500001, 45.40],
+        ]
+    ],
+}
 RESULT: dict[str, Any] = {"index": "ndvi", "scenes": []}
+WIRED_PARCEL_CHECK: Any = VegetationIndicesProcessor.__dict__["_ensure_parcel"]
 
 
 def _data(**overrides: Any) -> dict[str, Any]:
@@ -44,6 +58,13 @@ def _data(**overrides: Any) -> dict[str, Any]:
     }
     data.update(overrides)
     return data
+
+
+@pytest.fixture(autouse=True)
+def parcel_check() -> Iterator[MagicMock]:
+    mock = MagicMock(return_value=STORED_PARCEL)
+    with patch.object(VegetationIndicesProcessor, "_ensure_parcel", mock):
+        yield mock
 
 
 @pytest.fixture
@@ -98,13 +119,16 @@ def test_processor_creates_the_shared_eodag_backend_when_missing() -> None:
 
 @pytest.mark.mocked
 def test_happy_path_returns_json(
-    processor: VegetationIndicesProcessor, backend: MagicMock
+    processor: VegetationIndicesProcessor,
+    backend: MagicMock,
+    parcel_check: MagicMock,
 ) -> None:
     mime, output = processor.execute(_data(max_cloud_pct=20))
     assert mime == "application/json"
     assert output == {"id": "result", "value": RESULT}
     inputs = backend.series.call_args.args[0]
-    assert inputs.polygon == PARCEL
+    parcel_check.assert_called_once_with(PARCEL)
+    assert inputs.polygon == STORED_PARCEL
     assert inputs.max_cloud_pct == 20
     assert inputs.index == "ndvi"
 
@@ -150,3 +174,62 @@ def test_unexpected_backend_failure_is_wrapped(
     assert str(exc.value) == (
         "An unexpected error occurred while running this process."
     )
+
+
+@pytest.mark.unit
+def test_processor_checks_parcels_against_bdppad() -> None:
+    assert WIRED_PARCEL_CHECK.__func__ is ensure_bdppad_parcel
+
+
+@pytest.mark.mocked
+def test_refused_parcel_never_reaches_the_backend(
+    processor: VegetationIndicesProcessor,
+    backend: MagicMock,
+    parcel_check: MagicMock,
+) -> None:
+    parcel_check.side_effect = ProcessorExecuteError("refused")
+    with pytest.raises(ProcessorExecuteError, match="^refused$"):
+        processor.execute(_data())
+    backend.series.assert_not_called()
+
+
+@pytest.mark.mocked
+def test_invalid_polygon_is_rejected_before_the_parcel_check(
+    processor: VegetationIndicesProcessor,
+    backend: MagicMock,
+    parcel_check: MagicMock,
+) -> None:
+    with pytest.raises(ProcessorExecuteError):
+        processor.execute(_data(polygon={"type": "Point", "coordinates": [0, 0]}))
+    parcel_check.assert_not_called()
+
+
+@pytest.mark.mocked
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
+        ("fr", "parcelles BDPPAD"),
+        ("en", "Only BDPPAD parcels can be sent to external providers"),
+    ],
+)
+def test_bdppad_refusal_is_translated(
+    processor: VegetationIndicesProcessor,
+    backend: MagicMock,
+    locale: str,
+    expected: str,
+) -> None:
+    with (
+        patch.object(
+            VegetationIndicesProcessor,
+            "_ensure_parcel",
+            staticmethod(ensure_bdppad_parcel),
+        ),
+        patch("processes.bdppad_parcels.psycopg.connect") as connect,
+        agri_i18n.use_locale(locale),
+        pytest.raises(ProcessorExecuteError) as exc,
+    ):
+        cursor = connect.return_value.__enter__.return_value.cursor.return_value
+        cursor.__enter__.return_value.fetchall.return_value = []
+        processor.execute(_data())
+    assert expected in str(exc.value)
+    backend.series.assert_not_called()
