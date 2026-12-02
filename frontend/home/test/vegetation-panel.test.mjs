@@ -64,6 +64,14 @@ let jobCalls;
 let jobResults;
 let context;
 let windowListeners;
+let imageBodies;
+let locatorCalls;
+let locatorAnswer;
+
+function locateParcel(collectionId, feature) {
+  locatorCalls.push({ collectionId, feature });
+  return typeof locatorAnswer === "function" ? locatorAnswer() : Promise.resolve(locatorAnswer);
+}
 
 function el(id) {
   if (!elements.has(id)) elements.set(id, new FakeElement(id));
@@ -122,6 +130,9 @@ beforeEach(() => {
   imageRequests = new Map();
   jobCalls = [];
   jobResults = [];
+  imageBodies = new Map();
+  locatorCalls = [];
+  locatorAnswer = null;
   context = { collectionId: "bdppad_demo", feature: parcel("A") };
   windowListeners = {};
 
@@ -149,9 +160,10 @@ beforeEach(() => {
       },
     }),
   };
-  globalThis.fetch = (url) => {
+  globalThis.fetch = (url, init) => {
     const pending = deferred();
     imageRequests.set(url, pending);
+    imageBodies.set(url, init && init.body);
     return pending.promise;
   };
   globalThis.URL.createObjectURL = (blob) => `blob:${blob}`;
@@ -161,7 +173,7 @@ beforeEach(() => {
     addLayer: (layer) => mapLayers.add(layer),
     removeLayer: (layer) => mapLayers.delete(layer),
   };
-  initVegetationTab(map, () => context, runJob);
+  initVegetationTab(map, () => context, runJob, locateParcel);
   resetVegetationPanel();
 });
 
@@ -198,8 +210,8 @@ test("a date range is computed once per parcel", async () => {
   assert.equal(el("somVegDate").options.length, 1);
 });
 
-test("an approximate parcel sends no job", async () => {
-  context.feature = { ...parcel("A"), approximate: true };
+test("an approximate parcel still loading its outline sends no job", async () => {
+  context.feature = { ...parcel("A"), approximate: true, outlinePending: true };
   showVegetationTab();
   await flush();
   assert.equal(jobCalls.length, 0);
@@ -317,4 +329,98 @@ test("a parcel moved to another collection is adopted again", async () => {
   await flush();
   assert.equal(jobCalls.length, 1);
   assert.equal(el("somVegStatus").textContent, "veg-status-not-bdppad");
+});
+
+const STORED = {
+  type: "Polygon",
+  coordinates: [[[-72.501, 46.199], [-72.499, 46.199], [-72.499, 46.201], [-72.501, 46.201], [-72.501, 46.199]]],
+};
+
+function clickBox() {
+  return {
+    type: "Feature",
+    properties: {},
+    geometry: {
+      type: "Polygon",
+      coordinates: [[[-72.504, 46.197], [-72.496, 46.197], [-72.496, 46.203], [-72.504, 46.203], [-72.504, 46.197]]],
+    },
+    approximate: true,
+    clickPoint: [-72.5, 46.2],
+    outlinePending: false,
+  };
+}
+
+test("a click box whose outline never came sends the stored parcel, to the job and the image", async () => {
+  locatorAnswer = STORED;
+  const box = clickBox();
+  context.feature = box;
+  showVegetationTab();
+  await flush();
+  assert.equal(locatorCalls.length, 1);
+  assert.equal(locatorCalls[0].feature, box);
+  assert.equal(jobCalls.length, 1);
+  assert.deepEqual(jobCalls[0].body.inputs.polygon, STORED);
+
+  jobResults[0].resolve(series(["2026-06-01"]));
+  await flush();
+  const body = JSON.parse(imageBodies.get("https://pc.example/2026-06-01.png"));
+  assert.deepEqual(body.geometry, STORED);
+});
+
+test("a click box with no parcel found says so and sends nothing", async () => {
+  context.feature = clickBox();
+  showVegetationTab();
+  await flush();
+  assert.equal(jobCalls.length, 0);
+  assert.equal(el("somVegStatus").textContent, "veg-status-no-outline");
+  assert.equal(el("somVegRun").disabled, false);
+});
+
+test("a failing parcel lookup says so and sends nothing", async () => {
+  locatorAnswer = () => Promise.reject(new Error("HTTP 500"));
+  context.feature = clickBox();
+  showVegetationTab();
+  await flush();
+  assert.equal(jobCalls.length, 0);
+  assert.equal(el("somVegStatus").textContent, "veg-status-no-outline");
+});
+
+test("a second run during the parcel lookup starts no second lookup or job", async () => {
+  const lookup = deferred();
+  locatorAnswer = () => lookup.promise;
+  context.feature = clickBox();
+  showVegetationTab();
+  await flush();
+  assert.equal(el("somVegRun").disabled, true);
+  showVegetationTab();
+  el("somVegRun").dispatch("click");
+  lookup.resolve(STORED);
+  await flush();
+  assert.equal(locatorCalls.length, 1);
+  assert.equal(jobCalls.length, 1);
+});
+
+test("a lookup that answers after the parcel changed is dropped", async () => {
+  const lookup = deferred();
+  locatorAnswer = () => lookup.promise;
+  context.feature = clickBox();
+  showVegetationTab();
+  await flush();
+  context = { collectionId: "bdppad_demo", feature: parcel("B") };
+  resetVegetationPanel();
+  showVegetationTab();
+  await flush();
+  lookup.resolve(STORED);
+  await flush();
+  assert.equal(jobCalls.length, 1);
+  assert.deepEqual(jobCalls[0].body.inputs.polygon, parcel("B").geometry);
+});
+
+test("without a locator a click box keeps the retry message", async () => {
+  initVegetationTab({ addLayer() {}, removeLayer() {} }, () => context, runJob);
+  context.feature = clickBox();
+  showVegetationTab();
+  await flush();
+  assert.equal(jobCalls.length, 0);
+  assert.equal(el("somVegStatus").textContent, "veg-status-approximate");
 });

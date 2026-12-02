@@ -2,7 +2,7 @@ import { map, somContext, somChartInstance, setSomChartInstance, vectorState, la
 import { bboxAreaHa, apiFetch, runProcessJob } from './utils.js';
 import { somRasterUrl } from './config.js';
 import { resetFlowpathPanel } from './flowpath.js';
-import { awaitsExactOutline, parcelNdviItem, initVegetationTab, showVegetationTab, resetVegetationPanel } from './vegetation.js';
+import { awaitsExactOutline, bdppadOutlineFor, parcelNdviItem, initVegetationTab, showVegetationTab, resetVegetationPanel } from './vegetation.js';
 
 function _tL() { return (window.T && window.T[window.lang]) || {}; }
 
@@ -478,7 +478,10 @@ export function openSomModal(collectionId, feature, layer) {
             somSwitchTab('veg');
             showVegetationTab();
         });
-        initVegetationTab(map, function() { return somContext; });
+        initVegetationTab(map, function() { return somContext; }, runProcessJob, function(collectionId, feature) {
+            return bdppadOutlineFor({ collectionId: collectionId, feature: feature, collectionIds: [],
+                year: null, fetchItems: _fetchBdppadItems, turfLib: turf });
+        });
         tabPoc._somTabWired = true;
         // Wire unit toggle once
         ['somUnitGkg', 'somUnitPct'].forEach(function(id) {

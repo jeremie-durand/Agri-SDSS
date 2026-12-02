@@ -169,8 +169,9 @@ from a few small tests: `map-i18n.test.mjs` (see [Language](#language-fren)),
 `map-zoom.test.mjs` (`formatZoom`), `vegetation-season.test.mjs`
 (`defaultSeason` gives the latest growing season, April 1 to October 31 or
 today), `vegetation-panel.test.mjs` (the vegetation tab, on a fake DOM with
-an injected job runner: one job per date range, nothing for an approximate
-parcel, late answers for a previous parcel or date dropped, a single overlay,
+an injected job runner: one job per date range, nothing while a parcel's
+exact outline is loading, the stored parcel under the click once that lookup
+has ended without it, late answers for a previous parcel or date dropped, a single overlay,
 the cloud threshold it sends matches its source line, and the BDPPAD-only
 gate: nothing is sent for a parcel of another collection), `parcel-match.test.mjs`
 (`findParcelAtPoint` returns the parcel containing the click or `null`, never

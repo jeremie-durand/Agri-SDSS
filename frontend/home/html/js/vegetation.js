@@ -6,8 +6,10 @@ const PUBLIC_PARCEL_PREFIX = 'bdppad';
 let leafletMap = null;
 let runJob = runProcessJob;
 let getContext = () => ({});
+let locateParcel = null;
 let feature = null;
 let collectionId = null;
+let outline = null;
 let seriesMemo = new Map();
 let imageMemo = new Map();
 let currentSeries = null;
@@ -186,7 +188,7 @@ function fetchImage(scene) {
     }
     const memo = imageMemo;
     if (!memo.has(scene.item_id)) {
-        const pending = requestImage(scene, feature.geometry);
+        const pending = requestImage(scene, outline);
         pending.catch(() => {
             if (memo.get(scene.item_id) === pending) memo.delete(scene.item_id);
         });
@@ -298,6 +300,7 @@ function adoptCurrentParcel() {
     currentSeries = null;
     feature = parcel;
     collectionId = parcelCollection;
+    outline = null;
     el('somVegResults').hidden = true;
     el('somVegDetail').hidden = true;
     el('somVegImageWrap').hidden = true;
@@ -309,6 +312,7 @@ function adoptCurrentParcel() {
 async function runSeries() {
     adoptCurrentParcel();
     if (!feature || !feature.geometry) return;
+    if (el('somVegRun').disabled) return;
     if ((collectionId || '').startsWith('aac_')) {
         _setVegStatus('veg-status-aac', '', true);
         return;
@@ -317,9 +321,28 @@ async function runSeries() {
         _setVegStatus('veg-status-not-bdppad', '', true);
         return;
     }
-    if (feature.approximate) {
-        _setVegStatus('veg-status-approximate', '', true);
-        return;
+    if (!outline) {
+        if (!feature.approximate) {
+            outline = feature.geometry;
+        } else if (awaitsExactOutline(feature) || !locateParcel) {
+            _setVegStatus('veg-status-approximate', '', true);
+            return;
+        } else {
+            const token = panelToken;
+            const button = el('somVegRun');
+            button.disabled = true;
+            _setVegStatus('veg-status-running');
+            const found = await Promise.resolve()
+                .then(() => locateParcel(collectionId, feature))
+                .catch(() => null);
+            if (token !== panelToken) return;
+            button.disabled = false;
+            if (!found) {
+                _setVegStatus('veg-status-no-outline', '', true);
+                return;
+            }
+            outline = found;
+        }
     }
     const start = el('somVegStart').value;
     const end = el('somVegEnd').value;
@@ -335,7 +358,7 @@ async function runSeries() {
     try {
         const data = await runJob('vegetation-indices', {
             inputs: {
-                polygon: feature.geometry,
+                polygon: outline,
                 start_date: start,
                 end_date: end,
                 max_cloud_pct: VEG_MAX_CLOUD_PCT,
@@ -353,10 +376,13 @@ async function runSeries() {
     }
 }
 
-export function initVegetationTab(mapInstance, contextGetter, jobRunner = runProcessJob) {
+// parcelLocator(collectionId, feature) resolves a click box whose exact
+// outline never came to the stored BDPPAD parcel under the click, or null.
+export function initVegetationTab(mapInstance, contextGetter, jobRunner = runProcessJob, parcelLocator = null) {
     leafletMap = mapInstance;
     getContext = contextGetter;
     runJob = jobRunner;
+    locateParcel = parcelLocator;
     renderSource();
     el('somVegRun').addEventListener('click', runSeries);
     el('somVegDate').addEventListener('change', event => selectScene(Number(event.target.value)));
@@ -384,6 +410,7 @@ export function resetVegetationPanel() {
     currentSeries = null;
     feature = null;
     collectionId = null;
+    outline = null;
     const season = defaultSeason(new Date());
     el('somVegStart').value = season.start;
     el('somVegEnd').value = season.end;
