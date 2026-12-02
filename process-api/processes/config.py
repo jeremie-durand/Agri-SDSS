@@ -110,3 +110,18 @@ class JobQueueConfig(BaseSettings):
     PROCESS_JOB_RETENTION_DAYS: int = Field(default=7, gt=0)
     PROCESS_WORKER_POLL_SECONDS: float = Field(default=5, gt=0)
     PROCESS_WORKER_SWEEP_SECONDS: float = Field(default=60, gt=0)
+
+
+class FinchConfig(BaseSettings):
+    """PAVICS Finch WPS 1.0 endpoint and time budget of a pavics-indicators chain."""
+
+    model_config = SettingsConfigDict(env_prefix="")
+
+    FINCH_URL: str = Field(
+        default="https://pavics.ouranos.ca/twitcher/ows/proxy/finch",
+        pattern=r"^https?://[^/\s]+(/\S*)?$",
+    )
+    FINCH_POLL_SECONDS: float = Field(default=3, gt=0)
+    FINCH_TIMEOUT_SECONDS: float = Field(default=540, gt=0)
+    FINCH_REQUEST_TIMEOUT_SECONDS: float = Field(default=30, gt=0)
+    FINCH_ACCEPT_TIMEOUT_SECONDS: float = Field(default=60, gt=0)

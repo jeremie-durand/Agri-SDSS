@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wps:ExecuteResponse xmlns:wps="http://www.opengis.net/wps/1.0.0" xmlns:ows="http://www.opengis.net/ows/1.1" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.opengis.net/wps/1.0.0 ../wpsExecute_response.xsd" service="WPS" version="1.0.0" xml:lang="en-US" serviceInstance="http://localhost:5000/wps?request=GetCapabilities&amp;amp;service=WPS" statusLocation="https://pavics.ouranos.ca/wpsoutputs/finch/ead01f7a-e4ff-11f1-9bdc-0242ac120004.xml">
+    <wps:Process wps:processVersion="0.1">
+        <ows:Identifier>growing_degree_days</ows:Identifier>
+        <ows:Title>Growing degree days</ows:Title>
+	</wps:Process>
+    <wps:Status creationTime="2026-11-20T16:40:05Z">
+        <wps:ProcessSucceeded>PyWPS Process growing_degree_days finished</wps:ProcessSucceeded>
+	</wps:Status>
+    <wps:ProcessOutputs>
+        <wps:Output>
+            <ows:Identifier>output</ows:Identifier>
+            <ows:Title>Result</ows:Title>
+            <wps:Reference href="https://pavics.ouranos.ca/wpsoutputs/finch/ead01f7a-e4ff-11f1-9bdc-0242ac120004/out-1.zip" mimeType="application/zip"/>
+        </wps:Output>
+        <wps:Output>
+            <ows:Identifier>output_log</ows:Identifier>
+            <ows:Title>Logging information</ows:Title>
+            <wps:Reference href="https://pavics.ouranos.ca/wpsoutputs/finch/ead01f7a-e4ff-11f1-9bdc-0242ac120004/log.txt" mimeType="text/plain"/>
+        </wps:Output>
+    </wps:ProcessOutputs>
+</wps:ExecuteResponse>

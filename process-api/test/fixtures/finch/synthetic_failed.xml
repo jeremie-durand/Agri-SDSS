@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wps:ExecuteResponse xmlns:wps="http://www.opengis.net/wps/1.0.0" xmlns:ows="http://www.opengis.net/ows/1.1" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.opengis.net/wps/1.0.0 ../wpsExecute_response.xsd" service="WPS" version="1.0.0" xml:lang="en-US" serviceInstance="http://localhost:5000/wps?request=GetCapabilities&amp;amp;service=WPS" statusLocation="https://pavics.ouranos.ca/wpsoutputs/finch/ead01f7a-e4ff-11f1-9bdc-0242ac120004.xml">
+    <wps:Process wps:processVersion="0.1">
+        <ows:Identifier>growing_degree_days</ows:Identifier>
+        <ows:Title>Growing degree days</ows:Title>
+	</wps:Process>
+    <wps:Status creationTime="2026-11-20T16:40:05Z">
+        <wps:ProcessFailed>
+            <wps:ExceptionReport>
+                <ows:Exception exceptionCode="NoApplicableCode" locator="None">
+                    <ows:ExceptionText>Process error: method=wps_xclim_indicators.py._handler, line=129, msg=Variable tas not found in dataset</ows:ExceptionText>
+                </ows:Exception>
+            </wps:ExceptionReport>
+        </wps:ProcessFailed>
+	</wps:Status>
+</wps:ExecuteResponse>

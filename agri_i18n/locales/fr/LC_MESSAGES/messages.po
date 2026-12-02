@@ -10,7 +10,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  Agri-SDSS\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-02 18:04+0000\n"
+"POT-Creation-Date: 2026-12-02 20:47+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: fr\n"
@@ -29,7 +29,7 @@ msgstr "Clé d’API invalide ou manquante."
 msgid "I was unable to complete the spatial analysis."
 msgstr "Je n’ai pas pu compléter l’analyse spatiale."
 
-#: chatbot/overrides/backend/tools_registry.py:96
+#: chatbot/overrides/backend/tools_registry.py:97
 #, python-brace-format
 msgid "The process {process_id} is not available in the assistant."
 msgstr "Le processus {process_id} n’est pas disponible dans l’assistant."
@@ -231,7 +231,7 @@ msgstr ""
 msgid "Empty geometry provided. Geometry must contain coordinates."
 msgstr "Géométrie vide. La géométrie doit contenir des coordonnées."
 
-#: process-api/processes/eo_sentinel_fetch.py:1311
+#: process-api/processes/eo_sentinel_fetch.py:1291
 #, python-brace-format
 msgid ""
 "Farm area ({area} km²) exceeds maximum allowed ({maximum} km²). Please "
@@ -241,17 +241,17 @@ msgstr ""
 "({maximum} km²). Utilisez un polygone plus petit ou contactez "
 "l'administrateur pour un traitement asynchrone."
 
-#: process-api/processes/eo_sentinel_fetch.py:1396
+#: process-api/processes/eo_sentinel_fetch.py:1393
 msgid "Invalid input parameters — check required fields and types."
 msgstr ""
 "Paramètres d'entrée invalides — vérifiez les champs obligatoires et leurs"
 " types."
 
-#: process-api/processes/eo_sentinel_fetch.py:1401
+#: process-api/processes/eo_sentinel_fetch.py:1398
 msgid "Data validation error — check input values."
 msgstr "Erreur de validation des données — vérifiez les valeurs fournies."
 
-#: process-api/processes/eo_sentinel_fetch.py:1408
+#: process-api/processes/eo_sentinel_fetch.py:1405
 msgid "Unexpected error processing Sentinel-2 data."
 msgstr "Erreur inattendue lors du traitement des données Sentinel-2."
 
@@ -592,6 +592,30 @@ msgstr "La collection {collection} n’est pas disponible chez {provider}."
 #, python-brace-format
 msgid "Provider {provider} could not be searched."
 msgstr "La recherche auprès du fournisseur {provider} a échoué."
+
+#: process-api/processes/finch_backend/client.py:85
+msgid ""
+"The PAVICS remote computation service (Finch) failed. Please try again "
+"later."
+msgstr ""
+"Le service de calcul distant de PAVICS (Finch) a échoué. Veuillez "
+"réessayer plus tard."
+
+#: process-api/processes/finch_backend/client.py:94
+msgid ""
+"The PAVICS remote computation service (Finch) did not finish in time. "
+"Please try again later."
+msgstr ""
+"Le service de calcul distant de PAVICS (Finch) n’a pas terminé à temps. "
+"Veuillez réessayer plus tard."
+
+#: process-api/processes/finch_backend/client.py:103
+msgid ""
+"The PAVICS remote computation service (Finch) is busy. Please try again "
+"later."
+msgstr ""
+"Le service de calcul distant de PAVICS (Finch) est occupé. Veuillez "
+"réessayer plus tard."
 
 #: process-api/processes/hydro_backend/field_grid.py:132
 #, python-brace-format
