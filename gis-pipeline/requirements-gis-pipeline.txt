@@ -19,7 +19,7 @@ pandas==3.0.5
 psycopg[binary]==3.3.9
 pyarrow==26.0.1
 pydantic==2.14.4
-pydantic-settings==2.16.2
+pydantic-settings==2.16.3
 pydantic_core==2.50.5
 pyparsing==3.3.3
 pyproj==3.7.2
