@@ -748,3 +748,14 @@ main {
 .som-flowpath-classes { display:flex; flex-wrap:wrap; gap:.5rem; }
 .som-flowpath-class { display:inline-flex; align-items:center; gap:.25rem; }
 .som-flowpath-swatch { width:12px; height:12px; border-radius:2px; display:inline-block; }
+
+.som-veg-range { display:flex; flex-wrap:wrap; align-items:flex-end; gap:.5rem; }
+.som-veg-range .som-field { flex:1 1 8rem; margin:0; }
+.som-veg-image { display:flex; flex-direction:column; gap:.4rem; margin:.5rem 0; }
+.som-veg-image[hidden] { display:none; }
+.som-veg-image img { max-width:100%; max-height:240px; object-fit:contain; image-rendering:pixelated; background:rgba(255,255,255,.04); }
+.som-veg-legend { display:flex; flex-direction:column; gap:.2rem; font-size:.75rem; color:var(--muted); }
+.som-veg-legend__bar { height:10px; border-radius:2px; background:linear-gradient(to right, #a50026, #f46d43, #fee08b, #d9ef8b, #66bd63, #006837); }
+.som-veg-legend__labels { display:flex; justify-content:space-between; }
+.veg-overlay { image-rendering:pixelated; }
+.som-section[hidden] { display: none; }

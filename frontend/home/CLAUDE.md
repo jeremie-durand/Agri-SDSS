@@ -166,7 +166,9 @@ non-minified `.js` file of `html/js` with the real ES module linker without
 running any of them, so an import of a missing export or module fails the test
 the way it blanks the map in the browser. It does not check behaviour, apart
 from a few small tests: `map-i18n.test.mjs` (see [Language](#language-fren)),
-`map-zoom.test.mjs` (`formatZoom`), `parcel-match.test.mjs`
+`map-zoom.test.mjs` (`formatZoom`), `vegetation-season.test.mjs`
+(`defaultSeason` gives the latest growing season, April 1 to October 31 or
+today), `parcel-match.test.mjs`
 (`findParcelAtPoint` returns the parcel containing the click or `null`, never
 a neighbour, with the vendored turf), `chatbot-layout.test.mjs`
 (`nav-inject.js` publishes `--sdss-nav-height`, and `chatbot-bridge.js` reads

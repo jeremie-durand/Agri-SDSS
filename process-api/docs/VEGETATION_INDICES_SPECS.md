@@ -6,6 +6,8 @@ Planetary Computer through EODAG, and the statistics and images are computed
 by the [Planetary Computer data API](https://planetarycomputer.microsoft.com/api/data/v1/docs).
 Agri-SDSS downloads no imagery and computes no raster.
 
+The home map's SOM modal uses it in its "Vegetation properties" tab.
+
 **Implementation:** [vegetation_indices.py](../processes/vegetation_indices.py)
 and [vegetation_backend/](../processes/vegetation_backend/), which searches
 through `EodagBackend.search_products()` of
@@ -114,7 +116,8 @@ correction, NDVI reads low: 0.19 instead of 0.35 on a test field
 ## Execution and caching
 
 - The process accepts `Prefer: respond-async` and runs as a job on
-  `process-worker`.
+  `process-worker`. The map's "Vegetation properties" tab always runs it
+  this way.
 - Results are kept in an in-process cache for 15 minutes, keyed on the inputs
   and the parcel. Only sync executions benefit, because each async job runs in
   a fresh child process. A result with a failed scene is not cached, so a
