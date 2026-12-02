@@ -2,7 +2,7 @@ import { map, somContext, somChartInstance, setSomChartInstance, vectorState, la
 import { bboxAreaHa, apiFetch, runProcessJob } from './utils.js';
 import { somRasterUrl } from './config.js';
 import { resetFlowpathPanel } from './flowpath.js';
-import { initVegetationTab, showVegetationTab, resetVegetationPanel } from './vegetation.js';
+import { parcelNdviItem, initVegetationTab, showVegetationTab, resetVegetationPanel } from './vegetation.js';
 
 function _tL() { return (window.T && window.T[window.lang]) || {}; }
 
@@ -1129,6 +1129,14 @@ function _firstBandMean(asset) {
     return mean == null ? null : mean;
 }
 
+async function _fetchBdppadItems(collectionId, bbox) {
+    var r = await apiFetch('/vector-api/parquet/collections/' + encodeURIComponent(collectionId)
+        + '/items?bbox=' + bbox.join(',') + '&limit=50&f=json');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    var fc = await r.json();
+    return fc.features || [];
+}
+
 export async function somAutoGenScenes() {
     var btn = document.getElementById('somScenesGen');
     var status = document.getElementById('somScenesStatus');
@@ -1138,33 +1146,37 @@ export async function somAutoGenScenes() {
     status.className = 'som-field__status';
     var usedSlowPath = false;
     try {
-        var geom = somContext.feature && somContext.feature.geometry;
-        if (!geom) throw new Error(tLang['som-err-no-feature-geom'] || 'No feature geometry');
+        if (!(somContext.feature && somContext.feature.geometry)) {
+            throw new Error(tLang['som-err-no-feature-geom'] || 'No feature geometry');
+        }
+        if (somContext.feature.approximate) throw new Error(tLang['veg-status-approximate']);
         var ym = (somContext.collectionId || '').match(/_an_(\d{4})/) ||
                  (somContext.collectionId || '').match(/[_-](20\d{2})[_-]/) ||
                  (somContext.collectionId || '').match(/(20\d{2})/);
         var year = ym ? ym[1] : String(new Date().getFullYear());
         var startDate = year + '-06-01';
         var endDate = year + '-08-31';
-        var cachedItem = await _searchStacItem('sentinel2_eo_products', _geomBbox(geom), startDate, endDate, true);
-        var mean;
-        if (cachedItem) {
-            mean = _firstBandMean(cachedItem.assets && cachedItem.assets.ndvi);
-        } else {
-            usedSlowPath = true;
-            _somScenesProgress.start();
-            var data = await runProcessJob('sentinel-fetch', {
-                inputs: {
-                    farm_geometry: geom,
-                    temporal_extent: [startDate, endDate],
-                    output_products: ['ndvi'],
-                    aggregation_method: 'median',
-                    cloud_cover_max: 20
-                }
-            });
-            var stacItem = data.value && data.value.stac_item;
-            mean = _firstBandMean(stacItem && stacItem.assets && stacItem.assets.ndvi);
-        }
+        var result = await parcelNdviItem({
+            collectionId: somContext.collectionId,
+            feature: somContext.feature,
+            collectionIds: vectorState.collections.map(function(c) { return c.id; }),
+            year: year,
+            startDate: startDate,
+            endDate: endDate,
+            fetchItems: _fetchBdppadItems,
+            turfLib: turf,
+            searchStac: function(outline) {
+                return _searchStacItem('sentinel2_eo_products', _geomBbox(outline), startDate, endDate, true);
+            },
+            runJob: runProcessJob,
+            onJobStart: function() {
+                usedSlowPath = true;
+                _somScenesProgress.start();
+            }
+        });
+        if (!result.outline) throw new Error(tLang['som-err-no-bdppad-parcel']);
+        var item = result.item;
+        var mean = _firstBandMean(item && item.assets && item.assets.ndvi);
         if (mean == null) throw new Error(tLang['som-err-no-ndvi'] || 'No NDVI mean in response');
         if (usedSlowPath) _somScenesProgress.done(true);
         document.getElementById('somScenes').value = (+mean).toFixed(3);

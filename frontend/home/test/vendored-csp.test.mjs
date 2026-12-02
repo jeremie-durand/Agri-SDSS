@@ -25,7 +25,7 @@ test("turf.min.js exposes the functions the map calls", () => {
   sandbox.globalThis = sandbox;
   sandbox.self = sandbox;
   vm.runInNewContext(source, sandbox);
-  for (const fn of ["point", "booleanPointInPolygon", "area"]) {
+  for (const fn of ["point", "booleanPointInPolygon", "area", "intersect", "featureCollection", "bbox"]) {
     assert.equal(typeof sandbox.turf[fn], "function", fn);
   }
 });

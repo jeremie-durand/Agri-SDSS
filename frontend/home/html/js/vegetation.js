@@ -1,4 +1,4 @@
-import { runProcessJob } from './utils.js';
+import { pickParcelUnderField, runProcessJob } from './utils.js';
 
 export const VEG_MAX_CLOUD_PCT = 10;
 const PUBLIC_PARCEL_PREFIX = 'bdppad';
@@ -31,6 +31,57 @@ function el(id) {
 function isoDate(date) {
     const pad = n => String(n).padStart(2, '0');
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+export const MIN_FIELD_SHARE = 0.5;
+
+function _yearOf(collectionId) {
+    const match = /_(?:an_)?(20\d{2})(?:_|$)/.exec(collectionId);
+    return match ? match[1] : null;
+}
+
+export function bdppadCollectionForYear(collectionIds, year) {
+    const ids = (collectionIds || []).filter(isPublicParcelCollection);
+    const sameYear = ids.find(function(id) { return _yearOf(id) === String(year); });
+    if (sameYear) return sameYear;
+    return ids.slice().sort(function(a, b) {
+        return (_yearOf(b) || '').localeCompare(_yearOf(a) || '');
+    })[0] || null;
+}
+
+// Only a BDPPAD outline may be sent to an external provider: a BDPPAD feature
+// is its own outline, any other field is replaced by the BDPPAD parcel under it.
+export async function bdppadOutlineFor(options) {
+    const { collectionId, feature, collectionIds, year, fetchItems, turfLib } = options;
+    if (!feature || !feature.geometry) return null;
+    if (isPublicParcelCollection(collectionId)) return feature.geometry;
+    const bdppadId = bdppadCollectionForYear(collectionIds, year);
+    if (!bdppadId) return null;
+    const field = { type: 'Feature', properties: {}, geometry: feature.geometry };
+    const parcels = await fetchItems(bdppadId, turfLib.bbox(field));
+    const parcel = pickParcelUnderField(field, parcels, turfLib, MIN_FIELD_SHARE);
+    return parcel ? parcel.geometry : null;
+}
+
+// The SOM panel's NDVI: the stored-product search and the sentinel-fetch job
+// only ever receive a BDPPAD outline. Returns { outline: null } when there is none.
+export async function parcelNdviItem(options) {
+    const { startDate, endDate, searchStac, runJob, onJobStart } = options;
+    const outline = await bdppadOutlineFor(options);
+    if (!outline) return { outline: null, item: null };
+    const cached = await searchStac(outline);
+    if (cached) return { outline, item: cached };
+    if (onJobStart) onJobStart();
+    const data = await runJob('sentinel-fetch', {
+        inputs: {
+            farm_geometry: outline,
+            temporal_extent: [startDate, endDate],
+            output_products: ['ndvi'],
+            aggregation_method: 'median',
+            cloud_cover_max: 20
+        }
+    });
+    return { outline, item: (data.value && data.value.stac_item) || null };
 }
 
 export function defaultSeason(today) {

@@ -174,11 +174,14 @@ parcel, late answers for a previous parcel or date dropped, a single overlay,
 the cloud threshold it sends matches its source line, and the BDPPAD-only
 gate: nothing is sent for a parcel of another collection), `parcel-match.test.mjs`
 (`findParcelAtPoint` returns the parcel containing the click or `null`, never
-a neighbour, with the vendored turf), `chatbot-layout.test.mjs`
+a neighbour, with the vendored turf), `bdppad-outline.test.mjs` (the SOM
+panel's NDVI outline: a BDPPAD feature is sent as is, any other field is
+replaced by the BDPPAD parcel covering at least half of it, or nothing is
+sent), `chatbot-layout.test.mjs`
 (`nav-inject.js` publishes `--sdss-nav-height`, and `chatbot-bridge.js` reads
 it and overrides the upstream full-height containers) and
 `vendored-csp.test.mjs` (no `eval` or `Function` in `html/js/*.min.js`, and
-turf exposes `point`, `booleanPointInPolygon` and `area`).
+turf exposes the functions the map calls).
 `make test-all` (CI) runs it. The classic scripts in `html/js` (loaded with a
 plain `<script src>`, injected by `sub_filter`, or the service worker) are
 parsed as modules too, so they must also be valid module code (strict mode).
