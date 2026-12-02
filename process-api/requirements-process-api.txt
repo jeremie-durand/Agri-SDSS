@@ -1,4 +1,5 @@
 pygeoapi[processes]==0.21.0
+Babel==2.19.0
 openeo==0.54.0
 eodag==4.12.0
 rasterio==1.5.2
