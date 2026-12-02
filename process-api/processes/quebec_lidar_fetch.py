@@ -31,6 +31,7 @@ from agri_i18n import _
 
 from .asset_url_utils import cog_href, preview_href, tilejson_href
 from .config import ApiConfig, DatabaseConfig, FarmConfig, StorageConfig
+from .file_lock import exclusive_file_lock
 from .lidar_backend.quebec_lidar_config import VALID_PRODUCTS
 from .lidar_backend.quebec_lidar_tile_index import LidarTileIndex
 from .quebec_lidar_fetch_metadata import PROCESS_METADATA
@@ -79,11 +80,20 @@ class LidarFetchProcessor(BaseProcessor):
     COG_OVERVIEW_RESAMPLING: str = "NEAREST"
     # Not ".tif": raster-api's /collections lists every *.tif in /data.
     PARTIAL_COG_SUFFIX: str = ".partial"
+    COG_LOCK_SUFFIX: str = ".lock"
     # Shared by every GDAL call of one request.
     PROCESS_TIME_BUDGET_SECONDS: int = 570
 
     # STAC settings
     STAC_COLLECTION_ID: str = "lidar_quebec"
+    STAC_COLLECTION_TITLE: str = "Quebec LiDAR Derived Products"
+    STAC_COLLECTION_DESCRIPTION: str = (
+        "LiDAR-derived raster products (DTM, CHM, hillshade, slope) "
+        "from the Quebec MRNF open data portal, clipped to individual "
+        "farm extents."
+    )
+    STAC_PROJ_CODE: str = "EPSG:4326"
+    ITEM_ID_PREFIX: str = "lidar"
     STAC_VERSION: str = "1.1.0"
 
     # Keys of the raster-api renderings published beside each product asset.
@@ -114,11 +124,15 @@ class LidarFetchProcessor(BaseProcessor):
     API_TIMEOUT_SHORT: int = 10
     API_TIMEOUT_LONG: int = 30
 
-    # Class-level cache so the collection existence check runs once per lifetime
+    PROCESS_METADATA_DEF: dict[str, Any] = PROCESS_METADATA
+
+    # Class-level cache so the collection existence check runs once per
+    # lifetime. Read from the concrete class's own __dict__ so a subclass
+    # publishing to another collection never inherits this class's flag.
     _collection_checked: bool = False
 
     def __init__(self, processor_def: Dict[str, Any]) -> None:
-        super().__init__(processor_def, PROCESS_METADATA)
+        super().__init__(processor_def, self.PROCESS_METADATA_DEF)
         self.output_dir: str = StorageConfig().LIDAR_OUTPUT_DIR
 
     # ------------------------------------------------------------------
@@ -439,21 +453,35 @@ class LidarFetchProcessor(BaseProcessor):
         Rebuilding invalidates any cached STAC-publish marker for the same
         path, so a stale item describing the previous raster isn't served
         by _add_product_asset.
+
+        A missing COG is built under an exclusive lock on <cog>.lock, so
+        concurrent runs on the same host build it once: the others wait,
+        find the COG and reuse it. Only the lock holder touches the fixed
+        partial path, so a killed holder's leftover is overwritten by the
+        next build.
         """
-        if os.path.exists(cog_path):
-            logger.info(
-                "Cache hit: reusing existing COG for '%s': %s", product, cog_path
-            )
+        if self._reuse_cached_cog(cog_path, product):
             return
 
-        partial_path = f"{cog_path}{self.PARTIAL_COG_SUFFIX}"
-        try:
-            build(partial_path)
-            os.replace(partial_path, cog_path)
-        finally:
-            if os.path.exists(partial_path):
-                os.remove(partial_path)
-        self._invalidate_stac_marker(cog_path)
+        with exclusive_file_lock(f"{cog_path}{self.COG_LOCK_SUFFIX}"):
+            if self._reuse_cached_cog(cog_path, product):
+                return
+            partial_path = f"{cog_path}{self.PARTIAL_COG_SUFFIX}"
+            try:
+                build(partial_path)
+                os.replace(partial_path, cog_path)
+            finally:
+                if os.path.exists(partial_path):
+                    os.remove(partial_path)
+            self._invalidate_stac_marker(cog_path)
+
+    @staticmethod
+    def _reuse_cached_cog(cog_path: str, product: str) -> bool:
+        """Return True, logging the cache hit, when cog_path already exists."""
+        if not os.path.exists(cog_path):
+            return False
+        logger.info("Cache hit: reusing existing COG for '%s': %s", product, cog_path)
+        return True
 
     def _clip_and_convert_to_cog(
         self,
@@ -711,7 +739,7 @@ class LidarFetchProcessor(BaseProcessor):
             return
 
         stac_item = self._create_stac_item(
-            item_id=f"lidar_{product}_{farm_identifier}",
+            item_id=f"{self.ITEM_ID_PREFIX}_{product}_{farm_identifier}",
             geometry=geometry_geojson,
             bbox=tuple(bbox),
             product=product,
@@ -753,6 +781,7 @@ class LidarFetchProcessor(BaseProcessor):
         asset: Dict[str, Any],
         cog_path: str,
         marker_path: str,
+        extra_properties: dict[str, Any] | None = None,
     ) -> Dict[str, Any]:
         """
         Build a STAC item and publish it to the STAC API. On success, a
@@ -769,6 +798,8 @@ class LidarFetchProcessor(BaseProcessor):
             cog_path: Local path to the COG, used to build the public preview
                 and TileJSON URLs.
             marker_path: Path to the cache marker for this COG.
+            extra_properties: Extra item properties. They never override the
+                common ones (datetime, product, proj:code, ...).
         """
         rescale = self._preview_rescale(cog_path)
         stac_item: Dict[str, Any] = {
@@ -781,6 +812,7 @@ class LidarFetchProcessor(BaseProcessor):
             "geometry": geometry,
             "bbox": list(bbox),
             "properties": {
+                **(extra_properties or {}),
                 "datetime": datetime.now(timezone.utc)
                 .isoformat()
                 .replace("+00:00", "Z"),
@@ -791,7 +823,7 @@ class LidarFetchProcessor(BaseProcessor):
                 "instruments": ["lidar"],
                 "agri_sdss:product": product,
                 "agri_sdss:source": "MRNF Quebec open data",
-                "proj:code": "EPSG:4326",
+                "proj:code": self.STAC_PROJ_CODE,
             },
             "assets": {
                 product: asset,
@@ -856,8 +888,9 @@ class LidarFetchProcessor(BaseProcessor):
             logger.warning("Could not write STAC marker %s: %s", marker_path, exc)
 
     def _ensure_collection_exists(self) -> None:
-        """Ensure the lidar_quebec collection exists in the STAC API."""
-        if LidarFetchProcessor._collection_checked:
+        """Ensure this processor's STAC collection exists in the STAC API."""
+        processor_class = type(self)
+        if processor_class.__dict__.get("_collection_checked", False):
             return
 
         stac_api_url: str = ApiConfig().STAC_API_URL
@@ -868,7 +901,7 @@ class LidarFetchProcessor(BaseProcessor):
             resp = requests.get(collection_url, timeout=self.API_TIMEOUT_SHORT)
             if resp.status_code == 200:
                 logger.info("STAC collection %s already exists", collection_id)
-                LidarFetchProcessor._collection_checked = True
+                processor_class._collection_checked = True
                 return
             elif resp.status_code != 404:
                 logger.warning(
@@ -880,12 +913,8 @@ class LidarFetchProcessor(BaseProcessor):
                 "type": "Collection",
                 "id": collection_id,
                 "stac_version": self.STAC_VERSION,
-                "title": "Quebec LiDAR Derived Products",
-                "description": (
-                    "LiDAR-derived raster products (DTM, CHM, hillshade, slope) "
-                    "from the Quebec MRNF open data portal, clipped to individual "
-                    "farm extents."
-                ),
+                "title": self.STAC_COLLECTION_TITLE,
+                "description": self.STAC_COLLECTION_DESCRIPTION,
                 "license": "CC-BY-4.0",
                 "extent": {
                     "spatial": {"bbox": [self.STAC_SPATIAL_EXTENT_BBOX]},
@@ -903,7 +932,7 @@ class LidarFetchProcessor(BaseProcessor):
 
             if resp.status_code in [200, 201]:
                 logger.info("Created STAC collection %s", collection_id)
-                LidarFetchProcessor._collection_checked = True
+                processor_class._collection_checked = True
             else:
                 logger.error(
                     "Failed to create STAC collection: %s - %s",

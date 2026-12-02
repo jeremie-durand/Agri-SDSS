@@ -10,6 +10,7 @@ import os
 import signal
 import subprocess
 import time
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -1344,7 +1345,7 @@ def test_execute_gdal_failure_raises(
 
 
 @pytest.mark.mocked
-def test_execute_timeout_leaves_nothing_behind(
+def test_execute_timeout_caches_and_publishes_nothing(
     processor_instance, sample_farm_geometry, tmp_path
 ):
     """A product that runs out of time is neither cached nor published, and
@@ -1372,7 +1373,10 @@ def test_execute_timeout_leaves_nothing_behind(
     timeout = mock_run.call_args.kwargs["timeout"]
     assert 0 < timeout <= LidarFetchProcessor.PROCESS_TIME_BUDGET_SECONDS < 600
     mock_post.assert_not_called()
-    assert os.listdir(tmp_path) == []
+    entries = os.listdir(tmp_path)
+    assert len(entries) == 1
+    assert entries[0].startswith("lidar_slope_")
+    assert entries[0].endswith(".tif.lock")
 
 
 # ---------------------------------------------------------------------------
@@ -1531,7 +1535,10 @@ def test_get_or_build_cog_exposes_the_cog_only_once_complete(
     assert seen["cog_existed_during_build"] is False
     with open(cog_path, "rb") as f:
         assert f.read() == b"complete"
-    assert os.listdir(tmp_path) == ["lidar_dtm_test.tif"]
+    assert sorted(os.listdir(tmp_path)) == [
+        "lidar_dtm_test.tif",
+        "lidar_dtm_test.tif.lock",
+    ]
 
 
 @pytest.mark.unit
@@ -1547,7 +1554,7 @@ def test_get_or_build_cog_removes_partial_file_on_failure(processor_instance, tm
     with pytest.raises(ProcessorExecuteError):
         processor_instance._get_or_build_cog(cog_path, "dtm", failing_build)
 
-    assert os.listdir(tmp_path) == []
+    assert os.listdir(tmp_path) == ["lidar_dtm_test.tif.lock"]
 
 
 @pytest.mark.unit
@@ -1568,7 +1575,11 @@ def test_get_or_build_cog_with_real_gdalwarp_yields_a_cog(processor_instance, tm
     with rasterio.open(cog_path) as src:
         assert src.driver == "GTiff"
         assert src.read(1).tolist() == [[1.0, 2.0], [3.0, 4.0]]
-    assert sorted(os.listdir(tmp_path)) == ["lidar_dtm_test.tif", "source.tif"]
+    assert sorted(os.listdir(tmp_path)) == [
+        "lidar_dtm_test.tif",
+        "lidar_dtm_test.tif.lock",
+        "source.tif",
+    ]
 
 
 @pytest.mark.unit
@@ -1616,7 +1627,10 @@ def test_worker_killed_mid_write_leaves_no_cog_and_next_call_rebuilds(
             worker.kill()
 
     assert worker.exitcode == -signal.SIGKILL
-    assert os.listdir(output_dir) == ["lidar_dtm_test.tif.partial"]
+    assert sorted(os.listdir(output_dir)) == [
+        "lidar_dtm_test.tif.lock",
+        "lidar_dtm_test.tif.partial",
+    ]
 
     processor_instance._get_or_build_cog(
         cog_path,
@@ -1628,7 +1642,10 @@ def test_worker_killed_mid_write_leaves_no_cog_and_next_call_rebuilds(
 
     with rasterio.open(cog_path) as src:
         assert src.read(1).tolist() == [[1.0, 2.0], [3.0, 4.0]]
-    assert os.listdir(output_dir) == ["lidar_dtm_test.tif"]
+    assert sorted(os.listdir(output_dir)) == [
+        "lidar_dtm_test.tif",
+        "lidar_dtm_test.tif.lock",
+    ]
 
 
 @pytest.mark.unit
@@ -1648,7 +1665,10 @@ def test_get_or_build_cog_overwrites_a_leftover_partial_file(
 
     with open(cog_path, "rb") as f:
         assert f.read() == b"fresh"
-    assert os.listdir(tmp_path) == ["lidar_dtm_test.tif"]
+    assert sorted(os.listdir(tmp_path)) == [
+        "lidar_dtm_test.tif",
+        "lidar_dtm_test.tif.lock",
+    ]
 
 
 @pytest.mark.unit
@@ -1668,6 +1688,78 @@ def test_get_or_build_cog_keeps_marker_on_cache_hit(processor_instance, tmp_path
 
     assert build_called == []
     assert os.path.exists(marker_path)
+    assert not os.path.exists(f"{cog_path}.lock")
+
+
+BUILD_SECONDS = 1.0
+
+
+def _build_concurrently(
+    processor: LidarFetchProcessor, cog_paths: list[str], runs_log: str
+) -> list[dict[str, float]]:
+    """Run _get_or_build_cog once per cog_path in forked children started
+    together, with a slow builder that logs each build it runs."""
+    context = multiprocessing.get_context("fork")
+    start_together = context.Barrier(len(cog_paths))
+
+    def slow_logging_build(output_path: str) -> None:
+        started = time.time()
+        time.sleep(BUILD_SECONDS)
+        with open(output_path, "wb") as f:
+            f.write(b"built")
+        with open(runs_log, "a") as log:
+            log.write(json.dumps({"start": started, "end": time.time()}) + "\n")
+
+    def run(cog_path: str) -> None:
+        start_together.wait(timeout=30)
+        processor._get_or_build_cog(cog_path, "dtm", slow_logging_build)
+
+    children = [context.Process(target=run, args=(path,)) for path in cog_paths]
+    try:
+        for child in children:
+            child.start()
+        for child in children:
+            child.join(timeout=60)
+    finally:
+        for child in children:
+            if child.is_alive():
+                child.kill()
+                child.join()
+    assert [child.exitcode for child in children] == [0] * len(children)
+    with open(runs_log) as log:
+        runs = [json.loads(line) for line in log]
+    return sorted(runs, key=lambda entry: entry["start"])
+
+
+@pytest.mark.unit
+def test_concurrent_builds_of_the_same_cog_build_once(
+    processor_instance: LidarFetchProcessor, tmp_path: Path
+) -> None:
+    """A sync request and an async job (or two workers) racing on one COG:
+    one builds it, the other waits and reuses it."""
+    cog_path = str(tmp_path / "lidar_dtm_test.tif")
+
+    runs = _build_concurrently(
+        processor_instance, [cog_path, cog_path], str(tmp_path / "runs.jsonl")
+    )
+
+    assert len(runs) == 1
+    with open(cog_path, "rb") as f:
+        assert f.read() == b"built"
+    assert not os.path.exists(f"{cog_path}.partial")
+
+
+@pytest.mark.unit
+def test_concurrent_builds_of_different_cogs_overlap(
+    processor_instance: LidarFetchProcessor, tmp_path: Path
+) -> None:
+    first, second = _build_concurrently(
+        processor_instance,
+        [str(tmp_path / "lidar_dtm_a.tif"), str(tmp_path / "lidar_dtm_b.tif")],
+        str(tmp_path / "runs.jsonl"),
+    )
+
+    assert second["start"] < first["end"]
 
 
 @pytest.mark.unit
@@ -2107,3 +2199,150 @@ def test_publishing_disabled_skips_the_stac_api(
     mock_get.assert_not_called()
     mock_post.assert_not_called()
     mock_put.assert_not_called()
+
+
+_OTHER_METADATA: dict = {**PROCESS_METADATA, "id": "zz-other-process"}
+
+
+class _OtherCollectionProcessor(LidarFetchProcessor):
+    STAC_COLLECTION_ID = "zz_other_collection"
+    STAC_COLLECTION_TITLE = "Other title"
+    STAC_COLLECTION_DESCRIPTION = "Other description"
+    STAC_PROJ_CODE = "EPSG:32198"
+    ITEM_ID_PREFIX = "zz_other"
+    PROCESS_METADATA_DEF = _OTHER_METADATA
+
+
+@pytest.fixture
+def _reset_collection_flags():
+    LidarFetchProcessor._collection_checked = False
+    if "_collection_checked" in _OtherCollectionProcessor.__dict__:
+        del _OtherCollectionProcessor._collection_checked
+    yield
+    LidarFetchProcessor._collection_checked = False
+    if "_collection_checked" in _OtherCollectionProcessor.__dict__:
+        del _OtherCollectionProcessor._collection_checked
+
+
+@pytest.mark.mocked
+def test_subclass_checks_its_own_collection_after_parent_checked(
+    _reset_collection_flags,
+):
+    """A subclass must not inherit lidar_quebec's checked flag."""
+    LidarFetchProcessor._collection_checked = True
+    processor = _OtherCollectionProcessor.__new__(_OtherCollectionProcessor)
+
+    with (
+        patch("requests.get", return_value=MagicMock(status_code=404)) as mock_get,
+        patch("requests.post", return_value=MagicMock(status_code=201)) as mock_post,
+    ):
+        processor._ensure_collection_exists()
+
+    assert mock_get.call_args.args[0].endswith("/collections/zz_other_collection")
+    body = mock_post.call_args.kwargs["json"]
+    assert body["id"] == "zz_other_collection"
+    assert body["title"] == "Other title"
+    assert body["description"] == "Other description"
+    assert _OtherCollectionProcessor.__dict__["_collection_checked"] is True
+
+
+@pytest.mark.mocked
+def test_subclass_check_leaves_parent_flag_unset(_reset_collection_flags):
+    processor = _OtherCollectionProcessor.__new__(_OtherCollectionProcessor)
+
+    with patch("requests.get", return_value=MagicMock(status_code=200)):
+        processor._ensure_collection_exists()
+
+    assert _OtherCollectionProcessor.__dict__["_collection_checked"] is True
+    assert LidarFetchProcessor._collection_checked is False
+
+
+@pytest.mark.mocked
+def test_create_stac_item_uses_subclass_proj_code_and_extra_properties():
+    processor = _OtherCollectionProcessor.__new__(_OtherCollectionProcessor)
+    asset = {"href": "https://example.org/cog/x.tif", "roles": ["data"]}
+
+    with (
+        patch.object(LidarFetchProcessor, "_post_to_stac_api", return_value=False),
+        patch.object(LidarFetchProcessor, "_preview_rescale", return_value=None),
+    ):
+        item = processor._create_stac_item(
+            item_id="x",
+            geometry={"type": "Point", "coordinates": [0, 0]},
+            bbox=(0.0, 0.0, 0.0, 0.0),
+            product="ls",
+            asset=asset,
+            cog_path="/data/x.tif",
+            marker_path="/data/x.tif.stac.json",
+            extra_properties={"agri_sdss:sheets": ["31H03SE"]},
+        )
+
+    assert item["properties"]["proj:code"] == "EPSG:32198"
+    assert item["properties"]["agri_sdss:sheets"] == ["31H03SE"]
+
+
+@pytest.mark.mocked
+def test_create_stac_item_extra_properties_never_override_common_ones():
+    processor = _OtherCollectionProcessor.__new__(_OtherCollectionProcessor)
+
+    with (
+        patch.object(LidarFetchProcessor, "_post_to_stac_api", return_value=False),
+        patch.object(LidarFetchProcessor, "_preview_rescale", return_value=None),
+    ):
+        item = processor._create_stac_item(
+            item_id="x",
+            geometry={"type": "Point", "coordinates": [0, 0]},
+            bbox=(0.0, 0.0, 0.0, 0.0),
+            product="ls",
+            asset={"href": "https://example.org/cog/x.tif", "roles": ["data"]},
+            cog_path="/data/x.tif",
+            marker_path="/data/x.tif.stac.json",
+            extra_properties={"proj:code": "EPSG:4326", "agri_sdss:product": "y"},
+        )
+
+    assert item["properties"]["proj:code"] == "EPSG:32198"
+    assert item["properties"]["agri_sdss:product"] == "ls"
+
+
+@pytest.mark.unit
+def test_subclass_metadata_hook_reaches_pygeoapi():
+    processor = _OtherCollectionProcessor({"name": "zz-other-process"})
+
+    assert processor.metadata["id"] == "zz-other-process"
+
+
+@pytest.mark.mocked
+def test_add_product_asset_uses_subclass_item_id_prefix(tmp_path):
+    processor = _OtherCollectionProcessor({"name": "zz-other-process"})
+    cog_path = str(tmp_path / "dtm.tif")
+    _write_test_raster(cog_path, [[1.0, 2.0], [3.0, 4.0]], nodata=-9999)
+
+    with patch.object(
+        LidarFetchProcessor, "_create_stac_item", return_value={"id": "x"}
+    ) as mock_create:
+        processor._add_product_asset(
+            assets={},
+            stac_items=[],
+            summaries={},
+            product="dtm",
+            cog_path=cog_path,
+            geometry_geojson={"type": "Point", "coordinates": [0, 0]},
+            bbox=(0.0, 0.0, 1.0, 1.0),
+            farm_identifier="farm_7",
+        )
+
+    assert mock_create.call_args.kwargs["item_id"] == "zz_other_dtm_farm_7"
+
+
+@pytest.mark.unit
+def test_lidar_fetch_hook_defaults_are_unchanged():
+    assert LidarFetchProcessor.STAC_COLLECTION_ID == "lidar_quebec"
+    assert LidarFetchProcessor.STAC_PROJ_CODE == "EPSG:4326"
+    assert LidarFetchProcessor.ITEM_ID_PREFIX == "lidar"
+    assert LidarFetchProcessor.PROCESS_METADATA_DEF is PROCESS_METADATA
+    assert LidarFetchProcessor.STAC_COLLECTION_TITLE == "Quebec LiDAR Derived Products"
+    assert LidarFetchProcessor.STAC_COLLECTION_DESCRIPTION == (
+        "LiDAR-derived raster products (DTM, CHM, hillshade, slope) "
+        "from the Quebec MRNF open data portal, clipped to individual "
+        "farm extents."
+    )

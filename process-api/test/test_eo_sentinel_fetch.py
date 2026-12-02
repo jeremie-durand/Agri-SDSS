@@ -10,6 +10,7 @@ import os
 import signal
 import time
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -21,6 +22,7 @@ import requests
 import requests.exceptions
 from openeo.rest.datacube import DataCube
 from processes.asset_url_utils import cog_href
+from processes.bdppad_parcels import ensure_bdppad_parcel
 from processes.eo_sentinel_fetch import (
     PROCESS_METADATA,
     SentinelFetchProcessor,
@@ -44,6 +46,29 @@ def _english_messages():
     """
     with agri_i18n.use_locale("en"):
         yield
+
+
+@pytest.fixture(autouse=True)
+def parcel_check() -> Iterator[MagicMock]:
+    """Accept every outline as its own stored parcel unless a test says otherwise."""
+    mock = MagicMock(side_effect=lambda geometry: geometry)
+    with patch.object(SentinelFetchProcessor, "_ensure_parcel", mock):
+        yield mock
+
+
+STORED_PARCEL: dict[str, Any] = {
+    "type": "Polygon",
+    "coordinates": [
+        [
+            [-71.499, 45.501],
+            [-71.491, 45.501],
+            [-71.491, 45.509],
+            [-71.499, 45.509],
+            [-71.499, 45.501],
+        ]
+    ],
+}
+WIRED_PARCEL_CHECK: Any = SentinelFetchProcessor.__dict__["_ensure_parcel"]
 
 
 def _bands_with_ranges(*ranges: tuple[float, float]) -> list[dict[str, Any]]:
@@ -147,11 +172,12 @@ def valid_output_products():
 
 
 @pytest.fixture
-def processor_instance():
-    """Create a SentinelFetchProcessor instance for testing."""
-
-    processor_def = {"name": "sentinel-fetch"}
-    return SentinelFetchProcessor(processor_def)
+def processor_instance(tmp_path: Path) -> SentinelFetchProcessor:
+    """A SentinelFetchProcessor writing to tmp_path, never to the real /data
+    mount that `docker compose run process-api` binds."""
+    instance = SentinelFetchProcessor({"name": "sentinel-fetch"})
+    instance.output_dir = str(tmp_path)
+    return instance
 
 
 @pytest.fixture
@@ -251,11 +277,11 @@ def test_process_outputs_defined():
 # ------------------------------------------
 # Test Processor Initialization
 # ------------------------------------------
-def test_processor_initialization(processor_instance):
+def test_processor_initialization() -> None:
     """Test processor initializes correctly."""
-    assert processor_instance is not None
-    assert processor_instance.output_dir == "/data"
-    assert hasattr(processor_instance, "execute")
+    processor = SentinelFetchProcessor({"name": "sentinel-fetch"})
+    assert processor.output_dir == "/data"
+    assert hasattr(processor, "execute")
 
 
 def test_repr(processor_instance):
@@ -1305,9 +1331,10 @@ def test_execute_requires_openeo_token(processor_instance, sample_farm_geometry)
 # Test OpenEO Authentication
 # ------------------------------------------
 def test_openeo_authentication_auto_load_success(
-    processor_instance, sample_farm_geometry, mock_openeo_connection
+    processor_instance, sample_farm_geometry, mock_openeo_connection, tmp_path
 ):
     """Test successful authentication via auto-load from persistent storage."""
+    processor_instance.output_dir = str(tmp_path)
     data = {
         "farm_geometry": sample_farm_geometry,
         "temporal_extent": ["2024-06-01", "2024-08-31"],
@@ -1341,9 +1368,10 @@ def test_openeo_authentication_auto_load_success(
 
 
 def test_openeo_authentication_called(
-    processor_instance, sample_farm_geometry, mock_openeo_connection
+    processor_instance, sample_farm_geometry, mock_openeo_connection, tmp_path
 ):
     """Test that OpenEO OIDC authentication is called."""
+    processor_instance.output_dir = str(tmp_path)
     data = {
         "farm_geometry": sample_farm_geometry,
         "temporal_extent": ["2024-06-01", "2024-08-31"],
@@ -1779,6 +1807,7 @@ def test_full_execution_flow_with_geometry(
     tmp_path,
 ):
     """Test full execution flow with farm geometry."""
+    processor_instance.output_dir = str(tmp_path)
 
     data = {
         "farm_geometry": sample_farm_geometry_small,
@@ -1812,6 +1841,7 @@ def test_full_execution_flow_with_farm_id(
     tmp_path,
 ):
     """Test full execution flow with farm ID."""
+    processor_instance.output_dir = str(tmp_path)
     data = {
         "farm_id": 4,
         "temporal_extent": valid_temporal_extent,
@@ -3230,6 +3260,63 @@ def test_generate_assets_fresh_download_publishes_a_public_href(
     )
 
 
+def test_concurrent_runs_for_the_same_product_run_one_openeo_job(
+    processor_instance: SentinelFetchProcessor, tmp_path: Path
+) -> None:
+    """Two runs racing on one product COG: one runs the openEO batch job, the
+    other waits for it and reuses the COG."""
+    processor_instance.output_dir = str(tmp_path)
+    downloads_log = tmp_path / "downloads.jsonl"
+    context = multiprocessing.get_context("fork")
+    start_together = context.Barrier(2)
+
+    def slow_download(output_path: str) -> None:
+        time.sleep(1.0)
+        _write_sentinel_test_raster(output_path)
+        with downloads_log.open("a") as log:
+            log.write(json.dumps({"pid": os.getpid()}) + "\n")
+
+    product_cube = MagicMock()
+    job = product_cube.mask_polygon.return_value.execute_batch.return_value
+    job.download_result.side_effect = slow_download
+
+    def run(result_path: str) -> None:
+        start_together.wait(timeout=30)
+        assets = processor_instance._generate_assets(
+            MagicMock(),
+            {"type": "Polygon", "coordinates": [[[0, 0], [0, 1], [1, 1], [0, 0]]]},
+            ["ndvi"],
+            "mean",
+            ["2024-06-01", "2024-08-31"],
+            "farm_4",
+        )
+        Path(result_path).write_text(json.dumps(assets["ndvi"]["href"]))
+
+    results = [tmp_path / "result_a.json", tmp_path / "result_b.json"]
+    with patch.object(
+        processor_instance, "_calculate_product", return_value=product_cube
+    ):
+        children = [
+            context.Process(target=run, args=(str(result),)) for result in results
+        ]
+        try:
+            for child in children:
+                child.start()
+            for child in children:
+                child.join(timeout=60)
+        finally:
+            for child in children:
+                if child.is_alive():
+                    child.kill()
+                    child.join()
+
+    assert [child.exitcode for child in children] == [0, 0]
+    assert len(downloads_log.read_text().splitlines()) == 1
+    hrefs = {json.loads(result.read_text()) for result in results}
+    assert len(hrefs) == 1
+    assert hrefs.pop().endswith("/sentinel2_farm_4_ndvi_2024-06-01_2024-08-31.tif")
+
+
 # ------------------------------------------
 # Test raster-api render assets (preview / TileJSON)
 # ------------------------------------------
@@ -3585,3 +3672,197 @@ def test_output_dir_comes_from_the_environment(
     processor = SentinelFetchProcessor({"name": "sentinel-fetch"})
 
     assert processor.output_dir == "/tmp/cog"
+
+
+# ------------------------------------------
+# BDPPAD parcel check
+# ------------------------------------------
+def _fetch_inputs(**overrides: Any) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "temporal_extent": ["2024-06-01", "2024-08-31"],
+        "output_products": ["ndvi"],
+    }
+    data.update(overrides)
+    return data
+
+
+def test_processor_checks_outlines_against_bdppad() -> None:
+    assert WIRED_PARCEL_CHECK.__func__ is ensure_bdppad_parcel
+
+
+@pytest.mark.mocked
+def test_farm_geometry_is_replaced_by_the_stored_parcel(
+    processor_instance: SentinelFetchProcessor,
+    parcel_check: MagicMock,
+    sample_farm_geometry_small: dict[str, Any],
+) -> None:
+    parcel_check.side_effect = None
+    parcel_check.return_value = STORED_PARCEL
+    with (
+        patch.object(
+            processor_instance,
+            "_process_sentinel_data",
+            side_effect=ProcessorExecuteError("stop"),
+        ) as process,
+        pytest.raises(ProcessorExecuteError, match="^stop$"),
+    ):
+        processor_instance.execute(
+            _fetch_inputs(farm_geometry=sample_farm_geometry_small)
+        )
+    parcel_check.assert_called_once_with(sample_farm_geometry_small)
+    kwargs = process.call_args.kwargs
+    assert kwargs["geometry"] == STORED_PARCEL
+    assert kwargs["bbox"] == shape(STORED_PARCEL).bounds
+
+
+@pytest.mark.mocked
+def test_farm_id_outline_is_replaced_by_the_stored_parcel(
+    processor_instance: SentinelFetchProcessor,
+    parcel_check: MagicMock,
+    sample_farm_geometry_small: dict[str, Any],
+) -> None:
+    parcel_check.side_effect = None
+    parcel_check.return_value = STORED_PARCEL
+    with (
+        patch.object(
+            processor_instance,
+            "_get_geometry_from_db",
+            return_value=sample_farm_geometry_small,
+        ),
+        patch.object(
+            processor_instance,
+            "_process_sentinel_data",
+            side_effect=ProcessorExecuteError("stop"),
+        ) as process,
+        pytest.raises(ProcessorExecuteError, match="^stop$"),
+    ):
+        processor_instance.execute(_fetch_inputs(farm_id=4))
+    parcel_check.assert_called_once_with(sample_farm_geometry_small)
+    assert process.call_args.kwargs["geometry"] == STORED_PARCEL
+
+
+@pytest.mark.mocked
+@pytest.mark.parametrize("source", ["farm_geometry", "farm_id"])
+def test_refused_outline_never_reaches_openeo(
+    processor_instance: SentinelFetchProcessor,
+    parcel_check: MagicMock,
+    sample_farm_geometry_small: dict[str, Any],
+    source: str,
+) -> None:
+    parcel_check.side_effect = ProcessorExecuteError("refused")
+    data = (
+        _fetch_inputs(farm_geometry=sample_farm_geometry_small)
+        if source == "farm_geometry"
+        else _fetch_inputs(farm_id=4)
+    )
+    with (
+        patch.object(
+            processor_instance,
+            "_get_geometry_from_db",
+            return_value=sample_farm_geometry_small,
+        ),
+        patch("openeo.connect") as connect,
+        pytest.raises(ProcessorExecuteError, match="^refused$"),
+    ):
+        processor_instance.execute(data)
+    connect.assert_not_called()
+
+
+@pytest.mark.mocked
+def test_invalid_geometry_is_rejected_before_the_parcel_check(
+    processor_instance: SentinelFetchProcessor, parcel_check: MagicMock
+) -> None:
+    bowtie = {
+        "type": "Polygon",
+        "coordinates": [[[0, 0], [1, 1], [1, 0], [0, 1], [0, 0]]],
+    }
+    with pytest.raises(ProcessorExecuteError, match="Invalid geometry"):
+        processor_instance.execute(_fetch_inputs(farm_geometry=bowtie))
+    parcel_check.assert_not_called()
+
+
+@pytest.mark.mocked
+@pytest.mark.parametrize(
+    ("locale", "expected"),
+    [
+        ("fr", "parcelles BDPPAD"),
+        ("en", "Only BDPPAD parcels can be sent to external providers"),
+    ],
+)
+def test_bdppad_refusal_is_translated(
+    processor_instance: SentinelFetchProcessor,
+    sample_farm_geometry_small: dict[str, Any],
+    locale: str,
+    expected: str,
+) -> None:
+    with (
+        patch.object(
+            SentinelFetchProcessor,
+            "_ensure_parcel",
+            staticmethod(ensure_bdppad_parcel),
+        ),
+        patch("processes.bdppad_parcels.psycopg.connect") as connect,
+        patch("openeo.connect") as openeo_connect,
+        agri_i18n.use_locale(locale),
+        pytest.raises(ProcessorExecuteError) as exc,
+    ):
+        cursor = connect.return_value.__enter__.return_value.cursor.return_value
+        cursor.__enter__.return_value.fetchall.return_value = []
+        processor_instance.execute(
+            _fetch_inputs(farm_geometry=sample_farm_geometry_small)
+        )
+    assert expected in str(exc.value)
+    openeo_connect.assert_not_called()
+
+
+@pytest.mark.mocked
+def test_stac_item_and_names_follow_the_stored_parcel(
+    processor_instance: SentinelFetchProcessor,
+    parcel_check: MagicMock,
+    sample_farm_geometry_small: dict[str, Any],
+) -> None:
+    parcel_check.side_effect = None
+    parcel_check.return_value = STORED_PARCEL
+    bounds = shape(STORED_PARCEL).bounds
+    bbox_key = "_".join(f"{v:.4f}" for v in bounds)
+    expected_id = (
+        f"sentinel2_geom_{hashlib.md5(bbox_key.encode()).hexdigest()[:8]}_scl"
+        "_2024-06-01_2024-08-31"
+    )
+    ids = []
+    for data in (
+        _fetch_inputs(farm_geometry=sample_farm_geometry_small),
+        _fetch_inputs(farm_id=4),
+    ):
+        with (
+            patch.object(
+                processor_instance,
+                "_get_geometry_from_db",
+                return_value=sample_farm_geometry_small,
+            ),
+            patch.object(
+                processor_instance,
+                "_process_sentinel_data",
+                return_value=(_make_assets(("ndvi",)), False),
+            ),
+            patch.object(processor_instance, "_post_to_stac_api"),
+        ):
+            _, envelope = processor_instance.execute(data)
+        value = envelope["value"]
+        assert value["stac_item"]["geometry"] == STORED_PARCEL
+        assert value["bbox"] == list(bounds)
+        ids.append(value["stac_item_id"])
+    assert ids == [expected_id, expected_id]
+
+
+@pytest.mark.mocked
+def test_oversized_outline_is_refused_before_the_parcel_check(
+    processor_instance: SentinelFetchProcessor,
+    parcel_check: MagicMock,
+    sample_farm_geometry_large: dict[str, Any],
+) -> None:
+    with pytest.raises(ProcessorExecuteError, match="exceeds maximum allowed"):
+        processor_instance.execute(
+            _fetch_inputs(farm_geometry=sample_farm_geometry_large)
+        )
+    parcel_check.assert_not_called()

@@ -156,6 +156,8 @@ The main page. Modules loaded via ES imports from `html/js/`:
 | `state.js` | Shared Leaflet map instance and layer registry |
 | `vector.js` | BDPPAD parcel years from PostGIS `public.bdppad*` collections, drawn as MVT tiles; the exact clicked-parcel geometry comes from `/vector-api/parquet/collections/<id>/items` |
 | `som.js` | SOM analysis panel |
+| `flowpath.js` | Flow-path and LS overlay in the SOM panel (`lidar-flowpath` process) |
+| `vegetation.js` | Vegetation properties tab of the SOM modal: parcel NDVI series chart (`vegetation-indices` process), per-date statistics and the clipped NDVI image overlay from Planetary Computer |
 | `aac.js` | Agriculture Canada crop layer (proxied via `/aac-identify/`) |
 | `grhq.js` | GRHQ hydrological network layer |
 | `data-catalog.js` | `/data` page: renders `catalog.json` (curated metadata) joined with live API collection lists |
@@ -175,8 +177,13 @@ The main page. Modules loaded via ES imports from `html/js/`:
 
 `chatbot-bridge.js` is injected into the chatbot iframe via `sub_filter`. It:
 
-- Listens for `AGRI_SDSS_CONTEXT` postMessages (sent when the user clicks a parcel on the map)
-- Enriches the context with live parcel data and STAC collections, then injects an analysis prompt into the chatbot
+- Listens for `AGRI_SDSS_CONTEXT` postMessages. The map does not send them at the moment:
+  `sendFeatureContext` in `chat.js` is a stub and its callers are commented out
+- Enriches the context with live parcel data and STAC collections, then injects an analysis prompt into the chatbot,
+  only for open-data collections (`PUBLIC_COLLECTION_PREFIXES`: `bdppad`, `grhq`,
+  `couverture_pedo`, `irda_`, `arda_`, `courbes_`, `stations_hydrometriques`). The
+  prompt goes to an external LLM, so any other collection fetches and injects nothing
+  and the banner says the layer is not public
 - Intercepts Axios responses from the chatbot backend and forwards map commands to the parent map:
   - `AGRI_SDSS_ZOOM` — zooms the Leaflet map to a bbox or lat/lon
   - `AGRI_SDSS_TILES` — adds a raster tile layer to the Leaflet map
@@ -202,11 +209,11 @@ The main page. Modules loaded via ES imports from `html/js/`:
 | `/aac-identify/` | `agriculture.canada.ca` | CORS proxy for AAC imagery service |
 | `/cog/<file>.tif` | static file, `./data/output/raster_cog` | STAC asset hrefs published by process-api and gis-pipeline. Raster extensions only (`.tif`/`.tiff`) — the same directory holds `*.stac.json` publish markers, which the regex excludes. Byte-range capable (native nginx `Range` handling, so GDAL `/vsicurl` reads only the tiles it needs); `Cache-Control: public, max-age=0, must-revalidate` |
 
-The map runs `sentinel-fetch`, `lidar-fetch` and `som-predict-soil` as async
-jobs through `runProcessJob(processId, body)` in `js/utils.js`. It posts with
-`Prefer: respond-async`, polls the same-origin `/process-api/jobs/<id>` path
-from the `Location` header every 3 s, then fetches `…/results` and resolves to
-the same body as a sync call. A failed job throws its message, and polling
+The map runs `sentinel-fetch`, `lidar-fetch`, `lidar-flowpath` and
+`som-predict-soil` as async jobs through `runProcessJob(processId, body)` in
+`js/utils.js`. It posts with `Prefer: respond-async`, polls the same-origin
+`/process-api/jobs/<id>` path from the `Location` header every 3 s, then
+fetches `…/results` and resolves to the same body as a sync call. A failed job throws its message, and polling
 stops after 35 min. A `429`, `502`, `503` or `504` while polling is retried
 (after `Retry-After` when given), since the job keeps running. A sync `200`
 answer is returned as is. Water, pedo, field-match and precipitation

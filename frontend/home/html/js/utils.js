@@ -98,3 +98,34 @@ export function bboxAreaHa(bounds) {
     const latRad = (bounds.getNorth() + bounds.getSouth()) / 2 * Math.PI / 180;
     return dlat * 111320 * dlon * 111320 * Math.cos(latRad) / 10000;
 }
+
+export function pickParcelUnderField(field, parcels, turfLib, minShare) {
+    if (!field || !parcels || !parcels.length) return null;
+    const fieldArea = turfLib.area(field);
+    if (!(fieldArea > 0)) return null;
+    let best = null;
+    let bestArea = 0;
+    parcels.forEach(function(parcel) {
+        let overlap = 0;
+        try {
+            const shared = turfLib.intersect(turfLib.featureCollection([field, parcel]));
+            overlap = shared ? turfLib.area(shared) : 0;
+        } catch (_) {
+            overlap = 0;
+        }
+        if (overlap > bestArea) {
+            best = parcel;
+            bestArea = overlap;
+        }
+    });
+    return best && bestArea >= minShare * fieldArea ? best : null;
+}
+
+export function findParcelAtPoint(features, lng, lat, turfLib) {
+    if (!features || !features.length) return null;
+    const pt = turfLib.point([lng, lat]);
+    const match = features.find(function(f) {
+        try { return turfLib.booleanPointInPolygon(pt, f); } catch (_) { return false; }
+    });
+    return match || null;
+}

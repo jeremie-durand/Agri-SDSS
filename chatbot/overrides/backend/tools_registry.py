@@ -14,7 +14,7 @@ from typing import Callable, Set
 
 import httpx
 
-from agri_i18n import get_locale
+from agri_i18n import _, get_locale
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +23,23 @@ PROCESS_WAIT_SECONDS: float = float(
     os.environ.get("CHATBOT_PROCESS_WAIT_SECONDS", "480")
 )
 PROCESS_POLL_SECONDS: float = 3.0
+# Tool results go to the external LLM, so only processes that return public
+# data are listed: som-predict-soil and som-field-match return private fields.
+CHATBOT_PROCESSES: frozenset[str] = frozenset(
+    {
+        "climate-indicators",
+        "climate-timeseries",
+        "eodag-search",
+        "lidar-fetch",
+        "lidar-flowpath",
+        "msc-observations",
+        "pedo-coverage",
+        "sentinel-fetch",
+        "vegetation-indices",
+        "water-distance",
+        "weather-timeseries",
+    }
+)
 STILL_RUNNING_MESSAGE: str = (
     "The job is still running on the server and will finish on its own. "
     "Tell the user it was started and give them the job_url, where they can "
@@ -74,9 +91,17 @@ async def run_som_process(parcel_id: str, year: int) -> dict:
     raise NotImplementedError
 
 
+def _refusal(process_id: str) -> dict:
+    return {
+        "error": _(
+            "The process {process_id} is not available in the assistant."
+        ).format(process_id=process_id)
+    }
+
+
 async def list_pygeoapi_processes() -> list:
     """
-    List all OGC processes available on the Process API server.
+    List the OGC processes available to the assistant.
     Call this first to discover what spatial analyses are possible.
     Returns a list of objects with id, title, and description.
     """
@@ -91,6 +116,7 @@ async def list_pygeoapi_processes() -> list:
                 "description": p.get("description", ""),
             }
             for p in data.get("processes", [])
+            if p.get("id") in CHATBOT_PROCESSES
         ]
 
 
@@ -100,6 +126,8 @@ async def get_process_schema(process_id: str) -> dict:
     Call this before executing a process to understand required inputs.
     Returns the process metadata including inputs and outputs schemas.
     """
+    if process_id not in CHATBOT_PROCESSES:
+        return _refusal(process_id)
     async with httpx.AsyncClient(timeout=10, headers=_locale_headers()) as client:
         resp = await client.get(f"{PYGEOAPI_URL}/processes/{process_id}?f=json")
         resp.raise_for_status()
@@ -111,11 +139,13 @@ async def execute_pygeoapi_process(process_id: str, inputs: dict) -> dict:
     Execute an OGC API process on the Process API server.
     Use list_pygeoapi_processes to discover available processes and
     get_process_schema to know what inputs each one requires.
-    Returns the process outputs as a dict. Long processes (Sentinel, LiDAR,
-    SOM prediction) run as server jobs and may take several minutes; if one
+    Returns the process outputs as a dict. Long processes (Sentinel, LiDAR)
+    run as server jobs and may take several minutes; if one
     is still running when the wait ends, the result is
     {"job_id", "job_url", "status", "message"} instead of the outputs.
     """
+    if process_id not in CHATBOT_PROCESSES:
+        return _refusal(process_id)
     async with httpx.AsyncClient(timeout=30, headers=_locale_headers()) as client:
         resp = await client.post(
             f"{PYGEOAPI_URL}/processes/{process_id}/execution",

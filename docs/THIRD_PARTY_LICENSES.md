@@ -49,6 +49,7 @@ Container base images (`alpine`, `python-slim`/Debian, `node-alpine`) bundle OS 
 | xarray / rioxarray | climate processes | Apache-2.0 |
 | cftime / pydap | OPeNDAP access | MIT |
 | openeo | sentinel-fetch | Apache-2.0 |
+| eodag | eodag-search | Apache-2.0 |
 | pystac | STAC objects | Apache-2.0 |
 | stac-pydantic / pydantic | validation | MIT |
 | pyarrow | GeoParquet | Apache-2.0 |

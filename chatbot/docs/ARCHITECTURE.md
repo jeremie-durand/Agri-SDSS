@@ -85,8 +85,9 @@ pinned tag.
 
 `execute_pygeoapi_process` sends `Prefer: respond-async`. A process without
 async support (`water-distance`, the climate processes…) answers `200`, and the
-tool returns that body. `sentinel-fetch`, `lidar-fetch` and `som-predict-soil`
-answer `201`: the tool takes the job id from the `Location` header and polls
+tool returns that body. Every async-capable process (listed in
+[process-api/CLAUDE.md](../../process-api/CLAUDE.md#execution-model)) answers
+`201`: the tool takes the job id from the `Location` header and polls
 `{PYGEOAPI_INTERNAL_URL}/jobs/<id>` every 3 s, never the public origin that
 header names, then returns the `/results` body. A `failed` job raises
 `ProcessJobFailed` with the job's message, which the loop hands to the model as
@@ -181,6 +182,11 @@ Before merging:
    overrides the heights of `#root`, `.app-container`, `.app`, `.right`,
    `.center` and `.landing-container` and assumes the 64 px `.top-header`, so an
    upstream layout change can break it
+7. `routers.query` still imports `classify_router_action` by name from
+   `services.query_pipeline.routing`, and its `gis_feature_query` branch still
+   fetches the feature from vector-api. `sdss_main.py` wraps that binding so a
+   non-public collection is never fetched; `test_public_collections.py` fails
+   if the wrapper is no longer what `/api/query` calls
 
 To upgrade manually: bump `CHATBOT_VERSION` in the four files above plus `.env`, then
 rebuild. Diff the upstream counterpart of `nginx.conf`, the only file an override

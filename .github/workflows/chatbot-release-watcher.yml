@@ -50,8 +50,8 @@ jobs:
         if: steps.latest.outputs.tag != steps.current.outputs.tag
         uses: peter-evans/create-pull-request@v8
         with:
-          commit-message: "chore: bump chatbot to ${{ steps.latest.outputs.tag }}"
-          title: "chore: ${{ steps.latest.outputs.prerelease == 'true' && '[pre-release] ' || '' }}chatbot update: ${{ steps.current.outputs.tag }} → ${{ steps.latest.outputs.tag }}"
+          commit-message: "chore(deps): bump chatbot to ${{ steps.latest.outputs.tag }}"
+          title: "chore(deps): ${{ steps.latest.outputs.prerelease == 'true' && '[pre-release] ' || '' }}chatbot update: ${{ steps.current.outputs.tag }} → ${{ steps.latest.outputs.tag }}"
           body: |
             Automated chatbot version bump.
 

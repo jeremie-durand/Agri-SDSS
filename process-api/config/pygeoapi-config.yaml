@@ -82,12 +82,43 @@ resources:
     processor:
       name: processes.msc_observations.MSCObservationsProcessor
 
+  eodag-search:
+    type: process
+    title: Earth Observation Product Search (EODAG)
+    description: >
+      Searches Earth observation products over an area and date range on one public
+      EODAG provider (Planetary Computer, Copernicus Data Space or Earth Search).
+      Returns a GeoJSON FeatureCollection with one Feature per product. Planetary
+      Computer Sentinel-2 L2A products also carry an NDVI TileJSON link rendered by
+      the Planetary Computer data API.
+    processor:
+      name: processes.eodag_search.EodagSearchProcessor
+
+  vegetation-indices:
+    type: process
+    title: Parcel Vegetation Index Series (Sentinel-2, Planetary Computer)
+    description: >
+      Computes NDVI over one parcel for each clear Sentinel-2 L2A scene of a date
+      range. Scenes are searched on Planetary Computer through EODAG and the
+      statistics are computed by the Planetary Computer data API. Each scene carries
+      the mean, median, minimum and maximum, and a URL rendering the parcel-clipped
+      NDVI image.
+    processor:
+      name: processes.vegetation_indices.VegetationIndicesProcessor
+
   lidar-fetch:
     type: process
     title: Quebec LiDAR Derived Products Fetch
     description: Fetches Quebec LiDAR-derived rasters (DTM, CHM, hillshade, slope) from MRNF open data, clips to farm bbox, and stores as Cloud Optimized GeoTIFF in STAC catalog
     processor:
       name: processes.quebec_lidar_fetch.LidarFetchProcessor
+
+  lidar-flowpath:
+    type: process
+    title: Quebec LiDAR Flow Paths and LS Factor
+    description: Computes field-scale flow-path layers (filled DTM, specific catchment area, slope, RUSLE LS) from the MRNF LiDAR DTM at 2 m in EPSG:32198, as COGs published to STAC
+    processor:
+      name: processes.lidar_flowpath.LidarFlowpathProcessor
 
   som-predict-soil:
     type: process
@@ -142,8 +173,8 @@ server:
     - fr-CA
     - en-US
   limits:
-    default_items: 10
-    maximum_items: 1000
+    default_items: 50
+    max_items: 1000
   manager:
     name: processes.jobs.manager.AgriJobManager
     connection: null
