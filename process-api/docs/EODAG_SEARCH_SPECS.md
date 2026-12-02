@@ -94,7 +94,7 @@ geometry are returned. Fields that do not match `location_type` are ignored.
         "cloud_cover": 12.5,
         "quicklook": "https://planetarycomputer.microsoft.com/...preview.png",
         "stac_item": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/sentinel-2-l2a/items/...",
-        "ndvi_tilejson": "https://planetarycomputer.microsoft.com/api/data/v1/item/tilejson.json?collection=sentinel-2-l2a&item=...&expression=%28B08-B04%29%2F%28B08%2BB04%29&asset_as_band=true&rescale=-1%2C1&colormap_name=rdylgn"
+        "ndvi_tilejson": "https://planetarycomputer.microsoft.com/api/data/v1/item/tilejson.json?collection=sentinel-2-l2a&item=...&expression=%28%28B08-1000%29-%28B04-1000%29%29%2F%28%28B08-1000%29%2B%28B04-1000%29%29&asset_as_band=true&rescale=-1%2C1&colormap_name=rdylgn"
       }
     }
   ]
@@ -109,7 +109,7 @@ geometry are returned. Fields that do not match `location_type` are ignored.
 | `quicklook` | when supplied | provider quicklook, or the `preview.png` asset |
 | `download_link` | when supplied | provider download link |
 | `stac_item` | when supplied | absolute STAC `self` link |
-| `ndvi_tilejson` | `planetary_computer` + `S2_MSI_L2A` only | built from the item id |
+| `ndvi_tilejson` | `planetary_computer` + `S2_MSI_L2A` only | built from the item id, processing baseline and datetime |
 
 Other provider-specific properties are not returned. An empty search returns
 `"features": []`.
@@ -117,7 +117,13 @@ Other provider-specific properties are not returned. An empty search returns
 ### NDVI tiles
 
 `ndvi_tilejson` points to the Planetary Computer data API, which renders
-`(B08-B04)/(B08+B04)` with the `rdylgn` colour map over `[-1, 1]`. The
+NDVI with the `rdylgn` colour map over `[-1, 1]`. For processing baseline
+04.00 or later the expression removes the +1000 DN L2A offset,
+`((B08-1000)-(B04-1000))/((B08-1000)+(B04-1000))`; older scenes use
+`(B08-B04)/(B08+B04)`. The rule is the one of
+[vegetation-indices](VEGETATION_INDICES_SPECS.md#reflectance-offset), from
+`vegetation_index_utils.py`. A product with neither a baseline nor a datetime
+gets no `ndvi_tilejson`. The
 browser loads the tiles directly from Microsoft. Caddy's CSP already allows
 `img-src https:` and `connect-src https://planetarycomputer.microsoft.com`.
 The link depends on that external service staying up and keeping its query

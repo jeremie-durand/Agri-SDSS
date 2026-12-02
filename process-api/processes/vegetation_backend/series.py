@@ -6,7 +6,7 @@ import json
 import logging
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
 import requests
@@ -17,7 +17,12 @@ from agri_i18n import _
 
 from ..cache_utils import TTLCache
 from ..eodag_backend import EodagBackend
-from .indices import build_expression, parse_baseline, read_baseline
+from ..vegetation_index_utils import (
+    build_expression,
+    parse_acquired,
+    parse_baseline,
+    read_baseline,
+)
 from .models import VegetationIndicesInput, geodesic_area_m2
 from .pc_data import (
     SceneStatistics,
@@ -67,18 +72,11 @@ def unusable_pct(scl_counts: dict[int, float], expected_pixels: float) -> float:
     return min(100.0, max(0.0, 100.0 * (unusable + missing) / expected_pixels))
 
 
-def _acquired(value: Any) -> datetime:
-    acquired = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    if acquired.tzinfo is None:
-        return acquired.replace(tzinfo=timezone.utc)
-    return acquired.astimezone(timezone.utc)
-
-
 def _to_scene(product: dict[str, Any], index: str) -> _Scene | None:
     properties = product.get("properties") or {}
     item_id = product.get("id") or properties.get("id")
     try:
-        acquired = _acquired(properties["datetime"])
+        acquired = parse_acquired(properties["datetime"])
     except (KeyError, ValueError) as exc:
         logger.warning(
             "Skipping product %s without a usable datetime: %s", item_id, exc

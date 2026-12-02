@@ -1,6 +1,6 @@
 """Planetary Computer vegetation index series for the vegetation-indices process."""
 
-from .indices import INDICES
+from ..vegetation_index_utils import INDICES
 from .models import VegetationIndicesInput
 from .series import VegetationSeriesBackend
 

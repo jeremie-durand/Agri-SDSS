@@ -30,6 +30,12 @@ from agri_i18n import _
 
 from ..backend_utils import LocationType
 from ..cache_utils import TTLCache
+from ..vegetation_index_utils import (
+    build_expression,
+    parse_acquired,
+    parse_baseline,
+    read_baseline,
+)
 from .models import EodagSearchInput
 
 logger = logging.getLogger(__name__)
@@ -39,8 +45,8 @@ PC_PROVIDER: str = "planetary_computer"
 PC_TILEJSON_URL: str = (
     "https://planetarycomputer.microsoft.com/api/data/v1/item/tilejson.json"
 )
-PC_NDVI_COLLECTIONS: dict[str, tuple[str, str]] = {
-    "S2_MSI_L2A": ("sentinel-2-l2a", "(B08-B04)/(B08+B04)"),
+PC_NDVI_COLLECTIONS: dict[str, str] = {
+    "S2_MSI_L2A": "sentinel-2-l2a",
 }
 
 _cache: TTLCache[dict[str, Any]] = TTLCache(ttl=CACHE_TTL_SECONDS)
@@ -59,17 +65,28 @@ def search_geometry(
     return box(*bbox)
 
 
-def pc_ndvi_tilejson(collection: str, item_id: str) -> str | None:
-    """Return the PC data API NDVI TileJSON URL, or None if unsupported."""
-    pc_collection = PC_NDVI_COLLECTIONS.get(collection)
-    if pc_collection is None:
+def _offset_baseline(source: dict[str, Any]) -> float | None:
+    raw_baseline = source.get("s2:processing_baseline")
+    try:
+        acquired = parse_acquired(source["datetime"])
+    except (KeyError, ValueError):
+        return read_baseline(raw_baseline)
+    return parse_baseline(raw_baseline, acquired)
+
+
+def pc_ndvi_tilejson(collection: str, item_id: str, baseline: float) -> str | None:
+    """Return the PC data API NDVI TileJSON URL, or None if unsupported.
+
+    The expression removes the L2A reflectance offset when ``baseline`` has it.
+    """
+    pc_collection_id = PC_NDVI_COLLECTIONS.get(collection)
+    if pc_collection_id is None:
         return None
-    pc_collection_id, expression = pc_collection
     query = urlencode(
         {
             "collection": pc_collection_id,
             "item": item_id,
-            "expression": expression,
+            "expression": build_expression("ndvi", baseline),
             "asset_as_band": "true",
             "rescale": "-1,1",
             "colormap_name": "rdylgn",
@@ -113,7 +130,9 @@ def to_feature(
         "stac_item": _absolute_href(self_link),
     }
     if provider == PC_PROVIDER and item_id:
-        optional["ndvi_tilejson"] = pc_ndvi_tilejson(collection, item_id)
+        baseline = _offset_baseline(source)
+        if baseline is not None:
+            optional["ndvi_tilejson"] = pc_ndvi_tilejson(collection, item_id, baseline)
     properties.update({k: v for k, v in optional.items() if v is not None})
     return {
         "type": "Feature",

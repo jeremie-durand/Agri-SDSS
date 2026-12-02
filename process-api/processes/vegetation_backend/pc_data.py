@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 
 import requests
 
-from .indices import INDICES
+from ..vegetation_index_utils import INDICES
 
 PC_DATA_API: str = "https://planetarycomputer.microsoft.com/api/data/v1"
 PC_COLLECTION: str = "sentinel-2-l2a"

@@ -24,9 +24,9 @@ from processes.vegetation_backend import (
     pc_data,
 )
 from processes.vegetation_backend import series as series_module
-from processes.vegetation_backend.indices import build_expression, parse_baseline
 from processes.vegetation_backend.models import geodesic_area_m2
 from processes.vegetation_backend.series import unusable_pct
+from processes.vegetation_index_utils import build_expression, parse_baseline
 from pydantic import ValidationError
 from pygeoapi.process.base import ProcessorExecuteError
 from shapely.geometry import shape

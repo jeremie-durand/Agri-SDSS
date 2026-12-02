@@ -71,6 +71,8 @@ processes/
   backend_utils.py         LocationValidatorMixin, variable conversions
   cache_utils.py           TTLCache shared by the PAVICS/MSC/CMIP backends
   asset_url_utils.py       Public COG / preview / TileJSON hrefs (see Outputs)
+  vegetation_index_utils.py  Index expressions + Sentinel-2 L2A offset fix
+                           (vegetation-indices and eodag-search NDVI tiles)
   jobs/                    schema (DDL), store (all job SQL), manager (pygeoapi), http (response rules)
   worker.py                process-worker entry: claim loop, one spawn child per job
   climate_backend/ weather_backend/ eo_backend/ eodag_backend/ lidar_backend/

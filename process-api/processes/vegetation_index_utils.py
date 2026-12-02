@@ -32,6 +32,14 @@ INDICES: dict[str, IndexDefinition] = {
 }
 
 
+def parse_acquired(value: Any) -> datetime:
+    """Return an ISO 8601 acquisition time as an aware UTC datetime."""
+    acquired = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if acquired.tzinfo is None:
+        return acquired.replace(tzinfo=timezone.utc)
+    return acquired.astimezone(timezone.utc)
+
+
 def read_baseline(value: Any) -> float | None:
     """Return the processing baseline as a float, or None when unreadable.
 

@@ -13,7 +13,7 @@ from shapely.geometry.base import BaseGeometry
 
 from agri_i18n import _
 
-from .indices import INDICES
+from ..vegetation_index_utils import INDICES
 
 MAX_AREA_KM2: float = 10.0
 MAX_SPAN_DAYS: int = 366

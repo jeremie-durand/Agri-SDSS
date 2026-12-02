@@ -269,9 +269,17 @@ def test_empty_result_is_an_empty_feature_collection(gateway: MagicMock) -> None
 # ---------------------------------------------------------------------------
 
 
+CORRECTED_NDVI = "((B08-1000)-(B04-1000))/((B08-1000)+(B04-1000))"
+
+
+def _tilejson_expression(url: str | None) -> str:
+    assert url is not None
+    return parse_qs(urlparse(url).query)["expression"][0]
+
+
 @pytest.mark.unit
 def test_pc_ndvi_tilejson_url() -> None:
-    url = pc_ndvi_tilejson("S2_MSI_L2A", PC_ITEM_ID)
+    url = pc_ndvi_tilejson("S2_MSI_L2A", PC_ITEM_ID, 3.01)
     parsed = urlparse(url)
     assert f"{parsed.scheme}://{parsed.netloc}{parsed.path}" == (
         "https://planetarycomputer.microsoft.com/api/data/v1/item/tilejson.json"
@@ -287,8 +295,53 @@ def test_pc_ndvi_tilejson_url() -> None:
 
 
 @pytest.mark.unit
+def test_pc_ndvi_tilejson_removes_offset_from_baseline_4() -> None:
+    url = pc_ndvi_tilejson("S2_MSI_L2A", PC_ITEM_ID, 5.11)
+    assert _tilejson_expression(url) == CORRECTED_NDVI
+
+
+@pytest.mark.unit
 def test_pc_ndvi_tilejson_unsupported_collection() -> None:
-    assert pc_ndvi_tilejson("S1_SAR_GRD", "any") is None
+    assert pc_ndvi_tilejson("S1_SAR_GRD", "any", 5.11) is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("baseline", "acquired", "expected"),
+    [
+        ("05.11", "2025-07-30T15:38:31Z", CORRECTED_NDVI),
+        (None, "2025-07-30T15:38:31Z", CORRECTED_NDVI),
+        ("03.01", "2021-06-01T15:38:31Z", "(B08-B04)/(B08+B04)"),
+        ("03.01", "2025-07-30T15:38:31Z", "(B08-B04)/(B08+B04)"),
+        (None, "2021-06-01T15:38:31Z", "(B08-B04)/(B08+B04)"),
+    ],
+)
+def test_pc_feature_ndvi_follows_processing_baseline(
+    baseline: str | None, acquired: str, expected: str
+) -> None:
+    product = _pc_product()
+    product["properties"]["datetime"] = acquired
+    if baseline is not None:
+        product["properties"]["s2:processing_baseline"] = baseline
+    properties = to_feature(product, "planetary_computer", "S2_MSI_L2A")["properties"]
+    assert _tilejson_expression(properties["ndvi_tilejson"]) == expected
+
+
+@pytest.mark.unit
+def test_pc_feature_with_baseline_and_no_datetime_keeps_ndvi() -> None:
+    product = _pc_product()
+    del product["properties"]["datetime"]
+    product["properties"]["s2:processing_baseline"] = "05.11"
+    properties = to_feature(product, "planetary_computer", "S2_MSI_L2A")["properties"]
+    assert _tilejson_expression(properties["ndvi_tilejson"]) == CORRECTED_NDVI
+
+
+@pytest.mark.unit
+def test_pc_feature_without_baseline_or_datetime_has_no_ndvi() -> None:
+    product = _pc_product()
+    del product["properties"]["datetime"]
+    properties = to_feature(product, "planetary_computer", "S2_MSI_L2A")["properties"]
+    assert "ndvi_tilejson" not in properties
 
 
 @pytest.mark.unit
@@ -303,7 +356,7 @@ def test_pc_feature_is_curated_with_ndvi_link() -> None:
         "cloud_cover": 12.5,
         "quicklook": "https://planetarycomputer.microsoft.com/preview.png",
         "stac_item": "https://planetarycomputer.microsoft.com/api/stac/v1/item",
-        "ndvi_tilejson": pc_ndvi_tilejson("S2_MSI_L2A", PC_ITEM_ID),
+        "ndvi_tilejson": pc_ndvi_tilejson("S2_MSI_L2A", PC_ITEM_ID, 4.0),
     }
 
 
