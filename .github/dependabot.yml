@@ -98,6 +98,20 @@ updates:
       prefix: "chore"
       include: "scope"
 
+  # Babel for catalog compilation in the image build stages and the CI i18n check
+  - package-ecosystem: "pip"
+    directory: "/agri_i18n/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "America/Montreal"
+    allow:
+      - dependency-type: "all"
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+
   # ── docker: base-image pins in every service Dockerfile directory ──
   - package-ecosystem: "docker"
     directory: "/gis-pipeline/"
