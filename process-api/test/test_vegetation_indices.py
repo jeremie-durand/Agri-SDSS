@@ -13,8 +13,9 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from processes.bdppad_parcels import ensure_bdppad_parcel
 from processes.eodag_search import EodagSearchProcessor
-from processes.vegetation_backend import INDICES, ensure_bdppad_parcel
+from processes.vegetation_backend import INDICES
 from processes.vegetation_indices import VegetationIndicesProcessor
 from processes.vegetation_indices_metadata import PROCESS_METADATA
 from pygeoapi.process.base import ProcessorExecuteError
@@ -223,7 +224,7 @@ def test_bdppad_refusal_is_translated(
             "_ensure_parcel",
             staticmethod(ensure_bdppad_parcel),
         ),
-        patch("processes.vegetation_backend.parcels.psycopg.connect") as connect,
+        patch("processes.bdppad_parcels.psycopg.connect") as connect,
         agri_i18n.use_locale(locale),
         pytest.raises(ProcessorExecuteError) as exc,
     ):

@@ -71,6 +71,8 @@ processes/
   backend_utils.py         LocationValidatorMixin, variable conversions
   cache_utils.py           TTLCache shared by the PAVICS/MSC/CMIP backends
   asset_url_utils.py       Public COG / preview / TileJSON hrefs (see Outputs)
+  bdppad_parcels.py        ensure_bdppad_parcel(): outline → stored BDPPAD parcel,
+                           for processes that send an outline outside Agri-SDSS
   vegetation_index_utils.py  Index expressions + Sentinel-2 L2A offset fix
                            (vegetation-indices and eodag-search NDVI tiles)
   jobs/                    schema (DDL), store (all job SQL), manager (pygeoapi), http (response rules)
@@ -242,7 +244,7 @@ Backends that call slow external services cache results in a module-level
   (`integration`) run against the live database. Each test creates a
   throwaway `zz_it_jobs_*` table and drops it afterwards, and the module skips
   when PostgreSQL is unreachable. `SKIP LOCKED` claims and advisory-lock crash
-  detection cannot be mocked. `test_vegetation_parcels.py` is the other
+  detection cannot be mocked. `test_bdppad_parcels.py` is the other
   exception: the BDPPAD overlap ratio is computed by PostGIS, so it runs on a
   throwaway `bdppad_zz_it_*` table, dropped afterwards, and skips the same
   way. Keep every other database access patched.

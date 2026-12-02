@@ -31,7 +31,7 @@ Invalid inputs fail with a translated message (French by default).
 
 The parcel outline is sent to Microsoft Planetary Computer, outside
 Agri-SDSS, so only public BDPPAD parcels (CC BY 4.0) are accepted. Before any provider is
-contacted, [vegetation_backend/parcels.py](../processes/vegetation_backend/parcels.py)
+contacted, [bdppad_parcels.py](../processes/bdppad_parcels.py)
 looks for a parcel in every PostGIS table `public.bdppad*` whose overlap with
 the polygon covers at least 98 % of their union. The ratio absorbs coordinate
 rounding (vector-api serves 6 decimals), and refuses part of a parcel or a

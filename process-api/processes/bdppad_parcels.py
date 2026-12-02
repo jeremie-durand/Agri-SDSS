@@ -1,8 +1,9 @@
-"""BDPPAD parcel allowlist for the vegetation-indices process.
+"""BDPPAD parcel allowlist for processes that send an outline outside Agri-SDSS.
 
-The process sends its polygon to Microsoft Planetary Computer, so only public
-BDPPAD parcels may go through: a polygon is accepted when it matches one parcel
-of a PostGIS ``public.bdppad*`` table, and only that stored parcel is sent on.
+vegetation-indices, eodag-search and sentinel-fetch send an outline to external
+providers, so only public BDPPAD parcels may go through: an outline is accepted
+when it matches one parcel of a PostGIS ``public.bdppad*`` table, and only that
+stored parcel is sent on.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from pygeoapi.process.base import ProcessorExecuteError
 
 from agri_i18n import _
 
-from ..config import DatabaseConfig
+from .config import DatabaseConfig
 
 logger = logging.getLogger(__name__)
 

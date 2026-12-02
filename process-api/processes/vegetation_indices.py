@@ -17,13 +17,10 @@ from pygeoapi.process.base import BaseProcessor, ProcessorExecuteError
 
 from agri_i18n import _
 
+from .bdppad_parcels import ensure_bdppad_parcel
 from .eodag_backend import EodagBackend
 from .eodag_search import EodagSearchProcessor
-from .vegetation_backend import (
-    VegetationIndicesInput,
-    VegetationSeriesBackend,
-    ensure_bdppad_parcel,
-)
+from .vegetation_backend import VegetationIndicesInput, VegetationSeriesBackend
 from .vegetation_indices_metadata import PROCESS_METADATA
 
 logger = logging.getLogger(__name__)

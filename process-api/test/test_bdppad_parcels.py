@@ -1,4 +1,4 @@
-"""Tests for the BDPPAD parcel allowlist of the vegetation-indices process.
+"""Tests for the shared BDPPAD parcel allowlist.
 
 The match is an overlap ratio computed by PostGIS, which a mock cannot
 reproduce, so the integration tests run against the live database on a
@@ -18,8 +18,8 @@ from uuid import uuid4
 
 import psycopg
 import pytest
+from processes.bdppad_parcels import ensure_bdppad_parcel
 from processes.config import DatabaseConfig
-from processes.vegetation_backend import ensure_bdppad_parcel
 from psycopg import sql
 from pygeoapi.process.base import ProcessorExecuteError
 from shapely.geometry import Polygon, shape
@@ -266,7 +266,7 @@ def test_rectangle_is_refused_across_tables_of_the_prefix(
 def test_database_failure_refuses_in_french() -> None:
     with (
         patch(
-            "processes.vegetation_backend.parcels.psycopg.connect",
+            "processes.bdppad_parcels.psycopg.connect",
             side_effect=psycopg.OperationalError("down"),
         ),
         pytest.raises(ProcessorExecuteError) as exc,
@@ -280,7 +280,7 @@ def test_database_failure_refuses_in_french() -> None:
 def test_database_failure_message_in_english() -> None:
     with (
         patch(
-            "processes.vegetation_backend.parcels.psycopg.connect",
+            "processes.bdppad_parcels.psycopg.connect",
             side_effect=psycopg.OperationalError("down"),
         ),
         agri_i18n.use_locale("en"),
