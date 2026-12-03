@@ -2,6 +2,7 @@ import { map, somContext, somChartInstance, setSomChartInstance, vectorState, la
 import { bboxAreaHa, apiFetch, runProcessJob } from './utils.js';
 import { somRasterUrl } from './config.js';
 import { resetFlowpathPanel } from './flowpath.js';
+import { gddYear, pickGddValue, GDD_BASE_DEGC } from './gdd.js';
 import { awaitsExactOutline, bdppadOutlineFor, parcelNdviItem, initVegetationTab, showVegetationTab, resetVegetationPanel } from './vegetation.js';
 
 function _tL() { return (window.T && window.T[window.lang]) || {}; }
@@ -403,6 +404,9 @@ function somPredictDisplayResults(fc) {
 }
 
 export function openSomModal(collectionId, feature, layer) {
+    somGddRun++;
+    somGddAutoFill = null;
+    document.getElementById('somGddGen').disabled = false;
     somContext.collectionId = collectionId;
     somContext.feature = feature;
     somContext.layer = layer;
@@ -427,11 +431,11 @@ export function openSomModal(collectionId, feature, layer) {
     });
 
     ['somCorg', 'somPh', 'somSable', 'somLimon', 'somArgile', 'somCec',
-     'somScenes', 'somElevation', 'somPrecip', 'somArea', 'somPedo', 'somWater'].forEach(function(id) {
+     'somScenes', 'somElevation', 'somPrecip', 'somGdd', 'somArea', 'somPedo', 'somWater'].forEach(function(id) {
         document.getElementById(id).value = '';
     });
     ['somCultureStatus', 'somCorgStatus', 'somPhStatus', 'somSableStatus', 'somLimonStatus', 'somArgileStatus', 'somCecStatus',
-     'somScenesStatus', 'somElevationStatus', 'somPrecipStatus', 'somAreaStatus', 'somPedoStatus', 'somWaterStatus'].forEach(function(id) {
+     'somScenesStatus', 'somElevationStatus', 'somPrecipStatus', 'somGddStatus', 'somAreaStatus', 'somPedoStatus', 'somWaterStatus'].forEach(function(id) {
         var el = document.getElementById(id);
         el.textContent = '';
         el.className = 'som-field__status';
@@ -680,6 +684,11 @@ export async function somShowPreview() {
     var areaVal      = document.getElementById('somArea').value   || '—';
     var pedoVal      = document.getElementById('somPedo').value   || '—';
     var precipVal    = document.getElementById('somPrecip').value  || '—';
+    var gddRaw       = document.getElementById('somGdd').value;
+    var gddVal       = gddRaw
+        ? gddRaw + ' ' + tLang['som-gdd-unit'] +
+          (somGddAutoFill && somGddAutoFill.value === gddRaw ? ' (' + somGddAutoFill.year + ')' : '')
+        : '—';
 
     // Compute bbox center for reverse geocoding
     var extentRaw = (document.getElementById('somExtent').value || '').split(',').map(Number);
@@ -696,7 +705,7 @@ export async function somShowPreview() {
         tLang: tLang, now: now, locale: locale,
         farmId: farmId, cultureCode: cultureCode, cultureLabel: cultureLabel,
         corgVal: corgVal, phVal: phVal, sableVal: sableVal, limonVal: limonVal, argileVal: argileVal, cecVal: cecVal, ndviVal: ndviVal, waterVal: waterVal,
-        areaVal: areaVal, pedoVal: pedoVal, precipVal: precipVal,
+        areaVal: areaVal, pedoVal: pedoVal, precipVal: precipVal, gddVal: gddVal,
         polyDataUrl: polyDataUrl, chartDataUrl: chartDataUrl,
         locationStr: null
     };
@@ -708,6 +717,7 @@ export async function somShowPreview() {
         [tLang['som-pdf-area'],     areaVal + ' ha'],
         [tLang['som-pdf-pedo'],     pedoVal],
         [tLang['som-pdf-precip'],   precipVal !== '—' ? precipVal + ' mm' : '—'],
+        [tLang['som-pdf-gdd'],      gddVal],
         [tLang['som-pdf-water'],    waterVal !== '—' ? waterVal + ' km' : '—'],
         [tLang['som-pdf-corg'],     corgVal + ' %'],
         [tLang['som-pdf-ph'],       phVal],
@@ -830,6 +840,7 @@ export function somSavePdf() {
         [tLang['som-pdf-area'],     s.areaVal + ' ha'],
         [tLang['som-pdf-pedo'],     s.pedoVal],
         [tLang['som-pdf-precip'],   s.precipVal !== '—' ? s.precipVal + ' mm' : '—'],
+        [tLang['som-pdf-gdd'],      s.gddVal || '—'],
         [tLang['som-pdf-water'],    s.waterVal && s.waterVal !== '—' ? s.waterVal + ' km' : (s.waterVal || '—')]
     ];
     // Right column: soil properties
@@ -1312,6 +1323,55 @@ export async function somAutoGenPrecip() {
         status.className = 'som-field__status error';
     } finally {
         btn.disabled = false;
+    }
+}
+
+var somGddRun = 0;
+var somGddAutoFill = null;
+
+export async function somAutoGenGdd() {
+    var btn = document.getElementById('somGddGen');
+    var status = document.getElementById('somGddStatus');
+    var tLang = T[lang] || T['en'];
+    var run = ++somGddRun;
+    btn.disabled = true;
+    status.textContent = tLang['som-loading'];
+    status.className = 'som-field__status';
+    try {
+        var geom = somContext.feature && somContext.feature.geometry;
+        if (!geom) throw new Error(tLang['som-err-no-feature-geom']);
+
+        var year = gddYear(new Date());
+        var data = await runProcessJob('pavics-indicators', {
+            inputs: {
+                location_type: 'polygon',
+                polygon: geom,
+                dataset: 'era5_land',
+                indicator: 'growing_degree_days',
+                thresh: GDD_BASE_DEGC,
+                start_date: year + '-01-01',
+                end_date: year + '-12-31'
+            }
+        });
+        if (run !== somGddRun) return;
+        var feature = data.value || data;
+        var value = pickGddValue(feature && feature.properties && feature.properties.values, year);
+        if (value == null) {
+            status.textContent = tLang['som-gdd-none'];
+            status.className = 'som-field__status error';
+            return;
+        }
+
+        document.getElementById('somGdd').value = Math.round(value);
+        somGddAutoFill = { value: document.getElementById('somGdd').value, year: year };
+        status.textContent = tLang['som-gdd-src'] + ' — ' + year;
+        status.className = 'som-field__status';
+    } catch(e) {
+        if (run !== somGddRun) return;
+        status.textContent = tLang['som-error'] + ': ' + e.message;
+        status.className = 'som-field__status error';
+    } finally {
+        if (run === somGddRun) btn.disabled = false;
     }
 }
 
