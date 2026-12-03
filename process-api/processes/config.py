@@ -125,3 +125,5 @@ class FinchConfig(BaseSettings):
     FINCH_TIMEOUT_SECONDS: float = Field(default=540, gt=0)
     FINCH_REQUEST_TIMEOUT_SECONDS: float = Field(default=30, gt=0)
     FINCH_ACCEPT_TIMEOUT_SECONDS: float = Field(default=60, gt=0)
+    FINCH_OUTAGE_MARKER: str = "/data/.finch-outage"
+    FINCH_OUTAGE_COOLDOWN_SECONDS: float = Field(default=300, ge=0)

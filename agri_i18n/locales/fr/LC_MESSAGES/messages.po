@@ -10,7 +10,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  Agri-SDSS\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-02 21:19+0000\n"
+"POT-Creation-Date: 2026-12-03 02:47+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: fr\n"
@@ -601,7 +601,7 @@ msgstr "La recherche auprès du fournisseur {provider} a échoué."
 msgid "The PAVICS indicator result could not be read."
 msgstr "Le résultat de l’indicateur PAVICS n’a pas pu être lu."
 
-#: process-api/processes/finch_backend/client.py:85
+#: process-api/processes/finch_backend/client.py:91
 msgid ""
 "The PAVICS remote computation service (Finch) failed. Please try again "
 "later."
@@ -609,7 +609,7 @@ msgstr ""
 "Le service de calcul distant de PAVICS (Finch) a échoué. Veuillez "
 "réessayer plus tard."
 
-#: process-api/processes/finch_backend/client.py:94
+#: process-api/processes/finch_backend/client.py:100
 msgid ""
 "The PAVICS remote computation service (Finch) did not finish in time. "
 "Please try again later."
@@ -617,13 +617,23 @@ msgstr ""
 "Le service de calcul distant de PAVICS (Finch) n’a pas terminé à temps. "
 "Veuillez réessayer plus tard."
 
-#: process-api/processes/finch_backend/client.py:103
+#: process-api/processes/finch_backend/client.py:109
 msgid ""
 "The PAVICS remote computation service (Finch) is busy. Please try again "
 "later."
 msgstr ""
 "Le service de calcul distant de PAVICS (Finch) est occupé. Veuillez "
 "réessayer plus tard."
+
+#: process-api/processes/finch_backend/client.py:118
+msgid ""
+"The PAVICS remote computation service (Finch), run by Ouranos, is not "
+"starting computations at the moment. The problem is on the Ouranos side, "
+"not in Agri-SDSS. Please try again later."
+msgstr ""
+"Le service de calcul distant de PAVICS (Finch), exploité par Ouranos, ne "
+"démarre aucun calcul pour le moment. Le problème se situe du côté "
+"d’Ouranos, et non d’Agri-SDSS. Veuillez réessayer plus tard."
 
 #: process-api/processes/finch_backend/models.py:107
 #, python-brace-format

@@ -11,11 +11,13 @@ from __future__ import annotations
 import io
 import json
 import logging
+import os
 import time
 import xml.etree.ElementTree as ET
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -76,7 +78,11 @@ class _DeadlinePassed(Exception):
 
 
 class _ServiceBusy(Exception):
-    """Finch refused or kept queuing the step because its slots are full."""
+    """Finch refused the step because its slots are full."""
+
+
+class _ServiceNotStarting(Exception):
+    """Finch kept the step queued (``ProcessAccepted``) past the accept limit."""
 
 
 def _failure_error() -> ProcessorExecuteError:
@@ -102,6 +108,16 @@ def _busy_error() -> ProcessorExecuteError:
         _(
             "The PAVICS remote computation service (Finch) is busy. "
             "Please try again later."
+        )
+    )
+
+
+def _not_starting_error() -> ProcessorExecuteError:
+    return ProcessorExecuteError(
+        _(
+            "The PAVICS remote computation service (Finch), run by Ouranos, is "
+            "not starting computations at the moment. The problem is on the "
+            "Ouranos side, not in Agri-SDSS. Please try again later."
         )
     )
 
@@ -216,11 +232,14 @@ class FinchClient:
         session: requests.Session | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        wall_clock: Callable[[], float] = time.time,
     ) -> None:
         self.config = config or FinchConfig()
         self.session = session or requests.Session()
         self._clock = clock
         self._sleep = sleep
+        self._wall_clock = wall_clock
+        self._outage_marker = Path(self.config.FINCH_OUTAGE_MARKER)
         self._origin = self._url_origin(self.config.FINCH_URL)
 
     @property
@@ -238,9 +257,19 @@ class FinchClient:
         """Submit one Finch process and poll it until it ends or ``deadline``.
 
         Raises:
-            ProcessorExecuteError: translated failure, busy or timeout message.
+            ProcessorExecuteError: translated failure, busy, not-starting or
+                timeout message.
         """
+        if self._outage_recorded():
+            logger.warning(
+                "Finch step %s not sent: outage recorded in %s less than %s s ago",
+                process,
+                self._outage_marker,
+                self.config.FINCH_OUTAGE_COOLDOWN_SECONDS,
+            )
+            raise _not_starting_error()
         status_url = ""
+        left_queue = False
         try:
             submitted = self._clock()
             status = self._fetch_status(
@@ -251,11 +280,20 @@ class FinchClient:
                 headers={"Content-Type": "text/xml"},
             )
             status_url = status.status_url
-            while status.state in (
-                "ProcessAccepted",
-                "ProcessStarted",
-                "ProcessPaused",
-            ):
+            while True:
+                if not left_queue and status.state in (
+                    "ProcessStarted",
+                    "ProcessPaused",
+                    "ProcessSucceeded",
+                ):
+                    left_queue = True
+                    self._clear_outage()
+                if status.state not in (
+                    "ProcessAccepted",
+                    "ProcessStarted",
+                    "ProcessPaused",
+                ):
+                    break
                 if not status_url:
                     raise _RemoteFailure("running step without a statusLocation")
                 now = self._clock()
@@ -265,7 +303,7 @@ class FinchClient:
                     status.state == "ProcessAccepted"
                     and now - submitted >= self.config.FINCH_ACCEPT_TIMEOUT_SECONDS
                 ):
-                    raise _ServiceBusy(f"still ProcessAccepted: {status_url}")
+                    raise _ServiceNotStarting(f"still ProcessAccepted: {status_url}")
                 self._sleep(min(self.config.FINCH_POLL_SECONDS, deadline - now))
                 status = self._fetch_status("GET", status_url, deadline)
             if status.state == "ProcessSucceeded":
@@ -288,6 +326,10 @@ class FinchClient:
         except _ServiceBusy as exc:
             logger.warning("Finch busy on step %s: %s", process, exc)
             raise _busy_error() from exc
+        except _ServiceNotStarting as exc:
+            logger.warning("Finch not starting step %s: %s", process, exc)
+            self._record_outage()
+            raise _not_starting_error() from exc
         except _RemoteFailure as exc:
             logger.warning(
                 "Finch step %s failed (%s): %s", process, status_url or self.url, exc
@@ -392,6 +434,39 @@ class FinchClient:
                 raise _DeadlinePassed("while reading a Finch response")
             chunks.append(chunk)
         return b"".join(chunks)
+
+    def _outage_recorded(self) -> bool:
+        try:
+            recorded_at = os.stat(self._outage_marker).st_mtime
+        except FileNotFoundError:
+            return False
+        except OSError as exc:
+            logger.warning(
+                "Cannot read the Finch outage marker %s: %s", self._outage_marker, exc
+            )
+            return False
+        age = self._wall_clock() - recorded_at
+        return age < self.config.FINCH_OUTAGE_COOLDOWN_SECONDS
+
+    def _record_outage(self) -> None:
+        now = self._wall_clock()
+        try:
+            self._outage_marker.touch()
+            os.utime(self._outage_marker, (now, now))
+        except OSError as exc:
+            logger.warning(
+                "Cannot write the Finch outage marker %s: %s", self._outage_marker, exc
+            )
+
+    def _clear_outage(self) -> None:
+        try:
+            self._outage_marker.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning(
+                "Cannot remove the Finch outage marker %s: %s",
+                self._outage_marker,
+                exc,
+            )
 
     @staticmethod
     def _url_origin(url: str) -> tuple[str, str]:

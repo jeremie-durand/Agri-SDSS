@@ -16,6 +16,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import os
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -61,6 +62,12 @@ BUSY_FR: str = (
     "Le service de calcul distant de PAVICS (Finch) est occupé. "
     "Veuillez réessayer plus tard."
 )
+NOT_STARTING_FR: str = (
+    "Le service de calcul distant de PAVICS (Finch), exploité par Ouranos, ne "
+    "démarre aucun calcul pour le moment. Le problème se situe du côté "
+    "d’Ouranos, et non d’Agri-SDSS. Veuillez réessayer plus tard."
+)
+WALL_NOW: float = 1_800_000_000.0
 TIMEOUT_FR: str = (
     "Le service de calcul distant de PAVICS (Finch) n’a pas terminé à temps. "
     "Veuillez réessayer plus tard."
@@ -92,15 +99,30 @@ def clock() -> FakeClock:
 
 
 @pytest.fixture
-def client(clock: FakeClock) -> FinchClient:
+def marker(tmp_path: Path) -> Path:
+    return tmp_path / ".finch-outage"
+
+
+@pytest.fixture
+def client(clock: FakeClock, marker: Path) -> FinchClient:
     config = FinchConfig(
         FINCH_URL=FINCH_URL,
         FINCH_POLL_SECONDS=3,
         FINCH_TIMEOUT_SECONDS=540,
         FINCH_REQUEST_TIMEOUT_SECONDS=30,
         FINCH_ACCEPT_TIMEOUT_SECONDS=60,
+        FINCH_OUTAGE_MARKER=str(marker),
+        FINCH_OUTAGE_COOLDOWN_SECONDS=300,
     )
-    return FinchClient(config, clock=clock, sleep=clock.sleep)
+    return FinchClient(
+        config, clock=clock, sleep=clock.sleep, wall_clock=lambda: WALL_NOW
+    )
+
+
+def _write_marker(marker: Path, age_seconds: float) -> None:
+    marker.touch()
+    recorded_at = WALL_NOW - age_seconds
+    os.utime(marker, (recorded_at, recorded_at))
 
 
 def _run(client: FinchClient, deadline: float = 540) -> FinchStepResult:
@@ -267,17 +289,101 @@ def test_busy_report_raises_busy_error(
 
 @pytest.mark.mocked
 @responses.activate
-def test_step_queued_past_accept_limit_raises_busy_error(
-    client: FinchClient, clock: FakeClock
+def test_step_queued_past_accept_limit_reports_an_ouranos_outage(
+    client: FinchClient,
+    clock: FakeClock,
+    marker: Path,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     responses.post(FINCH_URL, body=_fixture("accepted.xml"))
     responses.get(STATUS_URL, body=_fixture("accepted.xml"))
+
+    with caplog.at_level(logging.WARNING), pytest.raises(ProcessorExecuteError) as exc:
+        _run(client)
+
+    assert str(exc.value) == NOT_STARTING_FR
+    assert clock.now == 60
+    assert marker.stat().st_mtime == WALL_NOW
+    assert STATUS_URL in caplog.text
+
+
+@pytest.mark.mocked
+@responses.activate
+def test_recent_outage_fails_without_contacting_finch(
+    client: FinchClient, marker: Path
+) -> None:
+    _write_marker(marker, age_seconds=299)
+
+    with pytest.raises(ProcessorExecuteError) as exc:
+        _run(client)
+
+    assert str(exc.value) == NOT_STARTING_FR
+    assert len(responses.calls) == 0
+    assert marker.stat().st_mtime == WALL_NOW - 299
+
+
+@pytest.mark.mocked
+@responses.activate
+def test_expired_outage_sends_the_step_to_finch(
+    client: FinchClient, marker: Path
+) -> None:
+    _write_marker(marker, age_seconds=300)
+    responses.post(FINCH_URL, body=_fixture("accepted.xml"))
+    responses.get(STATUS_URL, body=_fixture("synthetic_succeeded.xml"))
+
+    result = _run(client)
+
+    assert result.status_url == STATUS_URL
+    assert responses.calls[0].request.url == FINCH_URL
+    assert not marker.exists()
+
+
+@pytest.mark.mocked
+@responses.activate
+def test_started_step_clears_the_outage(client: FinchClient, marker: Path) -> None:
+    _write_marker(marker, age_seconds=400)
+    started = _fixture("started.xml").replace(
+        "25506b94-ecd7-11f1-a7dd-0242ac120004", "7904763a-ee8b-11f1-a7dd-0242ac120004"
+    )
+    responses.post(FINCH_URL, body=_fixture("accepted.xml"))
+    responses.get(STATUS_URL, body=started)
+
+    with pytest.raises(ProcessorExecuteError):
+        _run(client, deadline=10)
+
+    assert not marker.exists()
+
+
+@pytest.mark.mocked
+@responses.activate
+def test_busy_report_records_no_outage(client: FinchClient, marker: Path) -> None:
+    responses.post(FINCH_URL, body=_fixture("synthetic_busy.xml"), status=400)
 
     with pytest.raises(ProcessorExecuteError) as exc:
         _run(client)
 
     assert str(exc.value) == BUSY_FR
-    assert clock.now == 60
+    assert not marker.exists()
+
+
+@pytest.mark.mocked
+@responses.activate
+def test_unwritable_marker_still_reports_the_outage(
+    clock: FakeClock, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    config = FinchConfig(
+        FINCH_URL=FINCH_URL,
+        FINCH_OUTAGE_MARKER=str(tmp_path / "missing-dir" / ".finch-outage"),
+    )
+    client = FinchClient(config, clock=clock, sleep=clock.sleep)
+    responses.post(FINCH_URL, body=_fixture("accepted.xml"))
+    responses.get(STATUS_URL, body=_fixture("accepted.xml"))
+
+    with caplog.at_level(logging.WARNING), pytest.raises(ProcessorExecuteError) as exc:
+        _run(client)
+
+    assert str(exc.value) == NOT_STARTING_FR
+    assert "Cannot write the Finch outage marker" in caplog.text
 
 
 @pytest.mark.mocked

@@ -201,8 +201,17 @@ default); the step's status URL is logged in English.
 | --- | --- |
 | Unreachable host, HTTP error, `ProcessFailed`, WPS exception report, an unreadable or oversized zip or one without a CSV | The PAVICS remote computation service (Finch) failed. Please try again later. |
 | The chain exceeds `FINCH_TIMEOUT_SECONDS`, including a step stuck in `ProcessStarted` | The PAVICS remote computation service (Finch) did not finish in time. Please try again later. |
-| `ServerBusy` ("Maximum number of parallel running processes reached"), or a step still `ProcessAccepted` after `FINCH_ACCEPT_TIMEOUT_SECONDS` | The PAVICS remote computation service (Finch) is busy. Please try again later. |
+| `ServerBusy` ("Maximum number of parallel running processes reached") | The PAVICS remote computation service (Finch) is busy. Please try again later. |
+| A step still `ProcessAccepted` after `FINCH_ACCEPT_TIMEOUT_SECONDS`, or any request within `FINCH_OUTAGE_COOLDOWN_SECONDS` after that | The PAVICS remote computation service (Finch), run by Ouranos, is not starting computations at the moment. The problem is on the Ouranos side, not in Agri-SDSS. Please try again later. |
 | CSV without a single value column or without `time` | The PAVICS indicator result could not be read. |
+
+A step that stays queued means Finch is not starting jobs at all, not just
+busy. The client then writes the outage marker; while it is younger than
+`FINCH_OUTAGE_COOLDOWN_SECONDS`, every request fails at once with the
+Ouranos-side message and sends nothing to Finch, so no more jobs pile up in
+its queue. The marker is a file because each async job runs in a new child
+process of `process-worker`. A step that starts or succeeds deletes it.
+Marker read or write errors are logged and never block a request.
 
 A step stopped by the deadline keeps running on Finch: WPS 1.0 offers no
 dismiss. Status and exception XML is size-capped before parsing with the
@@ -252,7 +261,9 @@ upstream report is tracked in #249.
 | `FINCH_POLL_SECONDS` | `3` | interval between two reads of a step's status document |
 | `FINCH_TIMEOUT_SECONDS` | `540` | whole chain; stays under the 600 s gunicorn timeout of sync runs |
 | `FINCH_REQUEST_TIMEOUT_SECONDS` | `30` | one HTTP call (a submit alone took up to 17 s) |
-| `FINCH_ACCEPT_TIMEOUT_SECONDS` | `60` | longest a step may stay `ProcessAccepted` before the busy error |
+| `FINCH_ACCEPT_TIMEOUT_SECONDS` | `60` | longest a step may stay `ProcessAccepted` before the Ouranos-side outage error |
+| `FINCH_OUTAGE_MARKER` | `/data/.finch-outage` | outage marker file, on the volume process-api and process-worker share |
+| `FINCH_OUTAGE_COOLDOWN_SECONDS` | `300` | how long after an outage requests fail at once without contacting Finch; `0` turns it off |
 
 No credentials and no `Authorization` header are sent. Apply a change with
 `docker compose up -d --build process-api process-worker`, then
