@@ -8,6 +8,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     allow:
       - dependency-type: "all"
     groups:
@@ -29,6 +31,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     allow:
       - dependency-type: "all"
     groups:
@@ -53,6 +57,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     allow:
       - dependency-type: "all"
     commit-message:
@@ -66,6 +72,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     allow:
       - dependency-type: "all"
     commit-message:
@@ -79,6 +87,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     allow:
       - dependency-type: "all"
     commit-message:
@@ -92,6 +102,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     allow:
       - dependency-type: "all"
     commit-message:
@@ -106,6 +118,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     allow:
       - dependency-type: "all"
     commit-message:
@@ -120,6 +134,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: "chore"
       include: "scope"
@@ -131,6 +147,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: "chore"
       include: "scope"
@@ -142,6 +160,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: "chore"
       include: "scope"
@@ -153,6 +173,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: "chore"
       include: "scope"
@@ -164,6 +186,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: "chore"
       include: "scope"
@@ -175,6 +199,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: "chore"
       include: "scope"
@@ -186,6 +212,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: "chore"
       include: "scope"
@@ -197,6 +225,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: "chore"
       include: "scope"
@@ -208,6 +238,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: "chore"
       include: "scope"
@@ -220,6 +252,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     ignore:
       - dependency-name: "*stac-utils/pgstac"
         update-types:
@@ -237,6 +271,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: "chore"
       include: "scope"
