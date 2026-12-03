@@ -122,9 +122,14 @@ class FinchDatasets:
         )
 
 
-@functools.lru_cache(maxsize=1)
 def get_finch_datasets() -> FinchDatasets:
-    """Load the registry once per process from the shipped YAML files."""
+    """Return the registry, reloaded once a day so rolling end dates advance."""
+    return load_finch_datasets(date.today())
+
+
+@functools.lru_cache(maxsize=1)
+def load_finch_datasets(today: date) -> FinchDatasets:
+    """Load the registry from the shipped YAML files; cached per ``today``."""
     with REGISTRY_PATH.open("r", encoding="utf-8") as handle:
         config = yaml.safe_load(handle)
     return FinchDatasets(

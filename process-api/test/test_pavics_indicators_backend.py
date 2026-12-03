@@ -9,10 +9,12 @@ Markers:
 from __future__ import annotations
 
 import json
+from datetime import date
 from typing import Any
 
 import pytest
 from processes.finch_backend import chain as chain_module
+from processes.finch_backend import datasets as datasets_module
 from processes.finch_backend.chain import (
     PavicsIndicatorsBackend,
     choose_reduction,
@@ -23,8 +25,13 @@ from processes.finch_backend.client import (
     FinchReference,
     FinchStepResult,
 )
-from processes.finch_backend.datasets import FinchDatasets, get_finch_datasets
+from processes.finch_backend.datasets import (
+    FinchDatasets,
+    get_finch_datasets,
+    load_finch_datasets,
+)
 from processes.finch_backend.models import PavicsIndicatorsInput
+from processes.weather_backend import pavics_backend
 from pydantic import ValidationError
 from pygeoapi.process.base import ProcessorExecuteError
 
@@ -141,13 +148,13 @@ def test_dataset_resolves_to_public_opendap_url(key: str, path: str) -> None:
 @pytest.mark.unit
 def test_cmip6_url_uses_scenario_and_model(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CLIMATE_PAVICS_TDS_BASE_URL", "http://internal-mirror")
-    get_finch_datasets.cache_clear()
+    load_finch_datasets.cache_clear()
 
     url = get_finch_datasets().opendap_url(
         "cmip6_espo_g6_r2", scenario="ssp245", model="TaiESM1"
     )
 
-    get_finch_datasets.cache_clear()
+    load_finch_datasets.cache_clear()
     assert url == CMIP6_TAIESM1_SSP245
 
 
@@ -622,3 +629,29 @@ def test_large_polygon_on_nrcanmet_sends_only_its_bbox_rectangle(
 def test_non_finite_thresh_rejected(value: float) -> None:
     with pytest.raises(ValidationError):
         PavicsIndicatorsInput(**_inputs(thresh=value))
+
+
+class _FakeDate(date):
+    current: date = date(2026, 12, 3)
+
+    @classmethod
+    def today(cls) -> date:
+        return cls.current
+
+
+@pytest.mark.unit
+def test_era5_land_rolling_end_follows_the_current_day(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(datasets_module, "date", _FakeDate)
+    monkeypatch.setattr(pavics_backend, "date", _FakeDate)
+    load_finch_datasets.cache_clear()
+
+    _FakeDate.current = date(2026, 12, 3)
+    first_end = get_finch_datasets().get("era5_land").end
+    _FakeDate.current = date(2027, 4, 15)
+    later_end = get_finch_datasets().get("era5_land").end
+
+    load_finch_datasets.cache_clear()
+    assert first_end == date(2026, 9, 4)
+    assert later_end == date(2027, 1, 15)
