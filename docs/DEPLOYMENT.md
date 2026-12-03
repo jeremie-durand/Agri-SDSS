@@ -152,7 +152,7 @@ retention and worker polling are set by the `PROCESS_*` variables in
 
 `process-worker` runs the async jobs (`Prefer: respond-async` on
 `sentinel-fetch`, `lidar-fetch`, `lidar-flowpath`, `som-predict-soil`,
-`eodag-search` and `vegetation-indices`). It uses
+`eodag-search`, `vegetation-indices` and `pavics-indicators`). It uses
 the process-api image with `python -m processes.worker`, mounts the same `./data`
 volumes, and
 has no port. Each replica runs one job at a time, each job in its own child

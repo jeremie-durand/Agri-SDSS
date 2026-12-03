@@ -20,6 +20,7 @@ Dockerfile's `i18n` build stage compiles the catalogs.
 | `weather-timeseries` | `weather_timeseries.py` | PAVICS THREDDS | [docs/CLIMATE_WEATHER_SPECS.md](docs/CLIMATE_WEATHER_SPECS.md) |
 | `climate-timeseries` | `climate_timeseries.py` | PAVICS THREDDS (CMIP6) | same |
 | `climate-indicators` | `climate_indicators.py` | PAVICS THREDDS | same |
+| `pavics-indicators` | `pavics_indicators.py` | PAVICS Finch (WPS 1.0) | [docs/PAVICS_INDICATORS_SPECS.md](docs/PAVICS_INDICATORS_SPECS.md) |
 | `msc-observations` | `msc_observations.py` | MSC GeoMet | [docs/MSC_OBSERVATIONS_QUERY_SPECS.md](docs/MSC_OBSERVATIONS_QUERY_SPECS.md) |
 | `som-predict-soil` | `som_predict_soil.py` | local Parquet + PostGIS | [docs/SOM_PREDICT_SOIL_SPECS.md](docs/SOM_PREDICT_SOIL_SPECS.md) |
 | `water-distance` | `water_distance.py` | PostGIS (GRHQ) | [docs/WATER_DISTANCE_SPECS.md](docs/WATER_DISTANCE_SPECS.md) |
@@ -80,10 +81,12 @@ processes/
   climate_backend/ weather_backend/ eo_backend/ eodag_backend/ lidar_backend/
   som_backend/
   vegetation_backend/      Planetary Computer index series for vegetation-indices
+  finch_backend/           Finch WPS 1.0 client, chain and dataset registry for pavics-indicators
   hydro_backend/           Terrain hydrology (fill, MFD, slope, LS) for lidar-flowpath
 config/
   pygeoapi-config.yaml     Server + process registry; ${HOST_*} filled by start.sh
   weather_datasets.yaml, climate_datasets.yaml   Dataset registries
+  finch_datasets.yaml      pavics-indicators datasets (reuses the two above)
   openeo-config/           Mounted; openEO client config
 scripts/start.sh           envsubst → generate OpenAPI → validate env → gunicorn
 test/                      Bind-mounted at /app/process_api/test; job_api.py,
@@ -131,8 +134,8 @@ Backends that call slow external services cache results in a module-level
   `eodag-search` given a `polygon` or `farm_id`, whose BDPPAD parcel check
   fails closed without it).
 - **Async** (`Prefer: respond-async` on `sentinel-fetch`, `lidar-fetch`,
-  `lidar-flowpath`, `som-predict-soil`, `eodag-search` or
-  `vegetation-indices`): the row is queued
+  `lidar-flowpath`, `som-predict-soil`, `eodag-search`,
+  `vegetation-indices` or `pavics-indicators`): the row is queued
   as `accepted` with the inputs and the request locale. The answer is `201` plus
   `Location`, and `process-worker` runs the job (see `processes/jobs/`).
   Declare `async-execute` in a process's `jobControlOptions` only if its
