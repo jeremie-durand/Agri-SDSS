@@ -167,7 +167,9 @@ running any of them, so an import of a missing export or module fails the test
 the way it blanks the map in the browser. It does not check behaviour, apart
 from a few small tests: `map-i18n.test.mjs` (see [Language](#language-fren)),
 `map-zoom.test.mjs` (`formatZoom`), `gdd.test.mjs` (`gddYear` respects the
-ERA5-Land 90-day lag, `pickGddValue` returns only the requested year),
+ERA5-Land 90-day lag, `pickGddValue` returns only the requested year,
+`fetchGdd` falls back from `pavics-indicators` to `climate-indicators` at the
+parcel centre),
 `vegetation-season.test.mjs`
 (`defaultSeason` gives the latest growing season, April 1 to October 31 or
 today), `vegetation-panel.test.mjs` (the vegetation tab, on a fake DOM with

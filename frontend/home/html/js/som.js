@@ -2,7 +2,7 @@ import { map, somContext, somChartInstance, setSomChartInstance, vectorState, la
 import { bboxAreaHa, apiFetch, runProcessJob } from './utils.js';
 import { somRasterUrl } from './config.js';
 import { resetFlowpathPanel } from './flowpath.js';
-import { gddYear, pickGddValue, GDD_BASE_DEGC } from './gdd.js';
+import { fetchGdd, gddYear, ringCentre } from './gdd.js';
 import { awaitsExactOutline, bdppadOutlineFor, parcelNdviItem, initVegetationTab, showVegetationTab, resetVegetationPanel } from './vegetation.js';
 
 function _tL() { return (window.T && window.T[window.lang]) || {}; }
@@ -1238,16 +1238,6 @@ export async function somAutoGenElevation() {
     } finally { btn.disabled = false; }
 }
 
-function _polygonCentroid(geom) {
-    var ring = geom.type === 'MultiPolygon'
-        ? geom.coordinates[0][0]
-        : geom.coordinates[0];
-    var n = ring.length - 1;
-    var sumX = 0, sumY = 0;
-    for (var i = 0; i < n; i++) { sumX += ring[i][0]; sumY += ring[i][1]; }
-    return [sumX / n, sumY / n];
-}
-
 function _dist2(a, b) {
     var dx = a[0] - b[0], dy = a[1] - b[1];
     return dx * dx + dy * dy;
@@ -1292,7 +1282,7 @@ export async function somAutoGenPrecip() {
             return;
         }
 
-        var centroid = _polygonCentroid(geom);
+        var centroid = ringCentre(geom);
         var sorted = fc.features.slice().sort(function(a, b) {
             return _dist2(a.geometry.coordinates, centroid) - _dist2(b.geometry.coordinates, centroid);
         });
@@ -1342,20 +1332,12 @@ export async function somAutoGenGdd() {
         if (!geom) throw new Error(tLang['som-err-no-feature-geom']);
 
         var year = gddYear(new Date());
-        var data = await runProcessJob('pavics-indicators', {
-            inputs: {
-                location_type: 'polygon',
-                polygon: geom,
-                dataset: 'era5_land',
-                indicator: 'growing_degree_days',
-                thresh: GDD_BASE_DEGC,
-                start_date: year + '-01-01',
-                end_date: year + '-12-31'
-            }
+        var gdd = await fetchGdd(runProcessJob, geom, year, function(finchError) {
+            if (run !== somGddRun) return false;
+            status.textContent = tLang['som-gdd-fallback-running'] + ' (' + finchError.message + ')';
         });
         if (run !== somGddRun) return;
-        var feature = data.value || data;
-        var value = pickGddValue(feature && feature.properties && feature.properties.values, year);
+        var value = gdd.value;
         if (value == null) {
             status.textContent = tLang['som-gdd-none'];
             status.className = 'som-field__status error';
@@ -1364,7 +1346,7 @@ export async function somAutoGenGdd() {
 
         document.getElementById('somGdd').value = Math.round(value);
         somGddAutoFill = { value: document.getElementById('somGdd').value, year: year };
-        status.textContent = tLang['som-gdd-src'] + ' — ' + year;
+        status.textContent = (gdd.source === 'local' ? tLang['som-gdd-src-local'] : tLang['som-gdd-src']) + ' — ' + year;
         status.className = 'som-field__status';
     } catch(e) {
         if (run !== somGddRun) return;

@@ -14,3 +14,67 @@ export function pickGddValue(values, year) {
     });
     return entry ? entry.value : null;
 }
+
+function _finchBody(geom, year) {
+    return {
+        inputs: {
+            location_type: "polygon",
+            polygon: geom,
+            dataset: "era5_land",
+            indicator: "growing_degree_days",
+            thresh: GDD_BASE_DEGC,
+            start_date: year + "-01-01",
+            end_date: year + "-12-31",
+        },
+    };
+}
+
+export function ringCentre(geom) {
+    const ring = geom.type === "MultiPolygon" ? geom.coordinates[0][0] : geom.coordinates[0];
+    const n = ring.length - 1;
+    let sumX = 0;
+    let sumY = 0;
+    for (let i = 0; i < n; i++) {
+        sumX += ring[i][0];
+        sumY += ring[i][1];
+    }
+    return [sumX / n, sumY / n];
+}
+
+// climate-indicators cannot clip ERA5-Land to a parcel smaller than one grid
+// cell, so the fallback reads the cell under the parcel centre.
+function _localBody(geom, year) {
+    return {
+        inputs: {
+            location_type: "point",
+            point: ringCentre(geom),
+            dataset: "era5_land",
+            indicator: "gdd",
+            base_temp: GDD_BASE_DEGC,
+            start_date: year + "-01-01",
+            end_date: year + "-12-31",
+        },
+    };
+}
+
+// Tries pavics-indicators (Finch on PAVICS) first; when it fails, computes the
+// same total locally with climate-indicators. Resolves to { value, source }
+// with source "finch" or "local", to null when onFallback returns false, or
+// throws the local error.
+export async function fetchGdd(runJob, geom, year, onFallback) {
+    try {
+        const data = await runJob("pavics-indicators", _finchBody(geom, year));
+        const feature = data.value || data;
+        return {
+            value: pickGddValue(feature && feature.properties && feature.properties.values, year),
+            source: "finch",
+        };
+    } catch (finchError) {
+        if (onFallback && onFallback(finchError) === false) return null;
+    }
+    const data = await runJob("climate-indicators", _localBody(geom, year));
+    const feature = data.value || data;
+    const result = feature && feature.properties && feature.properties.result;
+    const hasData = result && (result.daily_gdd || []).some((v) => v != null);
+    return { value: hasData && result.total_gdd != null ? result.total_gdd : null, source: "local" };
+}

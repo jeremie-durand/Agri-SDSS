@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { gddYear, pickGddValue } from "../html/js/gdd.js";
+import { fetchGdd, gddYear, pickGddValue, ringCentre } from "../html/js/gdd.js";
 
 test("gddYear in early January skips the year ERA5-Land does not cover yet", () => {
   assert.equal(gddYear(new Date(2027, 0, 5)), "2025");
@@ -34,4 +34,82 @@ test("pickGddValue never falls back to another year", () => {
 
 test("pickGddValue handles missing values", () => {
   assert.equal(pickGddValue(undefined, "2025"), null);
+});
+
+function fakeRunner(answers) {
+  const calls = [];
+  const run = async (processId, body) => {
+    calls.push({ processId, body });
+    const answer = answers[processId];
+    if (answer instanceof Error) throw answer;
+    return answer;
+  };
+  return { run, calls };
+}
+
+const GEOM = { type: "Polygon", coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] };
+
+test("fetchGdd uses the Finch value when pavics-indicators succeeds", async () => {
+  const { run, calls } = fakeRunner({
+    "pavics-indicators": { value: { properties: { values: [{ period_start: "2025-01-01", value: 1834.6 }] } } },
+  });
+  const result = await fetchGdd(run, GEOM, "2025", () => assert.fail("no fallback expected"));
+  assert.deepEqual(result, { value: 1834.6, source: "finch" });
+  assert.deepEqual(calls.map((c) => c.processId), ["pavics-indicators"]);
+  assert.equal(calls[0].body.inputs.thresh, 5);
+});
+
+test("fetchGdd falls back to climate-indicators when Finch fails", async () => {
+  const outage = new Error("Finch, run by Ouranos, is not starting computations");
+  const { run, calls } = fakeRunner({
+    "pavics-indicators": outage,
+    "climate-indicators": { value: { properties: { result: { total_gdd: 1790.2, daily_gdd: [0, 4.2] } } } },
+  });
+  let reported = null;
+  const result = await fetchGdd(run, GEOM, "2025", (e) => { reported = e; });
+  assert.deepEqual(result, { value: 1790.2, source: "local" });
+  assert.equal(reported, outage);
+  const local = calls[1].body.inputs;
+  assert.equal(calls[1].processId, "climate-indicators");
+  assert.equal(local.location_type, "point");
+  assert.deepEqual(local.point, [0.6666666666666666, 0.3333333333333333]);
+  assert.equal(local.indicator, "gdd");
+  assert.equal(local.base_temp, 5);
+  assert.equal(local.start_date, "2025-01-01");
+  assert.equal(local.end_date, "2025-12-31");
+});
+
+test("fetchGdd throws the local error when both processes fail", async () => {
+  const { run } = fakeRunner({
+    "pavics-indicators": new Error("finch down"),
+    "climate-indicators": new Error("thredds down"),
+  });
+  await assert.rejects(fetchGdd(run, GEOM, "2025"), /thredds down/);
+});
+
+test("fetchGdd returns no value when the local result has no total", async () => {
+  const { run } = fakeRunner({
+    "pavics-indicators": new Error("finch down"),
+    "climate-indicators": { value: { properties: { result: {} } } },
+  });
+  assert.deepEqual(await fetchGdd(run, GEOM, "2025"), { value: null, source: "local" });
+});
+
+test("ringCentre averages the outer ring of a MultiPolygon", () => {
+  const multi = { type: "MultiPolygon", coordinates: [[[[0, 0], [2, 0], [2, 2], [0, 2], [0, 0]]]] };
+  assert.deepEqual(ringCentre(multi), [1, 1]);
+});
+
+test("fetchGdd treats an all-missing local series as no value", async () => {
+  const { run } = fakeRunner({
+    "pavics-indicators": new Error("finch down"),
+    "climate-indicators": { value: { properties: { result: { total_gdd: 0, daily_gdd: [null, null] } } } },
+  });
+  assert.deepEqual(await fetchGdd(run, GEOM, "2025"), { value: null, source: "local" });
+});
+
+test("fetchGdd skips the local run when onFallback returns false", async () => {
+  const { run, calls } = fakeRunner({ "pavics-indicators": new Error("finch down") });
+  assert.equal(await fetchGdd(run, GEOM, "2025", () => false), null);
+  assert.deepEqual(calls.map((c) => c.processId), ["pavics-indicators"]);
 });
