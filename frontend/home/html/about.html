@@ -16,6 +16,11 @@
     .about-section p + p { margin-top: 0.85rem; }
     .about-section a { color: var(--accent); }
     .about-section a:hover { color: #5adeaa; }
+    .about-section h3 {
+      font-size: 0.9rem; font-weight: 600; color: var(--text-primary);
+      margin: 1rem 0 0.5rem;
+    }
+    .about-section ul { color: var(--text-secondary); line-height: 1.65; padding-left: 1.25rem; }
   </style>
 </head>
 <body>
@@ -38,9 +43,9 @@
   <div class="header-left">
     <div class="header-wordmark" aria-hidden="true">Agri<span>-SDSS</span></div>
     <p data-i18n="header-desc">
-      Plateforme de données géospatiales pour la recherche en agriculture durable au Québec.
-      Pipeline automatisé, des données brutes jusqu'aux API conformes OGC, un catalogue STAC,
-      et un assistant IA.
+      Plateforme de données géospatiales pour la recherche en agriculture durable au Québec :
+      matière organique du sol (MOS) et suivi des cultures, des données brutes jusqu'aux API
+      conformes OGC, un catalogue STAC et un assistant IA.
     </p>
   </div>
 </header>
@@ -49,8 +54,9 @@
   <section class="about-section">
     <h2 data-i18n="what-title">Qu'est-ce qu'Agri-SDSS ?</h2>
     <p data-i18n="what-body-1">
-      Agri-SDSS est actuellement spécialisée dans la cartographie du potentiel de la matière
-      organique du sol (MOS) et l'aide à la décision pour les parcelles agricoles du Québec.
+      Agri-SDSS a commencé par la cartographie du potentiel de la matière organique du sol (MOS)
+      et l'aide à la décision pour les parcelles agricoles du Québec. La plateforme s'étend
+      maintenant au suivi des cultures.
     </p>
     <p data-i18n="what-body-2">
       L'architecture modulaire basée sur des microservices et Docker rend chaque composant
@@ -63,6 +69,24 @@
       Il s'agit d'une contribution open source au
       <a href="https://rqrad.com/projet/developpement-dun-systeme-daide-a-la-decision-pour-determiner-le-potentiel-daccumulation-de-matiere-organique-du-sol-au-quebec-et-les-pratiques-pour-latteindre/" target="_blank" rel="noopener">projet de système d'aide à la décision MOS du RQRAD</a>.
     </p>
+  </section>
+
+  <section class="about-section">
+    <h2 data-i18n="features-title">Fonctionnalités disponibles</h2>
+    <h3 data-i18n="features-map-title">Dans la carte</h3>
+    <ul>
+      <li data-i18n="features-map-som">Preuve de concept MOS et prédiction de la MOS pour un champ</li>
+      <li data-i18n="features-map-ndvi">Série saisonnière de NDVI par parcelle à partir de Sentinel-2 (onglet végétation, parcelles BDPPAD)</li>
+      <li data-i18n="features-map-flowpath">Chemins d'écoulement de l'eau et facteur LS à partir du LiDAR</li>
+      <li data-i18n="features-map-tools">Catalogue de données (<a href="/data">/data</a>) et assistant IA (<a href="/chatbot/">/chatbot/</a>)</li>
+    </ul>
+    <h3 data-i18n="features-api-title">Par les API</h3>
+    <ul>
+      <li data-i18n="features-api-processes">OGC API Processes (<code>/process-api/</code>) : <code>som-predict-soil</code>, <code>vegetation-indices</code>, <code>eodag-search</code>, <code>climate-indicators</code>, <code>weather-timeseries</code>, <code>lidar-flowpath</code></li>
+      <li data-i18n="features-api-stac">Catalogue STAC (<code>/stac-api/</code>)</li>
+      <li data-i18n="features-api-vector">OGC API Features et tuiles vectorielles (<code>/vector-api/</code>)</li>
+      <li data-i18n="features-api-raster">Tuiles matricielles à partir de COG (<code>/raster-api/</code>)</li>
+    </ul>
   </section>
 
   <section class="about-section">
@@ -110,11 +134,22 @@
 
   var T = {
     en: {
-      'header-desc': 'A geospatial data platform for sustainable agriculture research in Quebec. Automated pipeline from raw geodata to OGC-compliant APIs, a STAC catalog, and an AI assistant.',
+      'header-desc': 'A geospatial data platform for sustainable agriculture research in Quebec: soil organic matter (SOM) and crop monitoring, from raw geodata to OGC-compliant APIs, a STAC catalog and an AI assistant.',
       'what-title': 'What is Agri-SDSS?',
-      'what-body-1': 'Agri-SDSS is currently specialized in Soil Organic Matter (SOM) potential mapping and decision support for Quebec agricultural parcels.',
+      'what-body-1': 'Agri-SDSS started with soil organic matter (SOM) potential mapping and decision support for Quebec agricultural parcels. The platform is now growing into crop monitoring.',
       'what-body-2': "The modular architecture, based on microservices and Docker, makes each component independently reusable — the pipeline, the APIs, the frontend, and the chatbot can be adapted or replaced for other geospatial use cases.",
       'what-body-3': 'Agri-SDSS is a research project, developed as part of a master\'s degree at Université de Sherbrooke with a research internship at Mon Système Fourrager. It is an open-source contribution to the <a href="https://rqrad.com/projet/developpement-dun-systeme-daide-a-la-decision-pour-determiner-le-potentiel-daccumulation-de-matiere-organique-du-sol-au-quebec-et-les-pratiques-pour-latteindre/" target="_blank" rel="noopener">RQRAD Spatial Decision Support System SOM project</a>.',
+      'features-title': 'Available features',
+      'features-map-title': 'In the map',
+      'features-map-som': 'SOM proof of concept and SOM prediction for a field',
+      'features-map-ndvi': 'Parcel NDVI season series from Sentinel-2 (vegetation tab, BDPPAD parcels)',
+      'features-map-flowpath': 'LiDAR water flow paths and LS factor',
+      'features-map-tools': 'Data catalog (<a href="/data">/data</a>) and AI assistant (<a href="/chatbot/">/chatbot/</a>)',
+      'features-api-title': 'Through the APIs',
+      'features-api-processes': 'OGC API Processes (<code>/process-api/</code>): <code>som-predict-soil</code>, <code>vegetation-indices</code>, <code>eodag-search</code>, <code>climate-indicators</code>, <code>weather-timeseries</code>, <code>lidar-flowpath</code>',
+      'features-api-stac': 'STAC catalog (<code>/stac-api/</code>)',
+      'features-api-vector': 'OGC API Features and vector tiles (<code>/vector-api/</code>)',
+      'features-api-raster': 'Raster tiles from COGs (<code>/raster-api/</code>)',
       'architecture-title': 'Architecture',
       'architecture-body': 'The platform follows a pipeline → storage → API → frontend flow: the geospatial pipeline (<code>gis-pipeline</code>) ingests and validates source data, publishes it to PostGIS, DuckDB/GeoParquet, and COG files, then exposes it through OGC-standard APIs (STAC, OGC API Features, OGC API Processes) consumed by the interactive map, the data catalog, and the AI assistant.',
       'oss-title': 'Open standards & acknowledgments',
@@ -123,11 +158,22 @@
       'nav-map': 'Map', 'nav-services': 'Services', 'nav-data': 'Data', 'nav-stac': 'STAC', 'nav-chatbot': 'AI Assistant', 'nav-report-bug': 'Report a bug', 'nav-about': 'About'
     },
     fr: {
-      'header-desc': "Plateforme de données géospatiales pour la recherche en agriculture durable au Québec. Pipeline automatisé, des données brutes jusqu'aux API conformes OGC, un catalogue STAC, et un assistant IA.",
+      'header-desc': "Plateforme de données géospatiales pour la recherche en agriculture durable au Québec : matière organique du sol (MOS) et suivi des cultures, des données brutes jusqu'aux API conformes OGC, un catalogue STAC et un assistant IA.",
       'what-title': "Qu'est-ce qu'Agri-SDSS ?",
-      'what-body-1': "Agri-SDSS est actuellement spécialisée dans la cartographie du potentiel de la matière organique du sol (MOS) et l'aide à la décision pour les parcelles agricoles du Québec.",
+      'what-body-1': "Agri-SDSS a commencé par la cartographie du potentiel de la matière organique du sol (MOS) et l'aide à la décision pour les parcelles agricoles du Québec. La plateforme s'étend maintenant au suivi des cultures.",
       'what-body-2': "L'architecture modulaire basée sur des microservices et Docker rend chaque composant indépendamment réutilisable — le pipeline, les API, le frontend et le chatbot peuvent être adaptés ou remplacés pour d'autres cas d'usage géospatiaux.",
       'what-body-3': "Agri-SDSS est un projet de recherche, développé dans le cadre d'une maîtrise à l'Université de Sherbrooke avec un stage de recherche chez Mon Système Fourrager. Il s'agit d'une contribution open source au <a href=\"https://rqrad.com/projet/developpement-dun-systeme-daide-a-la-decision-pour-determiner-le-potentiel-daccumulation-de-matiere-organique-du-sol-au-quebec-et-les-pratiques-pour-latteindre/\" target=\"_blank\" rel=\"noopener\">projet de système d'aide à la décision MOS du RQRAD</a>.",
+      'features-title': 'Fonctionnalités disponibles',
+      'features-map-title': 'Dans la carte',
+      'features-map-som': 'Preuve de concept MOS et prédiction de la MOS pour un champ',
+      'features-map-ndvi': 'Série saisonnière de NDVI par parcelle à partir de Sentinel-2 (onglet végétation, parcelles BDPPAD)',
+      'features-map-flowpath': "Chemins d'écoulement de l'eau et facteur LS à partir du LiDAR",
+      'features-map-tools': 'Catalogue de données (<a href="/data">/data</a>) et assistant IA (<a href="/chatbot/">/chatbot/</a>)',
+      'features-api-title': 'Par les API',
+      'features-api-processes': 'OGC API Processes (<code>/process-api/</code>) : <code>som-predict-soil</code>, <code>vegetation-indices</code>, <code>eodag-search</code>, <code>climate-indicators</code>, <code>weather-timeseries</code>, <code>lidar-flowpath</code>',
+      'features-api-stac': 'Catalogue STAC (<code>/stac-api/</code>)',
+      'features-api-vector': 'OGC API Features et tuiles vectorielles (<code>/vector-api/</code>)',
+      'features-api-raster': 'Tuiles matricielles à partir de COG (<code>/raster-api/</code>)',
       'architecture-title': 'Architecture',
       'architecture-body': "La plateforme suit un flux pipeline → stockage → API → frontend : le pipeline géospatial (<code>gis-pipeline</code>) ingère et valide les données sources, les publie dans PostGIS, DuckDB/GeoParquet et des fichiers COG, puis les expose via des API conformes aux standards OGC (STAC, OGC API Features, OGC API Processes) consommées par la carte interactive, le catalogue de données et l'assistant IA.",
       'oss-title': 'Standards ouverts et remerciements',

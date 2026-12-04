@@ -145,3 +145,16 @@ test("report-bug page shows no version number", () => {
 test("report-bug page translates every data-i18n key in en and fr", () => {
   assertPageI18nKeysTranslated("report-bug.html");
 });
+
+test("about page shows no version number", () => {
+  assertPageHasNoVersion("about.html");
+});
+
+test("about page translates every data-i18n key in en and fr", () => {
+  assertPageI18nKeysTranslated("about.html");
+});
+
+test("about page mentions crop monitoring in French", () => {
+  const T = pageDictionary(readPage("about.html"));
+  assert.match(Object.values(T.fr).join(" "), /suivi des cultures/);
+});
