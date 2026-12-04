@@ -175,6 +175,12 @@ Keep these invariants when changing processing code.
 - `services/mapping.py` enums are the single source of truth for formats,
   column aliases, null tokens, CSV source CRS, raster CRS overrides, naming
   patterns and SQL types. Extend them there, never inline.
+- **Vector column types** come from `VectorSqlTypes` and
+  `VECTOR_SQL_TYPE_BY_KIND` in `mapping.py`: `TypeMapper.postgres_dtypes()`
+  passes them as `dtype=` to every `to_postgis`/`to_sql` call. The table copies
+  pandas' own defaults, and `test_postgres_dtypes_match_pandas_defaults` fails
+  when they drift (on a pandas bump, decide there). The raster `cogs` table
+  uses `RasterStacColumns` instead.
 
 ### Failure model
 

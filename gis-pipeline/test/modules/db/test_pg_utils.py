@@ -1,14 +1,21 @@
+from datetime import date
 from datetime import datetime as dt
-from datetime import timezone
+from datetime import time, timezone
+from decimal import Decimal
 from unittest.mock import Mock, patch
 
 import geopandas as gpd
+import numpy as np
 import pandas as pd
 import pytest
+import sqlalchemy
 import sqlalchemy.exc
-from gis_pipeline.modules.db.pg_utils import PostGISManager
-from gis_pipeline.services.mapping import PostgresDataTypes, RasterStacColumns
+from gis_pipeline.modules.db.pg_utils import GIDValidator, PostGISManager, TypeMapper
+from gis_pipeline.services.mapping import RasterStacColumns
+from pandas.io.sql import SQLDatabase, SQLTable
 from shapely.geometry import Point
+from sqlalchemy.dialects import postgresql
+from structlog.testing import capture_logs
 
 
 # ------------------------------------------
@@ -461,78 +468,6 @@ def test_create_table_from_mapping_database_error(postgis_manager):
                 postgis_manager._create_table_from_mapping(
                     table_name=table_name, column_mapping=test_mapping
                 )
-
-
-# ------------------------------------------
-# Test cases for _build_column_mapping_from_gdf()
-# ------------------------------------------
-def test_build_column_mapping_infers_common_types(postgis_manager):
-    """Test inference of common types from GeoDataFrame columns."""
-    df = pd.DataFrame(
-        {
-            "geometry": [Point(0, 0), Point(1, 1)],
-            "dt": pd.to_datetime(
-                ["2024-01-01T00:00:00Z", "2024-06-01T00:00:00Z"], utc=True
-            ),
-            "cnt": [1, 2],
-            "val": [0.1, 2.5],
-            "meta": [{"a": 1}, {"b": 2}],
-            "name": ["a", "b"],
-        }
-    )
-    gdf = gpd.GeoDataFrame(df, geometry="geometry")
-
-    mapping = postgis_manager._build_column_mapping_from_gdf(gdf)
-
-    assert mapping["geometry"] == PostgresDataTypes.GEOMETRY_4326.value
-    assert mapping["dt"] == PostgresDataTypes.TIMESTAMP_WITH_TIMEZONE.value
-    assert mapping["cnt"] == PostgresDataTypes.TEXT.value
-    assert mapping["val"] == PostgresDataTypes.TEXT.value
-    assert mapping["meta"] == PostgresDataTypes.JSONB.value
-    assert mapping["name"] == PostgresDataTypes.TEXT.value
-
-
-def test_build_column_mapping_geometry_srid_follows_gdf_crs(postgis_manager):
-    """The geometry column must be declared with the GeoDataFrame's own SRID.
-
-    Reprojecting with --crs and then declaring the column 4326 leaves PostGIS
-    asserting a reference system the coordinates are not in.
-    """
-    gdf = gpd.GeoDataFrame(
-        pd.DataFrame({"geometry": [Point(0, 0)]}),
-        geometry="geometry",
-        crs="EPSG:32198",
-    )
-
-    mapping = postgis_manager._build_column_mapping_from_gdf(gdf)
-
-    assert mapping["geometry"] == "geometry(Geometry, 32198)"
-
-
-def test_build_column_mapping_geometry_srid_defaults_without_crs(postgis_manager):
-    """A GeoDataFrame with no CRS falls back to the configured global CRS."""
-    gdf = gpd.GeoDataFrame(
-        pd.DataFrame({"geometry": [Point(0, 0)]}), geometry="geometry"
-    )
-
-    mapping = postgis_manager._build_column_mapping_from_gdf(gdf)
-
-    assert mapping["geometry"] == "geometry(Geometry, 4326)"
-
-
-def test_build_column_mapping_object_mixed_fallback(postgis_manager):
-    """Test that mixed object types fallback to TEXT."""
-    df = pd.DataFrame(
-        {
-            "geometry": [Point(0, 0), Point(1, 1)],
-            "mixed": [{"a": 1}, "string_value"],
-        }
-    )
-    gdf = gpd.GeoDataFrame(df, geometry="geometry")
-
-    mapping = postgis_manager._build_column_mapping_from_gdf(gdf)
-
-    assert mapping["mixed"] == PostgresDataTypes.TEXT.value
 
 
 # ------------------------------------------
@@ -1210,52 +1145,52 @@ def gdf_without_gid():
     return gpd.GeoDataFrame(data, crs="EPSG:4326")
 
 
-def test_validate_gid_column_valid(postgis_manager, gdf_with_gid_column):
+def test_validate_gid_column_valid(gdf_with_gid_column):
     """Test validation passes with valid gid column."""
     # Should not raise any exception
-    postgis_manager._validate_gid_column(gdf_with_gid_column)
+    GIDValidator._validate_gid_column(gdf_with_gid_column)
 
 
-def test_validate_gid_column_no_gid(postgis_manager, gdf_without_gid):
+def test_validate_gid_column_no_gid(gdf_without_gid):
     """Test validation fails when no gid column exists."""
     with pytest.raises(ValueError, match="GID column is missing"):
-        postgis_manager._validate_gid_column(gdf_without_gid)
+        GIDValidator._validate_gid_column(gdf_without_gid)
 
 
-def test_validate_gid_column_with_duplicates(postgis_manager, gdf_with_gid_column):
+def test_validate_gid_column_with_duplicates(gdf_with_gid_column):
     """Test validation fails with duplicate gid values."""
     gdf_duplicates = gdf_with_gid_column.copy()
     gdf_duplicates.loc[2, "gid"] = 100  # Create duplicate
 
     with pytest.raises(ValueError, match="duplicate values"):
-        postgis_manager._validate_gid_column(gdf_duplicates)
+        GIDValidator._validate_gid_column(gdf_duplicates)
 
 
-def test_validate_gid_column_with_nulls(postgis_manager, gdf_with_gid_column):
+def test_validate_gid_column_with_nulls(gdf_with_gid_column):
     """Test validation fails with null gid values."""
     gdf_nulls = gdf_with_gid_column.copy()
     gdf_nulls.loc[1, "gid"] = None
 
     with pytest.raises(ValueError, match="null value"):
-        postgis_manager._validate_gid_column(gdf_nulls)
+        GIDValidator._validate_gid_column(gdf_nulls)
 
 
-def test_validate_gid_column_with_negative_values(postgis_manager, gdf_with_gid_column):
+def test_validate_gid_column_with_negative_values(gdf_with_gid_column):
     """Test validation fails with negative gid values."""
     gdf_negative = gdf_with_gid_column.copy()
     gdf_negative.loc[0, "gid"] = -1
 
     with pytest.raises(ValueError, match="negative values"):
-        postgis_manager._validate_gid_column(gdf_negative)
+        GIDValidator._validate_gid_column(gdf_negative)
 
 
-def test_validate_gid_column_with_non_integer(postgis_manager):
+def test_validate_gid_column_with_non_integer():
     """Test validation fails with non-integer gid values."""
     data = {"gid": ["a", "b", "c"], "geometry": [Point(0, 0), Point(1, 1), Point(2, 2)]}
     gdf_invalid = gpd.GeoDataFrame(data, crs="EPSG:4326")
 
     with pytest.raises(ValueError, match="cannot be converted to integers"):
-        postgis_manager._validate_gid_column(gdf_invalid)
+        GIDValidator._validate_gid_column(gdf_invalid)
 
 
 def test_ensure_gid_column_preserves_existing(postgis_manager, gdf_with_gid_column):
@@ -1316,24 +1251,6 @@ def test_ensure_gid_column_converts_float_to_int(postgis_manager):
     assert pd.api.types.is_integer_dtype(result["gid"])
 
 
-def test_build_column_mapping_with_existing_gid(postgis_manager, gdf_with_gid_column):
-    """Test that column mapping detects existing gid data."""
-    mapping = postgis_manager._build_column_mapping_from_gdf(gdf_with_gid_column)
-
-    assert "gid" in mapping
-    # Should use default VectorPostGISColumns.GID configuration
-    # (The autoincrement disabling happens in _create_sqlalchemy_column based on presence of data)
-    assert mapping["gid"] == PostgresDataTypes.INTEGER_PRIMARY_KEY.value
-
-
-def test_build_column_mapping_without_gid(postgis_manager, gdf_without_gid):
-    """Test that column mapping uses default gid configuration when no gid exists."""
-    mapping = postgis_manager._build_column_mapping_from_gdf(gdf_without_gid)
-
-    assert "gid" in mapping
-    # Should use default VectorPostGISColumns configuration
-
-
 def test_insert_geodataframe_preserves_gid(postgis_manager, gdf_with_gid_column):
     """Test that _insert_geodataframe preserves gid values."""
     table_name = "test_gid_preservation"
@@ -1346,6 +1263,7 @@ def test_insert_geodataframe_preserves_gid(postgis_manager, gdf_with_gid_column)
         mock_to_postgis.assert_called_once()
         call_kwargs = mock_to_postgis.call_args[1]
         assert call_kwargs["index"] is False
+        assert set(call_kwargs["dtype"]) == {"gid", "name"}
 
 
 def test_insert_table_data_with_custom_gid(postgis_manager, gdf_with_gid_column):
@@ -1490,45 +1408,6 @@ class TestRepairNullGidsEdgeCases:
         # New ID must not be 1 or 3
         new_id = [v for v in result.tolist() if v not in (1, 3)][0]
         assert new_id not in (1, 3)
-
-
-@pytest.mark.unit
-class TestBuildColumnMappingEdgeCases:
-    def test_column_above_70pct_dicts_inferred_as_jsonb(self) -> None:
-        from gis_pipeline.modules.db.pg_utils import TypeMapper
-
-        values = [{"k": "v"}] * 8 + ["plain string"] * 2
-        gdf = gpd.GeoDataFrame(
-            {"geometry": [Point(0, 0)] * 10, "data": values}, crs="EPSG:4326"
-        )
-        mapping = TypeMapper._build_column_mapping_from_gdf(gdf)
-        from gis_pipeline.services.mapping import PostgresDataTypes
-
-        assert mapping.get("data") == PostgresDataTypes.JSONB.value
-
-    def test_column_below_70pct_dicts_inferred_as_text(self) -> None:
-        from gis_pipeline.modules.db.pg_utils import TypeMapper
-
-        values = [{"k": "v"}] * 5 + ["plain string"] * 5
-        gdf = gpd.GeoDataFrame(
-            {"geometry": [Point(0, 0)] * 10, "data": values}, crs="EPSG:4326"
-        )
-        mapping = TypeMapper._build_column_mapping_from_gdf(gdf)
-        from gis_pipeline.services.mapping import PostgresDataTypes
-
-        assert mapping.get("data") == PostgresDataTypes.TEXT.value
-
-    def test_datetime_column_inferred_as_timestamp_with_tz(self) -> None:
-        from gis_pipeline.modules.db.pg_utils import TypeMapper
-
-        times = pd.to_datetime(["2024-01-01", "2024-01-02"])
-        gdf = gpd.GeoDataFrame(
-            {"geometry": [Point(0, 0), Point(1, 1)], "ts": times}, crs="EPSG:4326"
-        )
-        mapping = TypeMapper._build_column_mapping_from_gdf(gdf)
-        from gis_pipeline.services.mapping import PostgresDataTypes
-
-        assert mapping.get("ts") == PostgresDataTypes.TIMESTAMP_WITH_TIMEZONE.value
 
 
 @pytest.mark.unit
@@ -1857,6 +1736,7 @@ def test_insert_dataframe_targets_public_schema(postgis_manager):
         postgis_manager._insert_dataframe(df, "version", "replace")
 
     assert mock_to_sql.call_args.kwargs["schema"] == "public"
+    assert _pg_type(mock_to_sql.call_args.kwargs["dtype"]["note"]) == "TEXT"
 
 
 def test_insert_geodataframe_keeps_float_columns_with_whole_values(postgis_manager):
@@ -1868,9 +1748,136 @@ def test_insert_geodataframe_keeps_float_columns_with_whole_values(postgis_manag
     )
 
     with (
-        patch.object(gpd.GeoDataFrame, "to_postgis"),
+        patch.object(gpd.GeoDataFrame, "to_postgis") as mock_to_postgis,
         patch.object(postgis_manager._inserter, "_drop_incoming_fk_constraints"),
     ):
         postgis_manager._insert_geodataframe(gdf, "parcels", "append")
+    dtype = mock_to_postgis.call_args.kwargs["dtype"]
 
     assert gdf["share"].dtype == "float64"
+    assert _pg_type(dtype["share"]) == "FLOAT(53)"
+
+
+@pytest.mark.unit
+def test_insert_geodataframe_without_crs_passes_text_geometry_dtype(postgis_manager):
+    """The no-CRS fallback writes WKT, so its geometry column is typed as text."""
+    gdf = gpd.GeoDataFrame({"count": [1]}, geometry=[Point(0, 0)])
+
+    with (
+        patch.object(pd.DataFrame, "to_sql") as mock_to_sql,
+        patch.object(postgis_manager._inserter, "_drop_incoming_fk_constraints"),
+    ):
+        postgis_manager._insert_geodataframe(gdf, "no_crs", "replace")
+
+    dtype = mock_to_sql.call_args.kwargs["dtype"]
+    assert _pg_type(dtype["geometry"]) == "TEXT"
+    assert _pg_type(dtype["count"]) == "BIGINT"
+
+
+# ------------------------------------------
+# Test cases for TypeMapper.postgres_dtypes()
+# ------------------------------------------
+def _pg_type(sa_type: sqlalchemy.types.TypeEngine | type) -> str:
+    return str(
+        sqlalchemy.types.to_instance(sa_type).compile(dialect=postgresql.dialect())
+    )
+
+
+def _pandas_default_types(df: pd.DataFrame) -> dict[str, str]:
+    database = SQLDatabase(sqlalchemy.create_engine("sqlite://"))
+    table = SQLTable("probe", database, frame=df, index=False)
+    return {column.name: _pg_type(column.type) for column in table.table.columns}
+
+
+@pytest.mark.unit
+@pytest.mark.filterwarnings("ignore:the 'timedelta' type is not supported")
+def test_postgres_dtypes_match_pandas_defaults():
+    """VectorSqlTypes must give every column the type pandas would pick itself."""
+    utc = timezone.utc
+    df = pd.DataFrame(
+        {
+            "ts_tz": pd.to_datetime(["2024-01-01T00:00:00Z"], utc=True),
+            "ts_naive": pd.to_datetime(["2024-01-01"]),
+            "obj_ts_tz": pd.Series([dt(2024, 1, 1, tzinfo=utc)], dtype=object),
+            "obj_ts_naive": pd.Series([dt(2024, 1, 1)], dtype=object),
+            "delta": pd.to_timedelta(["1s"]),
+            "f32": np.array([1.5], dtype="float32"),
+            "f64": [1.5],
+            "nullable_float": pd.array([1.5], dtype="Float64"),
+            "nullable_float32": pd.array([1.5], dtype="Float32"),
+            "i8": np.array([1], dtype="int8"),
+            "u8": np.array([1], dtype="uint8"),
+            "i16": np.array([1], dtype="int16"),
+            "u16": np.array([1], dtype="uint16"),
+            "i32": np.array([1], dtype="int32"),
+            "u32": np.array([1], dtype="uint32"),
+            "i64": np.array([1], dtype="int64"),
+            "nullable_int32": pd.array([1], dtype="Int32"),
+            "nullable_int64": pd.array([None], dtype="Int64"),
+            "obj_int": pd.Series([1], dtype=object),
+            "flag": [True],
+            "nullable_flag": pd.array([True], dtype="boolean"),
+            "obj_flag": pd.Series([True], dtype=object),
+            "day": [date(2024, 1, 1)],
+            "clock": [time(12, 0)],
+            "text": ["a"],
+            "string_dtype": pd.array(["a"], dtype="string"),
+            "category": pd.Categorical(["a"]),
+            "raw_bytes": [b"x"],
+            "decimal": [Decimal("1.5")],
+            "structured": [{"k": "v"}],
+            "all_none": pd.Series([None], dtype=object),
+        }
+    )
+
+    mixed = pd.DataFrame({"mixed": [1, "a"], "int_and_float": [1, 1.5]}, dtype=object)
+
+    for frame in (df, mixed):
+        ours = TypeMapper.postgres_dtypes(frame)
+        assert {name: _pg_type(t) for name, t in ours.items()} == (
+            _pandas_default_types(frame)
+        )
+
+
+@pytest.mark.unit
+def test_postgres_dtypes_warns_that_timedelta_is_stored_as_bigint():
+    """pandas no longer warns once a dtype is given, so the pipeline logs it."""
+    frame = pd.DataFrame({"delay": pd.to_timedelta(["1s"])})
+
+    with capture_logs() as logs:
+        dtypes = TypeMapper.postgres_dtypes(frame)
+
+    assert _pg_type(dtypes["delay"]) == "BIGINT"
+    assert {
+        "event": "timedelta_column_stored_as_bigint",
+        "column": "delay",
+    }.items() <= (logs[0].items())
+
+
+@pytest.mark.unit
+def test_postgres_dtypes_skips_geometry_column():
+    gdf = gpd.GeoDataFrame({"gid": [1]}, geometry=[Point(0, 0)], crs="EPSG:4326")
+
+    assert set(TypeMapper.postgres_dtypes(gdf)) == {"gid"}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("column", "message"),
+    [
+        (np.array([1], dtype="uint64"), "Unsigned 64 bit integer"),
+        (np.array([1 + 2j]), "Complex datatypes"),
+    ],
+)
+def test_postgres_dtypes_rejects_what_pandas_rejects(column, message):
+    frame = pd.DataFrame({"value": column})
+
+    with pytest.raises(ValueError, match=message):
+        _pandas_default_types(frame)
+    with pytest.raises(ValueError, match=message):
+        TypeMapper.postgres_dtypes(frame)
+
+
+@pytest.mark.unit
+def test_postgres_dtypes_of_empty_frame_is_empty():
+    assert TypeMapper.postgres_dtypes(pd.DataFrame()) == {}

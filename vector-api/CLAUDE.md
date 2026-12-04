@@ -178,18 +178,21 @@ The image is `ghcr.io/developmentseed/tipg`, currently Python 3.14. Inside
   the 253 real collections (1 CPU) it takes 16–17 s, as long as the cold
   first `/parquet/collections` did (16.9 s; now about 15 ms). Stopping the
   container mid warm-up shuts down in about 0.1 s.
-- The schema cache (`_schema_cache`) is never cleared. The code assumes
-  Parquet files are immutable, but gis-pipeline overwrites `<id>.parquet` on
-  re-ingestion, so feature count, bbox and detected columns stay stale until a
-  restart. `/invalidate` does not clear it. If the new file drops or renames
-  a binary column, the cached `binary_columns` still names it, DuckDB rejects
-  the `EXCLUDE` (Binder Error), and items answer 500 and single items 404
-  until a restart. A schema whose bbox scan raised
-  (for example `OutOfMemoryException` under a low `DUCKDB_MEMORY_LIMIT`) is
-  not cached: that request serves the collection without an extent, and the
-  next one computes the schema again. This applies to any DuckDB error, so a
-  bbox scan that always fails (a `geometry` column that is not a geometry
-  type) is re-run and logged on every request for that collection.
+- The schema cache (`_schema_cache`) is kept until `/invalidate` drops it.
+  The drop runs under `_cache_lock`, not `self._lock`, so `/invalidate` never
+  waits behind an in-memory query. The lock-free lookup must stay a single
+  `get()`: a membership test followed by a read raises `KeyError` when the
+  drop lands in between. A collection stays stale until a restart when
+  gis-pipeline sends no `/invalidate`: tables without geometry, a failed
+  `.duckdb` build or notification, `VECTOR_API_URL` unset, or a file replaced
+  by hand. See [docs/DEPLOYMENT.md](../docs/DEPLOYMENT.md) (section 8, step 7).
+
+  A schema whose bbox scan raised (for example `OutOfMemoryException` under a
+  low `DUCKDB_MEMORY_LIMIT`) is not cached: that request serves the collection
+  without an extent, and the next one computes the schema again. This applies
+  to any DuckDB error, so a bbox scan that always fails (a `geometry` column
+  that is not a geometry type) is re-run and logged on every request for that
+  collection.
 - DuckDB connections are not thread-safe. In-memory queries go through
   `_fetchone`/`_fetchall`, which hold `self._lock`. Materialized queries go
   only through `_run_materialized(collection_id, work)`; never use the pair
@@ -339,8 +342,8 @@ The image is `ghcr.io/developmentseed/tipg`, currently Python 3.14. Inside
   `<id>.duckdb`. Do not rename it without changing
   `materialize_trigger.py`.
 - `/invalidate` is reachable without authentication through the public proxy.
-  It is idempotent and only forces a reopen, but do not add anything
-  destructive behind it.
+  It is idempotent and only forces a reopen and a schema recompute, but do
+  not add anything destructive behind it.
 
 ## Internationalization
 

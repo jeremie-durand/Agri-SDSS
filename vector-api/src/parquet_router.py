@@ -694,13 +694,15 @@ def _queryables_body(request: Request, collection_id: str) -> dict[str, Any]:
 
 @router.post("/collections/{collection_id}/invalidate", response_class=JSONResponse)
 async def invalidate_collection(collection_id: str) -> Dict[str, Any]:
-    """Drop any cached materialized connection for a collection.
+    """Drop the cached materialized connection and schema of a collection.
 
     Called after an external rebuild (the manual CLI script or gis-pipeline's
-    automatic trigger) swaps in a fresh .duckdb file for this collection, so
-    the next request re-opens it instead of serving stale cached data.
-    Idempotent: returns success whether or not anything was cached, and
-    regardless of whether collection_id refers to a real collection at all.
+    automatic trigger) swaps in a fresh .parquet and .duckdb file for this
+    collection, so the next request re-opens the connection and reads the
+    columns, feature count and extent from the current file instead of
+    serving stale cached data. Idempotent: returns success whether or not
+    anything was cached, and regardless of whether collection_id refers to a
+    real collection at all.
 
     Args:
         collection_id: The collection identifier.

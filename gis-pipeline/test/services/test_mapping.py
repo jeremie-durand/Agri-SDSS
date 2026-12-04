@@ -151,17 +151,6 @@ class TestNamingPatterns:
         result = re.sub(NamingPatterns.PATTERN_GDF_NAME.value, "_", "valid_name_123")
         assert result == "valid_name_123"
 
-    def test_duckdb_pattern_accepts_valid_name(self) -> None:
-        assert (
-            re.match(NamingPatterns.PATTERN_DUCKDB_NAME.value, "valid_name") is not None
-        )
-
-    def test_duckdb_pattern_rejects_hyphen(self) -> None:
-        assert re.match(NamingPatterns.PATTERN_DUCKDB_NAME.value, "has-hyphen") is None
-
-    def test_duckdb_pattern_rejects_space(self) -> None:
-        assert re.match(NamingPatterns.PATTERN_DUCKDB_NAME.value, "has space") is None
-
     def test_valid_pg_identifier_rejects_digit_start(self) -> None:
         assert re.match(NamingPatterns.VALID_PG_IDENTIFIER.value, "123abc") is None
 
