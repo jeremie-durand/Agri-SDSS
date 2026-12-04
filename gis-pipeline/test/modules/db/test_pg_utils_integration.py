@@ -184,3 +184,76 @@ def test_split_layer_keeps_integer_split_columns(
     assert types["split_part"] == "bigint"
     assert back["gid"].tolist() == [1, 2, 3, 4]
     assert back["split_part"].tolist() == [1, 1, 2, 3]
+
+
+def test_vector_columns_keep_declared_types(
+    postgis: PostGISManager, table_name: str
+) -> None:
+    """The table holds the VectorSqlTypes types, documented in postgis_schema.md."""
+    layer = gpd.GeoDataFrame(
+        {
+            "count": pd.Series([1, 2], dtype="int64"),
+            "rank": pd.Series([1, 2], dtype="int32"),
+            "share": [0.5, 1.0],
+            "active": [True, False],
+            "label": ["a", "b"],
+            "observed": pd.to_datetime(["2024-01-01", "2024-06-01"], utc=True),
+            "empty": pd.Series([None, None], dtype=object),
+        },
+        geometry=[Point(-72, 46), Point(-71.9, 46)],
+        crs="EPSG:4326",
+    )
+
+    postgis.insert_table_data(layer, table_name)
+
+    with postgis.engine.connect() as conn:
+        columns = {
+            name: (data_type, nullable, default)
+            for name, data_type, nullable, default in conn.execute(
+                sqlalchemy.text(
+                    "SELECT column_name, data_type, is_nullable, column_default "
+                    "FROM information_schema.columns "
+                    "WHERE table_schema = 'public' AND table_name = :name"
+                ),
+                {"name": table_name},
+            )
+        }
+        geometry = conn.execute(
+            sqlalchemy.text(
+                "SELECT f_geometry_column, type, srid FROM geometry_columns "
+                "WHERE f_table_schema = 'public' AND f_table_name = :name"
+            ),
+            {"name": table_name},
+        ).one()
+        primary_key = conn.execute(
+            sqlalchemy.text(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE conrelid = CAST(:name AS regclass) AND contype = 'p'"
+            ),
+            {"name": f'public."{table_name}"'},
+        ).scalar_one()
+        indexes = dict(
+            conn.execute(
+                sqlalchemy.text(
+                    "SELECT indexname, indexdef FROM pg_indexes "
+                    "WHERE schemaname = 'public' AND tablename = :name"
+                ),
+                {"name": table_name},
+            ).all()
+        )
+
+    assert {name: spec[0] for name, spec in columns.items()} == {
+        "gid": "bigint",
+        "count": "bigint",
+        "rank": "integer",
+        "share": "double precision",
+        "active": "boolean",
+        "label": "text",
+        "observed": "timestamp with time zone",
+        "empty": "text",
+        "geometry": "USER-DEFINED",
+    }
+    assert columns["gid"][1:] == ("NO", None)
+    assert primary_key == "PRIMARY KEY (gid)"
+    assert geometry == ("geometry", "POINT", 4326)
+    assert "USING gist (geometry)" in indexes[f"idx_{table_name}_geometry"]

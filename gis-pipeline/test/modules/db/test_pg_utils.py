@@ -1,14 +1,21 @@
+from datetime import date
 from datetime import datetime as dt
-from datetime import timezone
+from datetime import time, timezone
+from decimal import Decimal
 from unittest.mock import Mock, patch
 
 import geopandas as gpd
+import numpy as np
 import pandas as pd
 import pytest
+import sqlalchemy
 import sqlalchemy.exc
-from gis_pipeline.modules.db.pg_utils import GIDValidator, PostGISManager
+from gis_pipeline.modules.db.pg_utils import GIDValidator, PostGISManager, TypeMapper
 from gis_pipeline.services.mapping import RasterStacColumns
+from pandas.io.sql import SQLDatabase, SQLTable
 from shapely.geometry import Point
+from sqlalchemy.dialects import postgresql
+from structlog.testing import capture_logs
 
 
 # ------------------------------------------
@@ -1256,6 +1263,7 @@ def test_insert_geodataframe_preserves_gid(postgis_manager, gdf_with_gid_column)
         mock_to_postgis.assert_called_once()
         call_kwargs = mock_to_postgis.call_args[1]
         assert call_kwargs["index"] is False
+        assert set(call_kwargs["dtype"]) == {"gid", "name"}
 
 
 def test_insert_table_data_with_custom_gid(postgis_manager, gdf_with_gid_column):
@@ -1728,6 +1736,7 @@ def test_insert_dataframe_targets_public_schema(postgis_manager):
         postgis_manager._insert_dataframe(df, "version", "replace")
 
     assert mock_to_sql.call_args.kwargs["schema"] == "public"
+    assert _pg_type(mock_to_sql.call_args.kwargs["dtype"]["note"]) == "TEXT"
 
 
 def test_insert_geodataframe_keeps_float_columns_with_whole_values(postgis_manager):
@@ -1739,9 +1748,136 @@ def test_insert_geodataframe_keeps_float_columns_with_whole_values(postgis_manag
     )
 
     with (
-        patch.object(gpd.GeoDataFrame, "to_postgis"),
+        patch.object(gpd.GeoDataFrame, "to_postgis") as mock_to_postgis,
         patch.object(postgis_manager._inserter, "_drop_incoming_fk_constraints"),
     ):
         postgis_manager._insert_geodataframe(gdf, "parcels", "append")
+    dtype = mock_to_postgis.call_args.kwargs["dtype"]
 
     assert gdf["share"].dtype == "float64"
+    assert _pg_type(dtype["share"]) == "FLOAT(53)"
+
+
+@pytest.mark.unit
+def test_insert_geodataframe_without_crs_passes_text_geometry_dtype(postgis_manager):
+    """The no-CRS fallback writes WKT, so its geometry column is typed as text."""
+    gdf = gpd.GeoDataFrame({"count": [1]}, geometry=[Point(0, 0)])
+
+    with (
+        patch.object(pd.DataFrame, "to_sql") as mock_to_sql,
+        patch.object(postgis_manager._inserter, "_drop_incoming_fk_constraints"),
+    ):
+        postgis_manager._insert_geodataframe(gdf, "no_crs", "replace")
+
+    dtype = mock_to_sql.call_args.kwargs["dtype"]
+    assert _pg_type(dtype["geometry"]) == "TEXT"
+    assert _pg_type(dtype["count"]) == "BIGINT"
+
+
+# ------------------------------------------
+# Test cases for TypeMapper.postgres_dtypes()
+# ------------------------------------------
+def _pg_type(sa_type: sqlalchemy.types.TypeEngine | type) -> str:
+    return str(
+        sqlalchemy.types.to_instance(sa_type).compile(dialect=postgresql.dialect())
+    )
+
+
+def _pandas_default_types(df: pd.DataFrame) -> dict[str, str]:
+    database = SQLDatabase(sqlalchemy.create_engine("sqlite://"))
+    table = SQLTable("probe", database, frame=df, index=False)
+    return {column.name: _pg_type(column.type) for column in table.table.columns}
+
+
+@pytest.mark.unit
+@pytest.mark.filterwarnings("ignore:the 'timedelta' type is not supported")
+def test_postgres_dtypes_match_pandas_defaults():
+    """VectorSqlTypes must give every column the type pandas would pick itself."""
+    utc = timezone.utc
+    df = pd.DataFrame(
+        {
+            "ts_tz": pd.to_datetime(["2024-01-01T00:00:00Z"], utc=True),
+            "ts_naive": pd.to_datetime(["2024-01-01"]),
+            "obj_ts_tz": pd.Series([dt(2024, 1, 1, tzinfo=utc)], dtype=object),
+            "obj_ts_naive": pd.Series([dt(2024, 1, 1)], dtype=object),
+            "delta": pd.to_timedelta(["1s"]),
+            "f32": np.array([1.5], dtype="float32"),
+            "f64": [1.5],
+            "nullable_float": pd.array([1.5], dtype="Float64"),
+            "nullable_float32": pd.array([1.5], dtype="Float32"),
+            "i8": np.array([1], dtype="int8"),
+            "u8": np.array([1], dtype="uint8"),
+            "i16": np.array([1], dtype="int16"),
+            "u16": np.array([1], dtype="uint16"),
+            "i32": np.array([1], dtype="int32"),
+            "u32": np.array([1], dtype="uint32"),
+            "i64": np.array([1], dtype="int64"),
+            "nullable_int32": pd.array([1], dtype="Int32"),
+            "nullable_int64": pd.array([None], dtype="Int64"),
+            "obj_int": pd.Series([1], dtype=object),
+            "flag": [True],
+            "nullable_flag": pd.array([True], dtype="boolean"),
+            "obj_flag": pd.Series([True], dtype=object),
+            "day": [date(2024, 1, 1)],
+            "clock": [time(12, 0)],
+            "text": ["a"],
+            "string_dtype": pd.array(["a"], dtype="string"),
+            "category": pd.Categorical(["a"]),
+            "raw_bytes": [b"x"],
+            "decimal": [Decimal("1.5")],
+            "structured": [{"k": "v"}],
+            "all_none": pd.Series([None], dtype=object),
+        }
+    )
+
+    mixed = pd.DataFrame({"mixed": [1, "a"], "int_and_float": [1, 1.5]}, dtype=object)
+
+    for frame in (df, mixed):
+        ours = TypeMapper.postgres_dtypes(frame)
+        assert {name: _pg_type(t) for name, t in ours.items()} == (
+            _pandas_default_types(frame)
+        )
+
+
+@pytest.mark.unit
+def test_postgres_dtypes_warns_that_timedelta_is_stored_as_bigint():
+    """pandas no longer warns once a dtype is given, so the pipeline logs it."""
+    frame = pd.DataFrame({"delay": pd.to_timedelta(["1s"])})
+
+    with capture_logs() as logs:
+        dtypes = TypeMapper.postgres_dtypes(frame)
+
+    assert _pg_type(dtypes["delay"]) == "BIGINT"
+    assert {
+        "event": "timedelta_column_stored_as_bigint",
+        "column": "delay",
+    }.items() <= (logs[0].items())
+
+
+@pytest.mark.unit
+def test_postgres_dtypes_skips_geometry_column():
+    gdf = gpd.GeoDataFrame({"gid": [1]}, geometry=[Point(0, 0)], crs="EPSG:4326")
+
+    assert set(TypeMapper.postgres_dtypes(gdf)) == {"gid"}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("column", "message"),
+    [
+        (np.array([1], dtype="uint64"), "Unsigned 64 bit integer"),
+        (np.array([1 + 2j]), "Complex datatypes"),
+    ],
+)
+def test_postgres_dtypes_rejects_what_pandas_rejects(column, message):
+    frame = pd.DataFrame({"value": column})
+
+    with pytest.raises(ValueError, match=message):
+        _pandas_default_types(frame)
+    with pytest.raises(ValueError, match=message):
+        TypeMapper.postgres_dtypes(frame)
+
+
+@pytest.mark.unit
+def test_postgres_dtypes_of_empty_frame_is_empty():
+    assert TypeMapper.postgres_dtypes(pd.DataFrame()) == {}

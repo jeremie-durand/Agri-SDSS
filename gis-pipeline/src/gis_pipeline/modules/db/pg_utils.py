@@ -7,18 +7,25 @@ import pandas as pd
 import sqlalchemy
 import structlog
 from geoalchemy2 import Geometry
+from geopandas.array import GeometryDtype
 from gis_pipeline.core.config import Config
 from gis_pipeline.core.logging_setup import handle_error
 from gis_pipeline.services.mapping import (
+    UNSUPPORTED_VECTOR_KINDS,
+    VECTOR_DATETIME_KINDS,
+    VECTOR_SQL_TYPE_BY_KIND,
     NamingPatterns,
     RasterStacColumns,
     SqlAlchemyTypes,
+    VectorSqlTypes,
 )
 from pydantic import BaseModel
 from shapely.geometry import box
 from sqlalchemy.dialects.postgresql import JSONB
 
 logger = structlog.get_logger()
+
+SqlAlchemyType = sqlalchemy.types.TypeEngine | type[sqlalchemy.types.TypeEngine]
 
 
 class ConnectionManager:
@@ -267,6 +274,34 @@ class TypeMapper:
         else:
             raise ValueError(f"Invalid config type: {type(sa_config)}")
 
+        column_type = TypeMapper._resolve_sqlalchemy_type(config_dict)
+
+        # Build column kwargs
+        column_kwargs = {}
+        if "primary_key" in config_dict:
+            column_kwargs["primary_key"] = True
+            # For primary keys, use explicit autoincrement value from config if present,
+            # otherwise default to False to preserve user-provided IDs (e.g. gid).
+            column_kwargs["autoincrement"] = config_dict.get("autoincrement", False)
+        elif "autoincrement" in config_dict:
+            column_kwargs["autoincrement"] = config_dict["autoincrement"]
+
+        return sqlalchemy.Column(col_name, column_type, **column_kwargs)
+
+    @staticmethod
+    def _resolve_sqlalchemy_type(config_dict: dict) -> SqlAlchemyType:
+        """Return the SQLAlchemy type a column configuration names.
+
+        Args:
+            config_dict: Column configuration with an ``sa_type`` key and the
+                options that type takes (``timezone``, ``precision``, …).
+
+        Returns:
+            A SQLAlchemy type class or instance.
+
+        Raises:
+            ValueError: If ``sa_type`` is missing or not supported.
+        """
         col_type = config_dict.get("sa_type")
 
         if col_type is None:
@@ -274,9 +309,15 @@ class TypeMapper:
                 f"Missing 'sa_type' in column configuration: {config_dict}"
             )
 
-        # Dynamically select SQLAlchemy type based on sa_type
         type_handlers = {
+            "SmallInteger": lambda cfg: sqlalchemy.SmallInteger,
             "Integer": lambda cfg: sqlalchemy.Integer,
+            "BigInteger": lambda cfg: sqlalchemy.BigInteger,
+            "Float": lambda cfg: sqlalchemy.Float(precision=cfg["precision"]),
+            "Boolean": lambda cfg: sqlalchemy.Boolean,
+            "Date": lambda cfg: sqlalchemy.Date,
+            "Time": lambda cfg: sqlalchemy.Time,
+            "DateTime": lambda cfg: sqlalchemy.DateTime,
             "Text": lambda cfg: sqlalchemy.Text,
             "TIMESTAMP": lambda cfg: sqlalchemy.TIMESTAMP(
                 timezone=cfg.get("timezone", True)
@@ -296,19 +337,64 @@ class TypeMapper:
         if handler is None:
             raise ValueError(f"Unsupported SQLAlchemy type: {col_type}")
 
-        column_type = handler(config_dict)
+        return handler(config_dict)
 
-        # Build column kwargs
-        column_kwargs = {}
-        if "primary_key" in config_dict:
-            column_kwargs["primary_key"] = True
-            # For primary keys, use explicit autoincrement value from config if present,
-            # otherwise default to False to preserve user-provided IDs (e.g. gid).
-            column_kwargs["autoincrement"] = config_dict.get("autoincrement", False)
-        elif "autoincrement" in config_dict:
-            column_kwargs["autoincrement"] = config_dict["autoincrement"]
+    @staticmethod
+    def _vector_sql_type(series: pd.Series) -> VectorSqlTypes:
+        """Pick the VectorSqlTypes member for one pandas column.
 
-        return sqlalchemy.Column(col_name, column_type, **column_kwargs)
+        Args:
+            series: Column whose values will be written.
+
+        Returns:
+            The member declared for the column's inferred kind and width.
+
+        Raises:
+            ValueError: For uint64 and complex columns, which pandas refuses too.
+        """
+        kind = pd.api.types.infer_dtype(series, skipna=True)
+        if kind in VECTOR_DATETIME_KINDS:
+            try:
+                timezone = series.dt.tz
+            except AttributeError:
+                timezone = getattr(series, "tz", None)
+            if timezone is not None:
+                return VectorSqlTypes.TIMESTAMP_WITH_TIMEZONE
+            return VectorSqlTypes.TIMESTAMP
+
+        width = series.dtype.name.lower()
+        if kind == "floating":
+            # pandas compares the dtype object: nullable Float32 != "float32".
+            width = "float32" if series.dtype == "float32" else None
+        elif kind == "timedelta64":
+            logger.warning("timedelta_column_stored_as_bigint", column=series.name)
+        for key in ((kind, width), (kind, None)):
+            if key in UNSUPPORTED_VECTOR_KINDS:
+                raise ValueError(UNSUPPORTED_VECTOR_KINDS[key])
+            if key in VECTOR_SQL_TYPE_BY_KIND:
+                return VECTOR_SQL_TYPE_BY_KIND[key]
+        return VectorSqlTypes.TEXT
+
+    @staticmethod
+    def postgres_dtypes(df: pd.DataFrame) -> dict[str, SqlAlchemyType]:
+        """Build the ``dtype`` argument of to_postgis/to_sql from VectorSqlTypes.
+
+        Geometry-dtype columns are left out: geopandas types the active one,
+        and pandas keeps its own default for any other.
+
+        Args:
+            df: DataFrame or GeoDataFrame about to be written.
+
+        Returns:
+            Column name to SQLAlchemy type, for every non-geometry column.
+        """
+        return {
+            name: TypeMapper._resolve_sqlalchemy_type(
+                TypeMapper._vector_sql_type(column).value.to_dict()
+            )
+            for name, column in df.items()
+            if not isinstance(column.dtype, GeometryDtype)
+        }
 
     @staticmethod
     def _convert_pg_mapping_to_sqlalchemy(pg_mapping: dict) -> dict:
@@ -634,6 +720,7 @@ class DataInserter:
                 con=self.engine,
                 if_exists=override_method,
                 index=False,
+                dtype=TypeMapper.postgres_dtypes(df),
             )
             logger.info(
                 f"Fallback DataFrame inserted into PostGIS table '{table_name}'."
@@ -652,6 +739,7 @@ class DataInserter:
             if_exists=override_method,
             index=False,  # Explicitly use gid column, not DataFrame index
             chunksize=5000,
+            dtype=TypeMapper.postgres_dtypes(gdf),
         )
         logger.info(
             f"GeoDataFrame inserted into PostGIS table '{table_name}' with preserved GID values."
@@ -681,6 +769,7 @@ class DataInserter:
             schema="public",
             if_exists=override_method,
             index=False,
+            dtype=TypeMapper.postgres_dtypes(df),
         )
         logger.info(
             f"Non-spatial DataFrame inserted into PostGIS table '{table_name}'."
