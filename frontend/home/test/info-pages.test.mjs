@@ -124,7 +124,9 @@ function usedI18nKeys(html) {
 }
 
 function assertPageHasNoVersion(name) {
-  assert.doesNotMatch(withoutLinkAttributes(readPage(name)), VERSION_PATTERN);
+  const text = withoutLinkAttributes(readPage(name));
+  assert.doesNotMatch(text, VERSION_PATTERN);
+  assert.doesNotMatch(text, /Version actuelle|Current version/i);
 }
 
 function assertPageI18nKeysTranslated(name) {
