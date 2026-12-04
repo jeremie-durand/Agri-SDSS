@@ -169,26 +169,12 @@ SPLIT_PART_COLUMN: str = "split_part"
 class PostgresDataTypes(Enum):
     """PostgreSQL data types for STAC columns."""
 
-    INTEGER_PRIMARY_KEY = "INTEGER PRIMARY KEY"
     TEXT_PRIMARY_KEY = "TEXT PRIMARY KEY"
     TEXT = "TEXT"
-    TIMESTAMP = "TIMESTAMP"
     TIMESTAMP_WITH_TIMEZONE = "TIMESTAMP WITH TIME ZONE"
     JSONB = "JSONB"
     FLOAT_ARRAY = "FLOAT[]"
-    FLOAT8_ARRAY = "FLOAT8[]"
-    GEOMETRY_4326 = "geometry(Geometry, 4326)"
     POLYGON_4326 = "geometry(Polygon, 4326)"
-    POLYGON_4326_UPPER = "geometry(POLYGON, 4326)"
-
-
-class VectorPostGISColumns(Enum):
-    """Columns required in PostGIS for vector data."""
-
-    GID = PostgresDataTypes.INTEGER_PRIMARY_KEY.value
-    GEOMETRY = PostgresDataTypes.GEOMETRY_4326.value
-    DATETIME = PostgresDataTypes.TIMESTAMP_WITH_TIMEZONE.value
-    METADATA = PostgresDataTypes.JSONB.value
 
 
 class RasterStacColumns(Enum):
@@ -227,12 +213,6 @@ class SqlAlchemyTypeConfig:
 class SqlAlchemyTypes(Enum):
     """SQLAlchemy type mappings."""
 
-    INTEGER_PRIMARY_KEY = SqlAlchemyTypeConfig(
-        postgres_type=PostgresDataTypes.INTEGER_PRIMARY_KEY.value,
-        sa_type="Integer",
-        primary_key=True,
-        autoincrement=False,
-    )
     TEXT_PRIMARY_KEY = SqlAlchemyTypeConfig(
         postgres_type=PostgresDataTypes.TEXT_PRIMARY_KEY.value,
         sa_type="Text",
@@ -241,11 +221,6 @@ class SqlAlchemyTypes(Enum):
     TEXT = SqlAlchemyTypeConfig(
         postgres_type=PostgresDataTypes.TEXT.value,
         sa_type="Text",
-    )
-    TIMESTAMP = SqlAlchemyTypeConfig(
-        postgres_type=PostgresDataTypes.TIMESTAMP.value,
-        sa_type="TIMESTAMP",
-        timezone=False,
     )
     TIMESTAMP_WITH_TIMEZONE = SqlAlchemyTypeConfig(
         postgres_type=PostgresDataTypes.TIMESTAMP_WITH_TIMEZONE.value,
@@ -261,23 +236,6 @@ class SqlAlchemyTypes(Enum):
         sa_type="ARRAY",
         item_type="Float",
     )
-    FLOAT8_ARRAY = SqlAlchemyTypeConfig(
-        postgres_type=PostgresDataTypes.FLOAT8_ARRAY.value,
-        sa_type="ARRAY",
-        item_type="Float",
-    )
-    GEOMETRY_4326 = SqlAlchemyTypeConfig(
-        postgres_type=PostgresDataTypes.GEOMETRY_4326.value,
-        sa_type="Geometry",
-        geometry_type="GEOMETRY",
-        srid=4326,
-    )
-    POLYGON_4326_UPPER = SqlAlchemyTypeConfig(
-        postgres_type=PostgresDataTypes.POLYGON_4326_UPPER.value,
-        sa_type="Geometry",
-        geometry_type="POLYGON",
-        srid=4326,
-    )
     POLYGON_4326 = SqlAlchemyTypeConfig(
         postgres_type=PostgresDataTypes.POLYGON_4326.value,
         sa_type="Geometry",
@@ -285,6 +243,60 @@ class SqlAlchemyTypes(Enum):
         srid=4326,
     )
 
+
+class VectorSqlTypes(Enum):
+    """PostgreSQL types of the attribute columns of vector tables.
+
+    Each member is the type a pandas column of one inferred kind gets. The
+    choice follows pandas' own ``SQLTable._sqlalchemy_type``, so the tables are
+    the ones ``to_postgis``/``to_sql`` would create on their own;
+    ``test_postgres_dtypes_match_pandas_defaults`` fails when the two drift.
+    """
+
+    TIMESTAMP_WITH_TIMEZONE = SqlAlchemyTypeConfig(
+        postgres_type="timestamp with time zone", sa_type="TIMESTAMP", timezone=True
+    )
+    TIMESTAMP = SqlAlchemyTypeConfig(
+        postgres_type="timestamp without time zone", sa_type="DateTime"
+    )
+    SMALLINT = SqlAlchemyTypeConfig(postgres_type="smallint", sa_type="SmallInteger")
+    INTEGER = SqlAlchemyTypeConfig(postgres_type="integer", sa_type="Integer")
+    BIGINT = SqlAlchemyTypeConfig(postgres_type="bigint", sa_type="BigInteger")
+    REAL = SqlAlchemyTypeConfig(postgres_type="real", sa_type="Float", precision=23)
+    DOUBLE_PRECISION = SqlAlchemyTypeConfig(
+        postgres_type="double precision", sa_type="Float", precision=53
+    )
+    BOOLEAN = SqlAlchemyTypeConfig(postgres_type="boolean", sa_type="Boolean")
+    DATE = SqlAlchemyTypeConfig(postgres_type="date", sa_type="Date")
+    TIME = SqlAlchemyTypeConfig(postgres_type="time", sa_type="Time")
+    TEXT = SqlAlchemyTypeConfig(postgres_type="text", sa_type="Text")
+
+
+VECTOR_DATETIME_KINDS: frozenset[str] = frozenset({"datetime64", "datetime"})
+
+# Keyed by (pandas.api.types.infer_dtype kind, dtype name); a None dtype name
+# matches every width of that kind. A kind missing here is stored as TEXT.
+# Floating keys are only "float32" or None: TypeMapper._vector_sql_type sends
+# every other float dtype (nullable Float32 included) to None, as pandas does.
+VECTOR_SQL_TYPE_BY_KIND: dict[tuple[str, str | None], VectorSqlTypes] = {
+    ("timedelta64", None): VectorSqlTypes.BIGINT,
+    ("floating", "float32"): VectorSqlTypes.REAL,
+    ("floating", None): VectorSqlTypes.DOUBLE_PRECISION,
+    ("integer", "int8"): VectorSqlTypes.SMALLINT,
+    ("integer", "uint8"): VectorSqlTypes.SMALLINT,
+    ("integer", "int16"): VectorSqlTypes.SMALLINT,
+    ("integer", "uint16"): VectorSqlTypes.INTEGER,
+    ("integer", "int32"): VectorSqlTypes.INTEGER,
+    ("integer", None): VectorSqlTypes.BIGINT,
+    ("boolean", None): VectorSqlTypes.BOOLEAN,
+    ("date", None): VectorSqlTypes.DATE,
+    ("time", None): VectorSqlTypes.TIME,
+}
+
+UNSUPPORTED_VECTOR_KINDS: dict[tuple[str, str | None], str] = {
+    ("integer", "uint64"): "Unsigned 64 bit integer datatype is not supported",
+    ("complex", None): "Complex datatypes not supported",
+}
 
 # ---------------------------------------------------------------
 # STAC templates
@@ -334,7 +346,6 @@ class NamingPatterns(Enum):
     """Naming convention patterns."""
 
     PATTERN_GDF_NAME = r"[^0-9a-zA-Z_]+"
-    PATTERN_DUCKDB_NAME = r"^[A-Za-z0-9_]+$"
     PATTERN_RASTER_NAME = r"[^0-9a-zA-Z_]+"
     VALID_PG_IDENTIFIER = r"^[A-Za-z_][A-Za-z0-9_]*$"
 
