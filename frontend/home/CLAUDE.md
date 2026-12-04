@@ -45,7 +45,8 @@ What needs a rebuild:
 
 | Changed | Action |
 | --- | --- |
-| `html/js/*`, `html/css/*`, `map.html`, `data.html`, `about.html`, `report-bug.html` | Nothing. They are bind-mounted read-only; hard-refresh the browser. |
+| `html/js/*`, `html/css/*` | Nothing. The directories are bind-mounted read-only; hard-refresh the browser. |
+| `map.html`, `data.html`, `about.html`, `report-bug.html` | `docker compose restart home`. Each is a single-file bind mount, which keeps the old file once `git pull` or an editor replaces it on disk. |
 | `html/index.html` | Rebuild. It is baked in as `index.html.template`. |
 | `scripts/entrypoint.sh` (nginx config) | Rebuild, then `make lint-nginx`. |
 | `PRIMARY_COLLECTION_PREFIX`, `MAP_*` env | `--force-recreate` (written to `/runtime-config.js` at start). |
