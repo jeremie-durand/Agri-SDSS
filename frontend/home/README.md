@@ -230,8 +230,10 @@ returns no growing degree days total in 500–4000 °C·d, the auto-fill falls b
 ### Editing Static Files
 
 The HTML, CSS, and JS files in `html/` are served directly by nginx — no build step.
-`html/js/`, `html/css/`, `map.html`, `data.html`, `about.html` and `report-bug.html` are
-bind-mounted read-only, so edits are live: hard-refresh the browser. `index.html` is
+`html/js/` and `html/css/` are bind-mounted read-only directories, so edits are live:
+hard-refresh the browser. `map.html`, `data.html`, `about.html` and `report-bug.html`
+are bind-mounted one file at a time: the container keeps the old file once `git pull`
+or an editor replaces it on disk, so run `docker compose restart home`. `index.html` is
 baked into the image (as `index.html.template`), so it needs a rebuild:
 
 ```bash
