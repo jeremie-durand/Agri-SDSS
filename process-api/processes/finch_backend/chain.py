@@ -153,7 +153,6 @@ def _cache_key(validated: PavicsIndicatorsInput, reduction: Reduction) -> str:
 def _step_provenance(step: FinchStepResult) -> dict[str, Any]:
     return {
         "process": step.process,
-        "status_url": step.status_url,
         "outputs": step.outputs,
     }
 

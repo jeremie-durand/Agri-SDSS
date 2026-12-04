@@ -18,9 +18,11 @@ JOB_QUEUE_VARIABLES: tuple[str, ...] = (
 )
 FINCH_VARIABLES: tuple[str, ...] = (
     "FINCH_URL",
-    "FINCH_POLL_SECONDS",
     "FINCH_TIMEOUT_SECONDS",
     "FINCH_REQUEST_TIMEOUT_SECONDS",
+)
+REMOVED_FINCH_VARIABLES: tuple[str, ...] = (
+    "FINCH_POLL_SECONDS",
     "FINCH_ACCEPT_TIMEOUT_SECONDS",
     "FINCH_OUTAGE_MARKER",
     "FINCH_OUTAGE_COOLDOWN_SECONDS",
@@ -177,12 +179,18 @@ def test_finch_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     config = FinchConfig()
 
     assert config.FINCH_URL == "https://pavics.ouranos.ca/twitcher/ows/proxy/finch"
-    assert config.FINCH_POLL_SECONDS == 3
     assert config.FINCH_TIMEOUT_SECONDS == 540
     assert config.FINCH_REQUEST_TIMEOUT_SECONDS == 30
-    assert config.FINCH_ACCEPT_TIMEOUT_SECONDS == 60
-    assert config.FINCH_OUTAGE_MARKER == "/data/.finch-outage"
-    assert config.FINCH_OUTAGE_COOLDOWN_SECONDS == 300
+
+
+@pytest.mark.unit
+def test_removed_finch_variables_left_in_env_are_ignored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in REMOVED_FINCH_VARIABLES:
+        monkeypatch.setenv(name, "1")
+
+    assert FinchConfig().FINCH_TIMEOUT_SECONDS == 540
 
 
 @pytest.mark.unit
@@ -207,10 +215,8 @@ def test_invalid_finch_url_rejected(
 @pytest.mark.parametrize(
     "name",
     [
-        "FINCH_POLL_SECONDS",
         "FINCH_TIMEOUT_SECONDS",
         "FINCH_REQUEST_TIMEOUT_SECONDS",
-        "FINCH_ACCEPT_TIMEOUT_SECONDS",
     ],
 )
 def test_non_positive_finch_durations_rejected(
@@ -219,16 +225,4 @@ def test_non_positive_finch_durations_rejected(
     monkeypatch.setenv(name, "0")
 
     with pytest.raises(ValidationError, match=name):
-        FinchConfig()
-
-
-@pytest.mark.unit
-def test_finch_outage_cooldown_zero_allowed_negative_rejected(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("FINCH_OUTAGE_COOLDOWN_SECONDS", "0")
-    assert FinchConfig().FINCH_OUTAGE_COOLDOWN_SECONDS == 0
-
-    monkeypatch.setenv("FINCH_OUTAGE_COOLDOWN_SECONDS", "-1")
-    with pytest.raises(ValidationError, match="FINCH_OUTAGE_COOLDOWN_SECONDS"):
         FinchConfig()
