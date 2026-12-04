@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 
-const WELCOME_MODAL = new URL("../html/js/welcome-modal.js", import.meta.url);
+const WELCOME_MODAL_SOURCE = readFileSync(new URL("../html/js/welcome-modal.js", import.meta.url), "utf8");
 const VERSION_PATTERN = /\b\d+\.\d+\.\d+\b/;
 
 class FakeElement {
@@ -52,7 +52,7 @@ function fakeStore(entries = {}) {
   };
 }
 
-function runWelcomeModal(store, source = readFileSync(WELCOME_MODAL, "utf8")) {
+function runWelcomeModal(store) {
   const body = new FakeElement("body");
   const documentListeners = {};
   const document = {
@@ -67,7 +67,7 @@ function runWelcomeModal(store, source = readFileSync(WELCOME_MODAL, "utf8")) {
       documentListeners[type] = (documentListeners[type] || []).filter((f) => f !== fn);
     },
   };
-  vm.runInNewContext(source, { document, localStorage: store });
+  vm.runInNewContext(WELCOME_MODAL_SOURCE, { document, localStorage: store });
   const modal = body.children.find((el) => el.className === "sdss-welcome-modal") || null;
   return { modal, documentListeners };
 }
