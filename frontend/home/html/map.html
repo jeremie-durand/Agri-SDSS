@@ -235,6 +235,15 @@
           </div>
           <span class="som-field__status" id="somPrecipStatus" aria-live="polite"></span>
         </div>
+
+        <div class="som-field">
+          <label for="somGdd" data-i18n="som-gdd">Growing degree days, base 5 °C, last full year (°C·d)</label>
+          <div class="som-field__row">
+            <input id="somGdd" type="number" step="1" class="som-input" />
+            <button class="btn som-autogen-btn" id="somGddGen" data-i18n="som-autogen">Auto-generate</button>
+          </div>
+          <span class="som-field__status" id="somGddStatus" aria-live="polite"></span>
+        </div>
       </div>
 
       <div class="som-section som-flowpath">
@@ -498,6 +507,14 @@
       'som-precip-nodata':     'No precipitation data for this area',
       'som-precip-days':       'days',
       'som-pdf-precip':        'Total precipitation (7d, mm)',
+      'som-gdd':               'Growing degree days, base 5 °C, last full year (°C·d)',
+      'som-gdd-src':           'Source: ERA5-Land (Copernicus C3S) via PAVICS (Ouranos), computed by Finch',
+      'som-gdd-none':          'No growing degree days for this area',
+      'som-gdd-unit':          '°C·d',
+      'som-gdd-src-local':     'Source: ERA5-Land (Copernicus C3S) via PAVICS (Ouranos), computed by Agri-SDSS',
+      'som-gdd-fallback-running': 'Finch failed, computing locally…',
+      'som-gdd-finch-implausible': 'Finch returned no plausible value',
+      'som-pdf-gdd':           'Degree days, base 5 °C',
       'som-autogen':  'Auto-generate',
       'som-cancel':   'Cancel',
       'som-loading':  'Loading…',
@@ -676,6 +693,14 @@
       'som-precip-nodata':     'Aucune donnée de précipitation pour cette zone',
       'som-precip-days':       'jours',
       'som-pdf-precip':        'Précipitations totales (7j, mm)',
+      'som-gdd':               'Degrés-jours de croissance, base 5 °C, dernière année complète (°C·j)',
+      'som-gdd-src':           'Source : ERA5-Land (Copernicus C3S) via PAVICS (Ouranos), calculé par Finch',
+      'som-gdd-none':          'Aucun degré-jour de croissance pour cette zone',
+      'som-gdd-unit':          '°C·j',
+      'som-gdd-src-local':     'Source : ERA5-Land (Copernicus C3S) via PAVICS (Ouranos), calculé par Agri-SDSS',
+      'som-gdd-fallback-running': 'Échec de Finch, calcul local en cours…',
+      'som-gdd-finch-implausible': 'Finch n’a renvoyé aucune valeur plausible',
+      'som-pdf-gdd':           'Degrés-jours, base 5 °C',
       'som-autogen':  'Générer automatiquement',
       'som-cancel':   'Annuler',
       'som-loading':  'Chargement…',

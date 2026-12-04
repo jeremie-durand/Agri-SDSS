@@ -35,6 +35,7 @@ docker compose logs -f process-worker                     # "ready", claimed, fi
 | `weather-timeseries` | ERA5-Land / RDRSv2.1 (CaSR v2.1) daily timeseries (PAVICS/Ouranos) |
 | `climate-timeseries` | CMIP6 ESPO-G6-R2 projections (26 models, 1950–2100) |
 | `climate-indicators` | Agronomic indicators: GDD, frost days, heat stress, precipitation |
+| `pavics-indicators` | **Experimental.** Agro-climate indicators (xclim) computed by Finch on PAVICS, with per-step provenance — [spec](docs/PAVICS_INDICATORS_SPECS.md) |
 | `msc-observations` | MSC GeoMet climate-daily and SWOB real-time station data |
 | `som-predict-soil` | Soil Organic Matter prediction for field parcels (RandomForest on GEE features) |
 | `water-distance` | Geodesic distance from a parcel to the nearest GRHQ water feature |
@@ -56,7 +57,7 @@ curl -X POST https://<host>/process-api/processes/weather-timeseries/execution \
 ### Long processes as async jobs
 
 `sentinel-fetch`, `lidar-fetch`, `lidar-flowpath`, `som-predict-soil`,
-`eodag-search` and `vegetation-indices` also run as jobs on the `process-worker` service. Send
+`eodag-search`, `vegetation-indices` and `pavics-indicators` also run as jobs on the `process-worker` service. Send
 `Prefer: respond-async`: the answer is `201` with a `Location` header naming the job, and the HTTP request returns at once. Poll the
 job until its `status` is `successful` or `failed`, then read the results, which
 are the same body a synchronous execution returns. Other processes ignore the
@@ -103,13 +104,16 @@ See [Internationalization](../docs/I18N.md).
 every start (see [Process jobs table](../docs/DEPLOYMENT.md#process-jobs-table))  
 `PROCESS_JOB_TIMEOUT_SECONDS` (1800), `PROCESS_JOB_RETENTION_DAYS` (7),
 `PROCESS_WORKER_POLL_SECONDS` (5), `PROCESS_WORKER_SWEEP_SECONDS` (60) — async
-job time budget, retention, and worker polling and sweep intervals
+job time budget, retention, and worker polling and sweep intervals  
+`FINCH_*` — PAVICS Finch URL and time budgets (see
+[PAVICS indicators](docs/PAVICS_INDICATORS_SPECS.md))
 
 ## Docs
 
 → [OpenEO token setup](docs/OPENEO_SETUP.md)  
 → [Sentinel fetch](docs/SENTINEL_FETCH_PROCESS.md)  
 → [Climate & weather specs](docs/CLIMATE_WEATHER_SPECS.md)  
+→ [PAVICS indicators](docs/PAVICS_INDICATORS_SPECS.md)  
 → [LiDAR query specs](docs/LIDAR_QUERY_SPECS.md)  
 → [MSC observations](docs/MSC_OBSERVATIONS_QUERY_SPECS.md)  
 → [SOM soil prediction](docs/SOM_PREDICT_SOIL_SPECS.md)  

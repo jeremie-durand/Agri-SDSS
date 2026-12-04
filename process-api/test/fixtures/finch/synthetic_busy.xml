@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ows:ExceptionReport xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ows="http://www.opengis.net/ows/1.1" xsi:schemaLocation="http://www.opengis.net/ows/1.1 http://schemas.opengis.net/ows/1.1.0/owsExceptionReport.xsd" version="1.0.0">
+    <ows:Exception exceptionCode="ServerBusy" locator="">
+        <ows:ExceptionText>Maximum number of parallel running processes reached. Please try later.</ows:ExceptionText>
+    </ows:Exception>
+</ows:ExceptionReport>

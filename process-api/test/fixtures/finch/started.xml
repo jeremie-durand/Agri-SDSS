@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wps:ExecuteResponse xmlns:wps="http://www.opengis.net/wps/1.0.0" xmlns:ows="http://www.opengis.net/ows/1.1" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.opengis.net/wps/1.0.0 ../wpsExecute_response.xsd" service="WPS" version="1.0.0" xml:lang="en-US" serviceInstance="http://localhost:5000/wps?request=GetCapabilities&amp;amp;service=WPS" statusLocation="https://pavics.ouranos.ca/wpsoutputs/finch/25506b94-ecd7-11f1-a7dd-0242ac120004.xml">
+    <wps:Process wps:processVersion="0.1">
+        <ows:Identifier>average_polygon</ows:Identifier>
+        <ows:Title>Average over one or more polygons</ows:Title>
+        <ows:Abstract>Return the average of the data within each polygons, taking into account partial overlaps and holes, for each input dataset as well as the time range selected.</ows:Abstract>
+	</wps:Process>
+    <wps:Status creationTime="2026-11-30T16:00:25Z">
+        <wps:ProcessStarted percentCompleted="5">Processing started</wps:ProcessStarted>
+	</wps:Status>
+</wps:ExecuteResponse>

@@ -55,8 +55,9 @@ WORKDIR /app
 
 # requirements.txt lives at opengeo-ai-assistant/ root (not inside container-app/)
 COPY --from=source /src/opengeo-ai-assistant/requirements.txt .
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt && \
+RUN --mount=type=bind,source=chatbot/constraints-chatbot.txt,target=/tmp/constraints-chatbot.txt \
+    pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir -r requirements.txt -c /tmp/constraints-chatbot.txt && \
     pip uninstall -y pip
 
 # Copy all app code from container-app/ (*.py, *.json, agents/, geoint/)

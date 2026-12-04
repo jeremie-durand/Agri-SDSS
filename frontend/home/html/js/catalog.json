@@ -343,10 +343,10 @@
       "icon": "OU",
       "org": "Ouranos — PAVICS",
       "description": {
-        "fr": "Sorties de simulations climatiques et données observationnelles de la plateforme PAVICS, accessibles via OPeNDAP. Fournit des données historiques (ERA5-Land, RDRSv2.1, CMIP6) pour l'entraînement des modèles à long terme et les projections climatiques futures.",
-        "en": "Climate simulation outputs and observational data from the PAVICS platform, accessed via OPeNDAP. Provides historical climate data (ERA5-Land, RDRSv2.1, CMIP6) for long-term model training and future climate projections."
+        "fr": "Sorties de simulations climatiques et données observationnelles de la plateforme PAVICS, accessibles via OPeNDAP, et indicateurs agroclimatiques calculés à distance par Finch. Fournit des données historiques (ERA5-Land, RDRSv2.1, CaSR v3.2, NRCanMET, CMIP6) pour l'entraînement des modèles à long terme et les projections climatiques futures.",
+        "en": "Climate simulation outputs and observational data from the PAVICS platform, accessed via OPeNDAP, plus agro-climate indicators computed remotely by Finch. Provides historical climate data (ERA5-Land, RDRSv2.1, CaSR v3.2, NRCanMET, CMIP6) for long-term model training and future climate projections."
       },
-      "license": { "label": "CC BY 4.0 / ECCC End-use Licence", "url": "https://pavics.ouranos.ca/" },
+      "license": { "label": "CC BY 4.0 / ECCC End-use Licence / OGL-Canada", "url": "https://pavics.ouranos.ca/" },
       "source": { "label": "pavics.ouranos.ca", "url": "https://pavics.ouranos.ca/", "kind": "service", "formats": ["NetCDF", "OPeNDAP"] },
       "datasets": [
         {
@@ -354,7 +354,7 @@
           "years": { "fr": "Temps réel, historique et prévisionnel", "en": "Real-time, historical and forecast" },
           "formats": [ { "label": "NetCDF", "tag": "nc" } ],
           "match": [
-            { "api": "process", "idPattern": "^(weather-timeseries|climate-timeseries|climate-indicators)$" }
+            { "api": "process", "idPattern": "^(weather-timeseries|climate-timeseries|climate-indicators|pavics-indicators)$" }
           ]
         }
       ]
