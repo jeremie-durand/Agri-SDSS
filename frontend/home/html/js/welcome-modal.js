@@ -1,7 +1,6 @@
 // welcome-modal.js — first-visit welcome popup, shown once per browser.
-// Self-contained (injects its own styles + DOM) so it looks consistent across
-// map.html, index.html, and data.html regardless of which stylesheet each
-// page loads.
+// Self-contained (injects its own styles + DOM) so it looks consistent on
+// every home page that loads it, regardless of which stylesheet each page loads.
 (function () {
     var SEEN_KEY = 'sdss-welcome-seen';
     var ISSUES_URL = 'https://github.com/jeremie-durand/Agri-SDSS/issues';
