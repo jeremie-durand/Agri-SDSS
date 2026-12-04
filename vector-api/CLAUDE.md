@@ -178,28 +178,14 @@ The image is `ghcr.io/developmentseed/tipg`, currently Python 3.14. Inside
   the 253 real collections (1 CPU) it takes 16–17 s, as long as the cold
   first `/parquet/collections` did (16.9 s; now about 15 ms). Stopping the
   container mid warm-up shuts down in about 0.1 s.
-- The schema cache (`_schema_cache`) keeps each collection's columns,
-  id/geometry/binary columns, feature count and bbox until `/invalidate`
-  drops it (#318). gis-pipeline overwrites `<id>.parquet` on re-ingestion and
-  then POSTs `/invalidate`, so the next request reads the new file. Before
-  #318 a stale `binary_columns` entry made DuckDB reject the `EXCLUDE` (Binder
-  Error): items answered 500 and single items 404. The entry is popped under
-  `_cache_lock`, never `self._lock`, so `/invalidate` does not wait behind an
-  in-memory query; the store runs under `self._lock`, so the two do not
-  exclude each other. The lock-free fast path reads the entry with a single
-  `get()`: a membership test then a read can raise `KeyError` (500) when the
-  pop lands between them. These cases still need
-  `docker compose restart vector-api`
-  (then `docker compose restart home`) after an ingestion:
-  - tables without geometry: gis-pipeline writes their Parquet file but never
-    notifies vector-api;
-  - a failed `.duckdb` build: gis-pipeline sends no `/invalidate`;
-  - a failed notification (`materialize_trigger_notify_failed`): the build
-    succeeded but the POST did not reach vector-api;
-  - a Parquet file replaced by hand without `/invalidate` or
-    `scripts/build_duckdb_spatial_index.py`;
-  - a schema scan already running when `/invalidate` arrives, which can store
-    the old schema again (rare: it has to overlap the re-ingestion).
+- The schema cache (`_schema_cache`) is kept until `/invalidate` drops it.
+  The drop runs under `_cache_lock`, not `self._lock`, so `/invalidate` never
+  waits behind an in-memory query. The lock-free lookup must stay a single
+  `get()`: a membership test followed by a read raises `KeyError` when the
+  drop lands in between. A collection stays stale until a restart when
+  gis-pipeline sends no `/invalidate`: tables without geometry, a failed
+  `.duckdb` build or notification, `VECTOR_API_URL` unset, or a file replaced
+  by hand. See [docs/DEPLOYMENT.md](../docs/DEPLOYMENT.md) (section 8, step 7).
 
   A schema whose bbox scan raised (for example `OutOfMemoryException` under a
   low `DUCKDB_MEMORY_LIMIT`) is not cached: that request serves the collection
@@ -218,8 +204,6 @@ The image is `ghcr.io/developmentseed/tipg`, currently Python 3.14. Inside
 - Lock rules that keep this deadlock-free:
   - `_cache_lock` guards only the cache dicts, including the identity check
     `_run_materialized` makes while holding a connection lock.
-    `invalidate_materialized()` also pops the `_schema_cache` entry under it,
-    only to avoid waiting on `self._lock`; it does not exclude the store.
   - A connection is popped from the cache under `_cache_lock`, and then closed
     under its own lock with `_cache_lock` released. Never hold `_cache_lock`
     while waiting for a connection lock.
