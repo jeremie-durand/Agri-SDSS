@@ -297,9 +297,9 @@ class DuckDBManager:
         # connection requires serialised access.
         self._lock = threading.Lock()
         # Schema cache: collection_id -> ParquetSchemaInfo.
-        # Parquet files are immutable so entries never need invalidation.
-        # Filled at start-up by warm_schema_cache() and on any later miss;
-        # protected by self._lock.
+        # gis-pipeline overwrites <id>.parquet on re-ingestion, then calls
+        # /invalidate, which drops the entry (invalidate_materialized()).
+        # Filled at start-up by warm_schema_cache() and on any later miss.
         self._schema_cache: Dict[str, ParquetSchemaInfo] = {}
         # Lazily-opened read-only connections to materialized, RTree-indexed
         # collections (see materialize.py), in least-recently-used order and
@@ -321,6 +321,10 @@ class DuckDBManager:
         # _raw_parquet_checked. Separate from
         # self._lock, which is held for whole queries on the in-memory
         # connection and would make every cache lookup wait behind them.
+        # invalidate_materialized() also pops _schema_cache entries under it,
+        # only so as not to wait on self._lock: the store in
+        # get_parquet_schema() runs under self._lock, so the two do not
+        # exclude each other.
         self._cache_lock = threading.Lock()
         self._query_slots = threading.BoundedSemaphore(self.max_queries)
         self._warned_position_collisions: set[str] = set()
@@ -726,22 +730,25 @@ class DuckDBManager:
             )
 
     def invalidate_materialized(self, collection_id: str) -> bool:
-        """Drop any cached materialized connection/failure state for a collection.
+        """Drop a collection's cached connection, failure state and schema.
 
         Called after an external rebuild (the manual CLI script or
-        gis-pipeline's automatic trigger) swaps in a fresh .duckdb file, so
-        the next request re-opens it instead of continuing to serve a stale
-        cached connection. Safe to call even if nothing was cached yet.
+        gis-pipeline's automatic trigger) swaps in a fresh .parquet and
+        .duckdb file, so the next request re-opens the connection and
+        computes the schema from the current file. Safe to call even if
+        nothing was cached yet.
 
         Args:
             collection_id: The collection identifier.
 
         Returns:
             True if a cached connection was found and closed, False otherwise.
+            A dropped schema does not change this value.
         """
         with self._cache_lock:
             self._failed_materialized.discard(collection_id)
             self._raw_parquet_checked.discard(collection_id)
+            self._schema_cache.pop(collection_id, None)
             entry = self._materialized_conns.pop(collection_id, None)
 
         if entry is None:
@@ -756,9 +763,9 @@ class DuckDBManager:
     def get_parquet_schema(self, collection_id: str) -> ParquetSchemaInfo:
         """Get schema information for a Parquet file.
 
-        Results are cached per collection_id for the lifetime of the process,
-        except a schema whose bbox scan failed: it is returned with bbox None
-        and computed again on the next call.
+        Results are cached per collection_id until invalidate_materialized()
+        drops them, except a schema whose bbox scan failed: it is returned
+        with bbox None and computed again on the next call.
 
         Args:
             collection_id: The collection identifier.
@@ -774,11 +781,11 @@ class DuckDBManager:
             - feature_count: Total number of features
             - bbox: Bounding box [minx, miny, maxx, maxy] if spatial
         """
-        # Fast path: return cached schema without acquiring the lock.
-        # Dict reads are thread-safe in CPython due to the GIL, and the
-        # worst case is a redundant recomputation on the very first request.
-        if collection_id in self._schema_cache:
-            return self._schema_cache[collection_id]
+        # Fast path without a lock. A single get(): invalidate_materialized()
+        # can pop the entry between a membership test and a read.
+        cached = self._schema_cache.get(collection_id)
+        if cached is not None:
+            return cached
 
         schema, bbox_failed = self._compute_parquet_schema(collection_id)
         if bbox_failed:

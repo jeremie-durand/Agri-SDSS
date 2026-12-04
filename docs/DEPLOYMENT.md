@@ -624,7 +624,15 @@ docker compose run --rm \
   python3 /tmp/build_duckdb_spatial_index.py --collection <collection_id>
 ```
 
-The script builds into `<collection_id>.duckdb.new`, atomically renames it over `<collection_id>.duckdb`, and notifies `vector-api`'s `/invalidate` endpoint so it drops any cached connection and picks up the fresh file on the next request — no restart needed. If `vector-api` is unreachable when the script runs, it prints a warning and `docker compose restart vector-api` remains available as a manual fallback.
+The script builds into `<collection_id>.duckdb.new`, atomically renames it over `<collection_id>.duckdb`, and notifies `vector-api`'s `/invalidate` endpoint so it drops any cached connection and schema and picks up the fresh file on the next request — no restart needed. If `vector-api` is unreachable when the script runs, it prints a warning and `docker compose restart vector-api` remains available as a manual fallback.
+
+The `/invalidate` notification also refreshes the collection's columns, feature count and extent, so a re-ingested spatial collection needs no `vector-api` restart. These cases still need `docker compose restart vector-api`, then `docker compose restart home`, after an ingestion:
+
+- tables without geometry: gis-pipeline writes their Parquet file but does not notify `vector-api`;
+- a failed `.duckdb` build: gis-pipeline logs `materialize_trigger_build_failed` and sends no notification;
+- a failed notification: gis-pipeline logs `materialize_trigger_notify_failed` (the build succeeded, but `vector-api` was not reached);
+- a Parquet file replaced by hand without running the build script above;
+- a schema scan already running when the notification arrives, which can keep the old schema (rare: it has to overlap the re-ingestion).
 
 To confirm indexing is working and didn't change results, compare a bbox filter before and after:
 

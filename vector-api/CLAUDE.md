@@ -178,18 +178,35 @@ The image is `ghcr.io/developmentseed/tipg`, currently Python 3.14. Inside
   the 253 real collections (1 CPU) it takes 16–17 s, as long as the cold
   first `/parquet/collections` did (16.9 s; now about 15 ms). Stopping the
   container mid warm-up shuts down in about 0.1 s.
-- The schema cache (`_schema_cache`) is never cleared. The code assumes
-  Parquet files are immutable, but gis-pipeline overwrites `<id>.parquet` on
-  re-ingestion, so feature count, bbox and detected columns stay stale until a
-  restart. `/invalidate` does not clear it. If the new file drops or renames
-  a binary column, the cached `binary_columns` still names it, DuckDB rejects
-  the `EXCLUDE` (Binder Error), and items answer 500 and single items 404
-  until a restart. A schema whose bbox scan raised
-  (for example `OutOfMemoryException` under a low `DUCKDB_MEMORY_LIMIT`) is
-  not cached: that request serves the collection without an extent, and the
-  next one computes the schema again. This applies to any DuckDB error, so a
-  bbox scan that always fails (a `geometry` column that is not a geometry
-  type) is re-run and logged on every request for that collection.
+- The schema cache (`_schema_cache`) keeps each collection's columns,
+  id/geometry/binary columns, feature count and bbox until `/invalidate`
+  drops it (#318). gis-pipeline overwrites `<id>.parquet` on re-ingestion and
+  then POSTs `/invalidate`, so the next request reads the new file. Before
+  #318 a stale `binary_columns` entry made DuckDB reject the `EXCLUDE` (Binder
+  Error): items answered 500 and single items 404. The entry is popped under
+  `_cache_lock`, never `self._lock`, so `/invalidate` does not wait behind an
+  in-memory query; the store runs under `self._lock`, so the two do not
+  exclude each other. The lock-free fast path reads the entry with a single
+  `get()`: a membership test then a read can raise `KeyError` (500) when the
+  pop lands between them. These cases still need
+  `docker compose restart vector-api`
+  (then `docker compose restart home`) after an ingestion:
+  - tables without geometry: gis-pipeline writes their Parquet file but never
+    notifies vector-api;
+  - a failed `.duckdb` build: gis-pipeline sends no `/invalidate`;
+  - a failed notification (`materialize_trigger_notify_failed`): the build
+    succeeded but the POST did not reach vector-api;
+  - a Parquet file replaced by hand without `/invalidate` or
+    `scripts/build_duckdb_spatial_index.py`;
+  - a schema scan already running when `/invalidate` arrives, which can store
+    the old schema again (rare: it has to overlap the re-ingestion).
+
+  A schema whose bbox scan raised (for example `OutOfMemoryException` under a
+  low `DUCKDB_MEMORY_LIMIT`) is not cached: that request serves the collection
+  without an extent, and the next one computes the schema again. This applies
+  to any DuckDB error, so a bbox scan that always fails (a `geometry` column
+  that is not a geometry type) is re-run and logged on every request for that
+  collection.
 - DuckDB connections are not thread-safe. In-memory queries go through
   `_fetchone`/`_fetchall`, which hold `self._lock`. Materialized queries go
   only through `_run_materialized(collection_id, work)`; never use the pair
@@ -201,6 +218,8 @@ The image is `ghcr.io/developmentseed/tipg`, currently Python 3.14. Inside
 - Lock rules that keep this deadlock-free:
   - `_cache_lock` guards only the cache dicts, including the identity check
     `_run_materialized` makes while holding a connection lock.
+    `invalidate_materialized()` also pops the `_schema_cache` entry under it,
+    only to avoid waiting on `self._lock`; it does not exclude the store.
   - A connection is popped from the cache under `_cache_lock`, and then closed
     under its own lock with `_cache_lock` released. Never hold `_cache_lock`
     while waiting for a connection lock.
@@ -339,8 +358,8 @@ The image is `ghcr.io/developmentseed/tipg`, currently Python 3.14. Inside
   `<id>.duckdb`. Do not rename it without changing
   `materialize_trigger.py`.
 - `/invalidate` is reachable without authentication through the public proxy.
-  It is idempotent and only forces a reopen, but do not add anything
-  destructive behind it.
+  It is idempotent and only forces a reopen and a schema recompute, but do
+  not add anything destructive behind it.
 
 ## Internationalization
 
