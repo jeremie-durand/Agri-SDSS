@@ -141,22 +141,24 @@ graph TD
 
 **Key Features**:
 
-- Geometry column with SRID constraint (e.g., EPSG:4326)
-- Primary key (gid) for fast lookups
-- JSONB column for flexible metadata
-- Spatial index for neighbor queries
-- Timestamp tracking (datetime column)
+- Geometry column typed by geopandas, with the layer's SRID (EPSG:4326 by default)
+- `gid` as a `bigint` NOT NULL primary key, added after the insert so TiPg detects it
+- GIST spatial index `idx_<table>_geometry`, created with the table
+- Attribute columns keep the source layer's columns. Integer and float fields
+  of file layers are cast to `Int64`/`float64` first (`apply_source_dtypes`),
+  then the types come from `VectorSqlTypes` in `services/mapping.py`. No
+  `datetime` or `metadata` column is added.
 
-**Table Schema Example**:
+**Table Schema Example** (a point layer with two attributes; the full type
+table is in [docs/data/postgis_schema.md](../../docs/data/postgis_schema.md#attribute-types)):
 
 ```sql
 CREATE TABLE my_dataset (
-    gid INTEGER PRIMARY KEY,
-    geometry geometry(Geometry, 4326) NOT NULL,
-    datetime TIMESTAMP WITH TIME ZONE,
-    metadata JSONB,
-    other_attributes TEXT,
-    ...
+    name TEXT,
+    year BIGINT,
+    geometry geometry(POINT, 4326),
+    gid BIGINT NOT NULL,
+    CONSTRAINT my_dataset_pkey PRIMARY KEY (gid)
 );
 
 CREATE INDEX idx_my_dataset_geometry ON my_dataset USING GIST(geometry);

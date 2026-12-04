@@ -2,12 +2,18 @@ import json
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import duckdb
 import geopandas as gpd
 import pandas as pd
 import pyarrow.parquet as pq
 import pytest
 from gis_pipeline.core.config import Config
 from gis_pipeline.modules.db.duckdb_utils import DuckDBManager
+from gis_pipeline.modules.db.materialize import (
+    MATERIALIZED_TABLE_NAME,
+    materialize_collection,
+)
+from shapely.geometry import Point
 
 
 @pytest.fixture(autouse=True)
@@ -573,3 +579,75 @@ def test_finalize_chunked_geoparquet_raises_when_no_chunks_staged(
 
     with pytest.raises(RuntimeError, match="No staged chunk files"):
         DuckDBManager.finalize_chunked_geoparquet("my_table")
+
+
+@pytest.mark.unit
+def test_geoparquet_and_materialized_types_follow_pandas(tmp_path, monkeypatch):
+    """The types postgis_schema.md documents for GeoParquet and the .duckdb file.
+
+    The columns are what ingestion produces: apply_source_dtypes casts every
+    integer field to nullable Int64 and every float field to float64.
+    """
+    monkeypatch.setattr(
+        "gis_pipeline.modules.db.duckdb_utils.Config.DUCKDB_DATA_DIR", str(tmp_path)
+    )
+    layer = gpd.GeoDataFrame(
+        {
+            "gid": pd.Series([1, 2], dtype="int64"),
+            "count": pd.Series([1, None], dtype="Int64"),
+            "no_count": pd.Series([None, None], dtype="Int64"),
+            "share": [0.5, 1.0],
+            "no_share": [float("nan"), float("nan")],
+            "active": [True, False],
+            "label": ["a", "b"],
+            "observed": pd.to_datetime(["2024-01-01", "2024-06-01"], utc=True),
+            "empty": pd.Series([None, None], dtype=object),
+        },
+        geometry=[Point(-72, 46), Point(-71.9, 46)],
+        crs="EPSG:4326",
+    )
+
+    DuckDBManager.save_gdf_to_geoparquet(gdf=layer, output_file_name="layer")
+    parquet_path = tmp_path / "layer.parquet"
+    schema = pq.read_schema(parquet_path)
+    geo = json.loads(schema.metadata[b"geo"])
+    materialize_collection(parquet_path, tmp_path / "layer.duckdb")
+    with duckdb.connect(str(tmp_path / "layer.duckdb"), read_only=True) as conn:
+        duckdb_types = dict(
+            conn.execute(
+                "SELECT column_name, data_type FROM information_schema.columns "
+                "WHERE table_name = ?",
+                [MATERIALIZED_TABLE_NAME],
+            ).fetchall()
+        )
+        index_sql = conn.execute("SELECT sql FROM duckdb_indexes()").fetchall()
+
+    assert {field.name: str(field.type) for field in schema} == {
+        "gid": "int64",
+        "count": "int64",
+        "no_count": "int64",
+        "share": "double",
+        "no_share": "double",
+        "active": "bool",
+        "label": "large_string",
+        "observed": "timestamp[us, tz=UTC]",
+        "empty": "null",
+        "geometry": "binary",
+    }
+    assert "version" in geo
+    assert geo["primary_column"] == "geometry"
+    assert geo["columns"]["geometry"]["encoding"] == "WKB"
+    assert geo["columns"]["geometry"]["geometry_types"] == ["Point"]
+    assert duckdb_types == {
+        "gid": "BIGINT",
+        "count": "BIGINT",
+        "no_count": "BIGINT",
+        "share": "DOUBLE",
+        "no_share": "DOUBLE",
+        "active": "BOOLEAN",
+        "label": "VARCHAR",
+        "observed": "TIMESTAMP WITH TIME ZONE",
+        "empty": '"NULL"',
+        "geometry": "GEOMETRY",
+    }
+    assert any("USING RTREE (geometry)" in sql for (sql,) in index_sql)
