@@ -68,15 +68,15 @@ test("fetchGdd uses the Finch value when pavics-indicators succeeds", async () =
 });
 
 test("fetchGdd falls back to climate-indicators when Finch fails", async () => {
-  const outage = new Error("Finch, run by Ouranos, is not starting computations");
+  const failure = new Error("The PAVICS remote computation service (Finch) did not finish in time.");
   const { run, calls } = fakeRunner({
-    "pavics-indicators": outage,
+    "pavics-indicators": failure,
     "climate-indicators": { value: { properties: { result: { total_gdd: 1790.2, daily_gdd: [0, 4.2] } } } },
   });
   let reported = null;
   const result = await fetchGdd(run, GEOM, "2025", (e) => { reported = e; });
   assert.deepEqual(result, { value: 1790.2, source: "local" });
-  assert.equal(reported, outage);
+  assert.equal(reported, failure);
   const local = calls[1].body.inputs;
   assert.equal(calls[1].processId, "climate-indicators");
   assert.equal(local.location_type, "point");

@@ -84,9 +84,7 @@ class FakeFinch:
         n = len(self.steps)
         base = f"https://pavics.ouranos.ca/wpsoutputs/finch/job-{n}"
         return FinchStepResult(
-            process,
-            f"{base}.xml",
-            {"output": f"{base}/out", "output_log": f"{base}/log"},
+            process, {"output": f"{base}/out", "output_log": f"{base}/log"}
         )
 
     def download_csv(self, url: str, deadline: float) -> str:
@@ -496,7 +494,6 @@ def test_provenance_lists_every_step_in_order(
     ]
     assert provenance["steps"][0] == {
         "process": "subset_gridpoint",
-        "status_url": "https://pavics.ouranos.ca/wpsoutputs/finch/job-1.xml",
         "outputs": {
             "output": "https://pavics.ouranos.ca/wpsoutputs/finch/job-1/out",
             "output_log": "https://pavics.ouranos.ca/wpsoutputs/finch/job-1/log",
