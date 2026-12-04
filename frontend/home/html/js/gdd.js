@@ -2,6 +2,19 @@
 // pavics-indicators rejects an end date later than today minus this lag.
 export const ERA5_LAND_LAG_DAYS = 90;
 export const GDD_BASE_DEGC = 5;
+// Annual base-5 totals on Quebec farmland fall well inside this band. A Finch
+// value outside it means its result was misread: kelvin taken as °C, or a
+// single month or partial period taken as the year.
+export const GDD_PLAUSIBLE_MIN = 500;
+export const GDD_PLAUSIBLE_MAX = 4000;
+
+export class ImplausibleGddError extends Error {
+    constructor(value) {
+        super("implausible Finch growing degree days: " + value);
+        this.name = "ImplausibleGddError";
+        this.value = value;
+    }
+}
 
 export function gddYear(today) {
     const lastAvailable = new Date(today.getTime() - ERA5_LAND_LAG_DAYS * 86400000);
@@ -57,18 +70,17 @@ function _localBody(geom, year) {
     };
 }
 
-// Tries pavics-indicators (Finch on PAVICS) first; when it fails, computes the
-// same total locally with climate-indicators. Resolves to { value, source }
-// with source "finch" or "local", to null when onFallback returns false, or
-// throws the local error.
+// Tries pavics-indicators (Finch on PAVICS) first; when it fails or gives no
+// plausible total, computes the same total locally with climate-indicators.
+// Resolves to { value, source } with source "finch" or "local", to null when
+// onFallback returns false, or throws the local error.
 export async function fetchGdd(runJob, geom, year, onFallback) {
     try {
         const data = await runJob("pavics-indicators", _finchBody(geom, year));
         const feature = data.value || data;
-        return {
-            value: pickGddValue(feature && feature.properties && feature.properties.values, year),
-            source: "finch",
-        };
+        const value = pickGddValue(feature && feature.properties && feature.properties.values, year);
+        if (!(value >= GDD_PLAUSIBLE_MIN && value <= GDD_PLAUSIBLE_MAX)) throw new ImplausibleGddError(value);
+        return { value: value, source: "finch" };
     } catch (finchError) {
         if (onFallback && onFallback(finchError) === false) return null;
     }

@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { fetchGdd, gddYear, pickGddValue, ringCentre } from "../html/js/gdd.js";
+import {
+  fetchGdd,
+  GDD_PLAUSIBLE_MAX,
+  GDD_PLAUSIBLE_MIN,
+  gddYear,
+  ImplausibleGddError,
+  pickGddValue,
+  ringCentre,
+} from "../html/js/gdd.js";
 
 test("gddYear in early January skips the year ERA5-Land does not cover yet", () => {
   assert.equal(gddYear(new Date(2027, 0, 5)), "2025");
@@ -113,3 +121,39 @@ test("fetchGdd skips the local run when onFallback returns false", async () => {
   assert.equal(await fetchGdd(run, GEOM, "2025", () => false), null);
   assert.deepEqual(calls.map((c) => c.processId), ["pavics-indicators"]);
 });
+
+const LOCAL_OK = { value: { properties: { result: { total_gdd: 1790.2, daily_gdd: [0, 4.2] } } } };
+
+function finchAnswer(value) {
+  return { value: { properties: { values: [{ period_start: "2025-01-01", value }] } } };
+}
+
+for (const [label, finchValue] of [
+  ["a kelvin-sized total", 98000],
+  ["a negative total", -12],
+  ["a zero total", 0],
+  ["a January-sized total", 3.2],
+  ["a total just under the plausible minimum", GDD_PLAUSIBLE_MIN - 0.1],
+  ["no value for the year", null],
+]) {
+  test(`fetchGdd falls back to climate-indicators when Finch gives ${label}`, async () => {
+    const { run, calls } = fakeRunner({
+      "pavics-indicators": finchAnswer(finchValue),
+      "climate-indicators": LOCAL_OK,
+    });
+    let reported = null;
+    const result = await fetchGdd(run, GEOM, "2025", (e) => { reported = e; });
+    assert.deepEqual(result, { value: 1790.2, source: "local" });
+    assert.ok(reported instanceof ImplausibleGddError);
+    assert.equal(reported.value, finchValue);
+    assert.deepEqual(calls.map((c) => c.processId), ["pavics-indicators", "climate-indicators"]);
+  });
+}
+
+for (const bound of [GDD_PLAUSIBLE_MIN, GDD_PLAUSIBLE_MAX]) {
+  test(`fetchGdd keeps a Finch total of ${bound}, at the edge of the plausible band`, async () => {
+    const { run } = fakeRunner({ "pavics-indicators": finchAnswer(bound) });
+    const result = await fetchGdd(run, GEOM, "2025", () => assert.fail("no fallback expected"));
+    assert.deepEqual(result, { value: bound, source: "finch" });
+  });
+}

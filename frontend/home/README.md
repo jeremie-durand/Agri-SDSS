@@ -218,9 +218,10 @@ fetches `…/results` and resolves to the same body as a sync call. A failed job
 stops after 35 min. A `429`, `502`, `503` or `504` while polling is retried
 (after `Retry-After` when given), since the job keeps running. A sync `200`
 answer is returned as is. Water, pedo, field-match and precipitation
-(`msc-observations`) calls stay synchronous. When `pavics-indicators` fails, the
-growing degree days auto-fill falls back to `climate-indicators` (sync only)
-at the parcel centre, through the same `runProcessJob`.
+(`msc-observations`) calls stay synchronous. When `pavics-indicators` fails, or
+returns no growing degree days total in 500–4000 °C·d, the auto-fill falls back to
+`climate-indicators` (sync only) at the parcel centre, through the same
+`runProcessJob`.
 
 ---
 

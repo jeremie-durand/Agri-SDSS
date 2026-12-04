@@ -35,7 +35,7 @@ docker compose logs -f process-worker                     # "ready", claimed, fi
 | `weather-timeseries` | ERA5-Land / RDRSv2.1 (CaSR v2.1) daily timeseries (PAVICS/Ouranos) |
 | `climate-timeseries` | CMIP6 ESPO-G6-R2 projections (26 models, 1950–2100) |
 | `climate-indicators` | Agronomic indicators: GDD, frost days, heat stress, precipitation |
-| `pavics-indicators` | Agro-climate indicators (xclim) computed by Finch on PAVICS, with per-step provenance — [spec](docs/PAVICS_INDICATORS_SPECS.md) |
+| `pavics-indicators` | **Experimental.** Agro-climate indicators (xclim) computed by Finch on PAVICS, with per-step provenance — [spec](docs/PAVICS_INDICATORS_SPECS.md) |
 | `msc-observations` | MSC GeoMet climate-daily and SWOB real-time station data |
 | `som-predict-soil` | Soil Organic Matter prediction for field parcels (RandomForest on GEE features) |
 | `water-distance` | Geodesic distance from a parcel to the nearest GRHQ water feature |

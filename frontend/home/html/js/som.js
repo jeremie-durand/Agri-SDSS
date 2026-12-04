@@ -2,7 +2,7 @@ import { map, somContext, somChartInstance, setSomChartInstance, vectorState, la
 import { bboxAreaHa, apiFetch, runProcessJob } from './utils.js';
 import { somRasterUrl } from './config.js';
 import { resetFlowpathPanel } from './flowpath.js';
-import { fetchGdd, gddYear, ringCentre } from './gdd.js';
+import { fetchGdd, gddYear, ImplausibleGddError, ringCentre } from './gdd.js';
 import { awaitsExactOutline, bdppadOutlineFor, parcelNdviItem, initVegetationTab, showVegetationTab, resetVegetationPanel } from './vegetation.js';
 
 function _tL() { return (window.T && window.T[window.lang]) || {}; }
@@ -1334,7 +1334,10 @@ export async function somAutoGenGdd() {
         var year = gddYear(new Date());
         var gdd = await fetchGdd(runProcessJob, geom, year, function(finchError) {
             if (run !== somGddRun) return false;
-            status.textContent = tLang['som-gdd-fallback-running'] + ' (' + finchError.message + ')';
+            var reason = finchError instanceof ImplausibleGddError
+                ? tLang['som-gdd-finch-implausible']
+                : finchError.message;
+            status.textContent = tLang['som-gdd-fallback-running'] + ' (' + reason + ')';
         });
         if (run !== somGddRun) return;
         var value = gdd.value;

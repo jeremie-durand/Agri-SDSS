@@ -20,7 +20,7 @@ Dockerfile's `i18n` build stage compiles the catalogs.
 | `weather-timeseries` | `weather_timeseries.py` | PAVICS THREDDS | [docs/CLIMATE_WEATHER_SPECS.md](docs/CLIMATE_WEATHER_SPECS.md) |
 | `climate-timeseries` | `climate_timeseries.py` | PAVICS THREDDS (CMIP6) | same |
 | `climate-indicators` | `climate_indicators.py` | PAVICS THREDDS | same |
-| `pavics-indicators` | `pavics_indicators.py` | PAVICS Finch (WPS 1.0) | [docs/PAVICS_INDICATORS_SPECS.md](docs/PAVICS_INDICATORS_SPECS.md) |
+| `pavics-indicators` | `pavics_indicators.py` | PAVICS Finch (WPS 1.0), experimental until a live run passes | [docs/PAVICS_INDICATORS_SPECS.md](docs/PAVICS_INDICATORS_SPECS.md) |
 | `msc-observations` | `msc_observations.py` | MSC GeoMet | [docs/MSC_OBSERVATIONS_QUERY_SPECS.md](docs/MSC_OBSERVATIONS_QUERY_SPECS.md) |
 | `som-predict-soil` | `som_predict_soil.py` | local Parquet + PostGIS | [docs/SOM_PREDICT_SOIL_SPECS.md](docs/SOM_PREDICT_SOIL_SPECS.md) |
 | `water-distance` | `water_distance.py` | PostGIS (GRHQ) | [docs/WATER_DISTANCE_SPECS.md](docs/WATER_DISTANCE_SPECS.md) |

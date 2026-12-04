@@ -57,6 +57,13 @@ def processor(backend: MagicMock) -> PavicsIndicatorsProcessor:
 
 
 @pytest.mark.unit
+def test_description_flags_the_process_experimental_until_a_live_run() -> None:
+    description = PROCESS_METADATA["description"]
+    assert description["en"].startswith("Experimental: ")
+    assert description["fr"].startswith("Expérimental : ")
+
+
+@pytest.mark.unit
 def test_description_declares_both_execution_modes() -> None:
     assert PROCESS_METADATA["id"] == "pavics-indicators"
     assert PROCESS_METADATA["jobControlOptions"] == ["sync-execute", "async-execute"]

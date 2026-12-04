@@ -24,6 +24,7 @@ PROCESS_METADATA: dict[str, Any] = {
     },
     "description": {
         "en": (
+            "Experimental: not yet validated against a live Finch run. "
             "Computes an agro-climate indicator (xclim, run by the Finch service of "
             "PAVICS/Ouranos next to the THREDDS data) for a location, dataset and "
             "period, and returns one value per period with the units and the "
@@ -40,6 +41,7 @@ PROCESS_METADATA: dict[str, Any] = {
             "async execution (Prefer: respond-async)."
         ),
         "fr": (
+            "Expérimental : pas encore validé par une exécution réelle sur Finch. "
             "Calcule un indicateur agroclimatique (xclim, exécuté par le service "
             "Finch de PAVICS/Ouranos à côté des données THREDDS) pour un lieu, un "
             "jeu de données et une période, et retourne une valeur par période "

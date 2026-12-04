@@ -13,10 +13,12 @@ units and the provenance of every remote step. No credentials are needed.
 The locally computed indicators (`climate-indicators`) and the PAVICS
 timeseries are in [CLIMATE_WEATHER_SPECS.md](CLIMATE_WEATHER_SPECS.md).
 
-> **Live run pending.** The process is covered by mocked tests only. The
-> end-to-end run on PAVICS Finch, the CSV layout of `average_polygon` and
-> rotated-pole outputs, and the units listed below are still to be confirmed
-> by a live run.
+> **Experimental: live run pending.** The process is covered by mocked tests
+> only, and its description says so. The end-to-end run on PAVICS Finch, the
+> CSV layout of `average_polygon` and rotated-pole outputs, and the units
+> listed below are still to be confirmed by a live run. Until then the map's
+> growing degree days button discards a missing Finch total or one outside
+> 500–4000 °C·d and uses `climate-indicators` instead.
 
 ---
 
