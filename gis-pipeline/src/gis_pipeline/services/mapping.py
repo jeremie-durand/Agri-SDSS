@@ -276,6 +276,8 @@ VECTOR_DATETIME_KINDS: frozenset[str] = frozenset({"datetime64", "datetime"})
 
 # Keyed by (pandas.api.types.infer_dtype kind, dtype name); a None dtype name
 # matches every width of that kind. A kind missing here is stored as TEXT.
+# Floating keys are only "float32" or None: TypeMapper._vector_sql_type sends
+# every other float dtype (nullable Float32 included) to None, as pandas does.
 VECTOR_SQL_TYPE_BY_KIND: dict[tuple[str, str | None], VectorSqlTypes] = {
     ("timedelta64", None): VectorSqlTypes.BIGINT,
     ("floating", "float32"): VectorSqlTypes.REAL,
