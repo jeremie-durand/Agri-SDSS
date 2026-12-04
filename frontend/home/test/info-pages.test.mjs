@@ -154,7 +154,8 @@ test("about page translates every data-i18n key in en and fr", () => {
   assertPageI18nKeysTranslated("about.html");
 });
 
-test("about page mentions crop monitoring in French", () => {
+test("about page mentions crop monitoring in French and English", () => {
   const T = pageDictionary(readPage("about.html"));
   assert.match(Object.values(T.fr).join(" "), /suivi des cultures/);
+  assert.match(Object.values(T.en).join(" "), /crop monitoring/);
 });
