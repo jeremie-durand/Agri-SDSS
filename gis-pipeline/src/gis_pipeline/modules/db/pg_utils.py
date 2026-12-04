@@ -11,10 +11,8 @@ from gis_pipeline.core.config import Config
 from gis_pipeline.core.logging_setup import handle_error
 from gis_pipeline.services.mapping import (
     NamingPatterns,
-    PostgresDataTypes,
     RasterStacColumns,
     SqlAlchemyTypes,
-    VectorPostGISColumns,
 )
 from pydantic import BaseModel
 from shapely.geometry import box
@@ -337,93 +335,6 @@ class TypeMapper:
                 raise ValueError(f"Unknown Postgres type: {pg_type}")
 
         return sqlalchemy_mapping
-
-    @staticmethod
-    def _build_column_mapping_from_gdf(gdf: gpd.GeoDataFrame) -> dict:
-        """
-        Build a Postgres column mapping for all columns found in the GeoDataFrame.
-
-        The mapping process is as follows:
-        - Start from the default STAC-required columns.
-        - Infer types for remaining fields:
-        datetime -> TIMESTAMP WITH TIME ZONE
-        object/dict/list -> JSONB
-        float -> TEXT (safe default)
-        int -> TEXT (safe default)
-
-        Args:
-            gdf: The GeoDataFrame to build the mapping from.
-
-        Returns:
-            A dictionary mapping column names to Postgres data types.
-        """
-        # Create initial mapping
-        mapping = {col.name.lower(): col.value for col in VectorPostGISColumns}
-
-        srid = gdf.crs.to_epsg() if gdf.crs else Config.GLOBAL_CRS
-        mapping["geometry"] = f"geometry(Geometry, {srid})"
-
-        # Normalize incoming column names
-        gdf_cols_normalized = {col.lower(): col for col in gdf.columns}
-
-        # Helper: infer a Postgres type from a pandas series
-        def infer_pg_type(series: pd.Series):
-            dtype = series.dtype
-
-            # Datetime
-            if pd.api.types.is_datetime64_any_dtype(dtype):
-                return PostgresDataTypes.TIMESTAMP_WITH_TIMEZONE.value
-
-            # Integer → TEXT (safe)
-            if pd.api.types.is_integer_dtype(dtype):
-                return PostgresDataTypes.TEXT.value
-
-            # Float → TEXT (safe default)
-            if pd.api.types.is_float_dtype(dtype):
-                return PostgresDataTypes.TEXT.value
-
-            # Object → maybe JSONB ?
-            if pd.api.types.is_object_dtype(dtype):
-                non_null = series.dropna()
-                if non_null.empty:
-                    return PostgresDataTypes.TEXT.value
-
-                # % of values that are dict/list
-                sample = non_null.head(50).tolist()
-                structural = sum(isinstance(x, (dict, list)) for x in sample)
-                proportion = structural / len(sample)
-
-                # >70% looks like actual JSON → use JSONB
-                if proportion >= 0.7:
-                    return PostgresDataTypes.JSONB.value
-
-                return PostgresDataTypes.TEXT.value
-
-            # Fallback
-            return PostgresDataTypes.TEXT.value
-
-        # Infer types for other columns
-        for norm_col, original_col in gdf_cols_normalized.items():
-
-            # Special handling for gid column
-            if norm_col == "gid":
-                # Check if GeoDataFrame has actual gid data (not auto-generated)
-                if "gid" in gdf.columns and not gdf["gid"].isnull().all():
-                    # Use default VectorPostGISColumns.GID config (will disable auto-increment in table creation)
-                    logger.info("Detected existing gid data. Will preserve source IDs.")
-                else:
-                    # Keep default with auto-increment
-                    pass
-                continue
-
-            # Skip other existing defaults
-            if norm_col in mapping:
-                continue
-
-            # Infer other data types
-            mapping[norm_col] = infer_pg_type(gdf[original_col])
-
-        return mapping
 
 
 class SchemaBuilder:
@@ -881,23 +792,11 @@ class PostGISManager:
 
     # --- Shims: delegate to helper classes, preserve patch.object compatibility ---
 
-    @staticmethod
-    def _validate_gid_column(gdf: gpd.GeoDataFrame) -> None:
-        return GIDValidator._validate_gid_column(gdf)
-
     def _ensure_gid_column(self, gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
         return GIDValidator._ensure_gid_column(gdf)
 
-    def _create_sqlalchemy_column(
-        self, col_name: str, sa_config: dict | object
-    ) -> sqlalchemy.Column:
-        return TypeMapper._create_sqlalchemy_column(col_name, sa_config)
-
     def _convert_pg_mapping_to_sqlalchemy(self, pg_mapping: dict) -> dict:
         return TypeMapper._convert_pg_mapping_to_sqlalchemy(pg_mapping)
-
-    def _build_column_mapping_from_gdf(self, gdf: gpd.GeoDataFrame) -> dict:
-        return TypeMapper._build_column_mapping_from_gdf(gdf)
 
     def _create_table_from_mapping(
         self,

@@ -182,15 +182,6 @@ class PostgresDataTypes(Enum):
     POLYGON_4326_UPPER = "geometry(POLYGON, 4326)"
 
 
-class VectorPostGISColumns(Enum):
-    """Columns required in PostGIS for vector data."""
-
-    GID = PostgresDataTypes.INTEGER_PRIMARY_KEY.value
-    GEOMETRY = PostgresDataTypes.GEOMETRY_4326.value
-    DATETIME = PostgresDataTypes.TIMESTAMP_WITH_TIMEZONE.value
-    METADATA = PostgresDataTypes.JSONB.value
-
-
 class RasterStacColumns(Enum):
     """Columns required in PostGIS for raster STAC."""
 
@@ -334,7 +325,6 @@ class NamingPatterns(Enum):
     """Naming convention patterns."""
 
     PATTERN_GDF_NAME = r"[^0-9a-zA-Z_]+"
-    PATTERN_DUCKDB_NAME = r"^[A-Za-z0-9_]+$"
     PATTERN_RASTER_NAME = r"[^0-9a-zA-Z_]+"
     VALID_PG_IDENTIFIER = r"^[A-Za-z_][A-Za-z0-9_]*$"
 
