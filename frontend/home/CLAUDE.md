@@ -191,7 +191,9 @@ nothing for a collection outside its public list), `chatbot-layout.test.mjs`
 it and overrides the upstream full-height containers), `info-pages.test.mjs`
 (`welcome-modal.js` in a sandbox: the popup opens until it is dismissed by
 button, backdrop or Escape, ignores the old per-version key and shows no
-version number) and
+version number; `report-bug.html` shows no version number outside `src` and
+`href` attributes, and every `data-i18n` key it uses exists in `T.en` and
+`T.fr`) and
 `vendored-csp.test.mjs` (no `eval` or `Function` in `html/js/*.min.js`, and
 turf exposes the functions the map calls).
 `make test-all` (CI) runs it. The classic scripts in `html/js` (loaded with a

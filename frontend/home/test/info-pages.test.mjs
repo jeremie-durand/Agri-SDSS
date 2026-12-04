@@ -104,3 +104,44 @@ for (const lang of ["fr", "en"]) {
     assert.doesNotMatch(modal.innerHTML, VERSION_PATTERN);
   });
 }
+
+function readPage(name) {
+  return readFileSync(new URL(`../html/${name}`, import.meta.url), "utf8");
+}
+
+function withoutLinkAttributes(html) {
+  return html.replace(/\s(?:src|href)="[^"]*"/g, "");
+}
+
+function pageDictionary(html) {
+  const literal = html.match(/var T = (\{[\s\S]*?\n {2}\});/);
+  assert.ok(literal, "inline `var T = {...}` dictionary not found");
+  return vm.runInNewContext(`(${literal[1]})`);
+}
+
+function usedI18nKeys(html) {
+  return [...new Set([...html.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1]))];
+}
+
+function assertPageHasNoVersion(name) {
+  assert.doesNotMatch(withoutLinkAttributes(readPage(name)), VERSION_PATTERN);
+}
+
+function assertPageI18nKeysTranslated(name) {
+  const html = readPage(name);
+  const T = pageDictionary(html);
+  const keys = usedI18nKeys(html);
+  assert.ok(keys.length > 0);
+  for (const lang of ["en", "fr"]) {
+    const missing = keys.filter((key) => !(key in T[lang]));
+    assert.deepEqual(missing, [], `keys missing from T.${lang}`);
+  }
+}
+
+test("report-bug page shows no version number", () => {
+  assertPageHasNoVersion("report-bug.html");
+});
+
+test("report-bug page translates every data-i18n key in en and fr", () => {
+  assertPageI18nKeysTranslated("report-bug.html");
+});
