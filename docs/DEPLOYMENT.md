@@ -85,8 +85,8 @@ Edit `.env` and set every value marked below. Leave others at their defaults unl
 > `HOST_PROTOCOL://HOST_URL` — the URL a client will later fetch the COG from. The
 > repo's own `.env.example` ships `HOST_PROTOCOL=https` with `HOST_URL=localhost`,
 > which is fine for a local demo but produces `https://localhost/cog/x.tif` if it
-> is still set that way when `lidar-fetch`, `sentinel-fetch`, or the gis-pipeline
-> COG step runs. That URL is syntactically valid and resolves for nobody, and it
+> is still set that way when `lidar-fetch`, `lidar-flowpath`, `sentinel-fetch`,
+> or the gis-pipeline COG step runs. That URL is syntactically valid and resolves for nobody, and it
 > gets written permanently into the public STAC catalog — arguably worse than a
 > container-local path, which at least looks obviously broken to a client.
 >
@@ -151,8 +151,10 @@ retention and worker polling are set by the `PROCESS_*` variables in
 ### Process worker
 
 `process-worker` runs the async jobs (`Prefer: respond-async` on
-`sentinel-fetch`, `lidar-fetch` and `som-predict-soil`). It uses the process-api
-image with `python -m processes.worker`, mounts the same `./data` volumes, and
+`sentinel-fetch`, `lidar-fetch`, `lidar-flowpath`, `som-predict-soil`,
+`eodag-search`, `vegetation-indices` and `pavics-indicators`). It uses
+the process-api image with `python -m processes.worker`, mounts the same `./data`
+volumes, and
 has no port. Each replica runs one job at a time, each job in its own child
 process:
 
@@ -421,10 +423,10 @@ so the markers must be removed before the next run:
 find ./data/output/raster_cog -name '*.stac.json' -delete
 ```
 
-The next `lidar-fetch` or `sentinel-fetch` execution for a given geometry then
-republishes that item with corrected hrefs. Items whose process is never re-run
-keep the old hrefs; to force the whole catalog, re-run the fetch processes for
-each published geometry.
+The next `lidar-fetch`, `lidar-flowpath` or `sentinel-fetch` execution for a
+given geometry then republishes that item with corrected hrefs. Items whose
+process is never re-run keep the old hrefs; to force the whole catalog, re-run the
+fetch processes for each published geometry.
 
 **gis-pipeline (`demo_collection`) needs its own pass.** Those items come from a
 different codebase with no marker cache, so the sweep above does not touch them.
@@ -622,7 +624,16 @@ docker compose run --rm \
   python3 /tmp/build_duckdb_spatial_index.py --collection <collection_id>
 ```
 
-The script builds into `<collection_id>.duckdb.new`, atomically renames it over `<collection_id>.duckdb`, and notifies `vector-api`'s `/invalidate` endpoint so it drops any cached connection and picks up the fresh file on the next request — no restart needed. If `vector-api` is unreachable when the script runs, it prints a warning and `docker compose restart vector-api` remains available as a manual fallback.
+The script builds into `<collection_id>.duckdb.new`, atomically renames it over `<collection_id>.duckdb`, and notifies `vector-api`'s `/invalidate` endpoint so it drops any cached connection and schema and picks up the fresh file on the next request — no restart needed. If `vector-api` is unreachable when the script runs, it prints a warning and `docker compose restart vector-api` remains available as a manual fallback.
+
+A re-ingested spatial collection therefore needs no `vector-api` restart. These cases still need `docker compose restart vector-api`, then `docker compose restart home`, after an ingestion:
+
+- tables without geometry: gis-pipeline writes their Parquet file but does not notify `vector-api`;
+- a failed `.duckdb` build: gis-pipeline logs `materialize_trigger_build_failed` and sends no notification;
+- a failed notification: gis-pipeline logs `materialize_trigger_notify_failed` (the build succeeded, but `vector-api` was not reached);
+- `VECTOR_API_URL` unset for gis-pipeline: no notification is sent, and the skip is only logged at debug level;
+- a Parquet file replaced by hand without running the build script above;
+- a schema scan already running when the notification arrives, which can keep the old schema (rare: it has to overlap the re-ingestion).
 
 To confirm indexing is working and didn't change results, compare a bbox filter before and after:
 

@@ -5,7 +5,9 @@ uvicorn runs this module (sdss_main:app) instead of fastapi_app:app so that
 /sdss/* routes are available alongside all upstream routes.
 """
 
+import routers.query
 from fastapi_app import app
+from public_collections import gate_feature_lookup
 from sdss_api import router as sdss_router
 from starlette.middleware.cors import CORSMiddleware
 
@@ -43,3 +45,10 @@ def _hoist_cors_to_outermost() -> None:
 
 
 _hoist_cors_to_outermost()
+
+# Upstream's /api/query can fetch any vector-api feature and send its attributes
+# to the LLM; only public collections may be fetched. query.py imported the
+# function by name, so the wrapper replaces that binding.
+routers.query.classify_router_action = gate_feature_lookup(
+    routers.query.classify_router_action
+)

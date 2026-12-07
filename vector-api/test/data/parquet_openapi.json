@@ -134,7 +134,7 @@
     },
     "/parquet/collections/{collection_id}/invalidate": {
       "post": {
-        "description": "Drop any cached materialized connection for a collection.\n\nCalled after an external rebuild (the manual CLI script or gis-pipeline's\nautomatic trigger) swaps in a fresh .duckdb file for this collection, so\nthe next request re-opens it instead of serving stale cached data.\nIdempotent: returns success whether or not anything was cached, and\nregardless of whether collection_id refers to a real collection at all.\n\nArgs:\n    collection_id: The collection identifier.\n\nReturns:\n    Whether a cached connection was found and dropped.",
+        "description": "Drop the cached materialized connection and schema of a collection.\n\nCalled after an external rebuild (the manual CLI script or gis-pipeline's\nautomatic trigger) swaps in a fresh .parquet and .duckdb file for this\ncollection, so the next request re-opens the connection and reads the\ncolumns, feature count and extent from the current file instead of\nserving stale cached data. Idempotent: returns success whether or not\nanything was cached, and regardless of whether collection_id refers to a\nreal collection at all.\n\nArgs:\n    collection_id: The collection identifier.\n\nReturns:\n    Whether a cached connection was found and dropped.",
         "operationId": "invalidate_collection_parquet_collections__collection_id__invalidate_post",
         "parameters": [
           {

@@ -1,5 +1,5 @@
 import { map, vectorState, somContext } from './state.js';
-import { getColorForCollection, apiFetch } from './utils.js';
+import { getColorForCollection, apiFetch, findParcelAtPoint } from './utils.js';
 import { openSomModal } from './som.js';
 import { showHoverHint, hideHoverHint } from './hover-hint.js';
 import { config } from './config.js';
@@ -41,7 +41,8 @@ function buildVectorTileLayer(collectionId, color) {
         if (!parcelBounds) parcelBounds = L.latLng(e.latlng).toBounds(500);
 
         const parcelGeom = { type: 'Polygon', coordinates: [[[parcelBounds.getWest(), parcelBounds.getSouth()], [parcelBounds.getEast(), parcelBounds.getSouth()], [parcelBounds.getEast(), parcelBounds.getNorth()], [parcelBounds.getWest(), parcelBounds.getNorth()], [parcelBounds.getWest(), parcelBounds.getSouth()]]] };
-        const feature = { id: featureId, properties: props, type: 'Feature', geometry: parcelGeom };
+        const feature = { id: featureId, properties: props, type: 'Feature', geometry: parcelGeom, approximate: true,
+            clickPoint: [e.latlng.lng, e.latlng.lat], outlinePending: true };
         const layer = { getBounds: function() { return parcelBounds; } };
 
         // sendFeatureContext(collectionId, feature, center);
@@ -54,16 +55,20 @@ function buildVectorTileLayer(collectionId, color) {
         apiFetch('/vector-api/parquet/collections/' + collectionId + '/items?bbox=' + clickBbox + '&limit=10&f=json')
             .then(function(r) { return r.ok ? r.json() : null; })
             .then(function(fc) {
+                snap.outlinePending = false;
                 var areaEl = document.getElementById('somArea');
                 var areaStatus = document.getElementById('somAreaStatus');
                 if (!fc) {
                     if (areaStatus) areaStatus.textContent = '';
                     return;
                 }
-                const pt = turf.point([e.latlng.lng, e.latlng.lat]);
-                const match = (fc.features || []).find(function(f) {
-                    try { return turf.booleanPointInPolygon(pt, f); } catch(_) { return false; }
-                }) || (fc.features || [])[0];
+                const features = fc.features || [];
+                let match = null;
+                try {
+                    match = findParcelAtPoint(features, e.latlng.lng, e.latlng.lat, turf);
+                } catch(err) {
+                    console.warn('Exact parcel lookup skipped, turf unavailable:', err);
+                }
                 if (match && somContext.feature === snap) {
                     somContext.feature = match;
                     // sendFeatureContext(collectionId, match, center);
@@ -84,6 +89,7 @@ function buildVectorTileLayer(collectionId, color) {
                 if (areaStatus) areaStatus.textContent = '';
             })
             .catch(function() {
+                snap.outlinePending = false;
                 var areaStatus = document.getElementById('somAreaStatus');
                 if (areaStatus) areaStatus.textContent = '';
             });

@@ -3,6 +3,7 @@
 import pytest
 from processes.config import (
     ApiConfig,
+    FinchConfig,
     JobQueueConfig,
     SpatialTablesConfig,
     StorageConfig,
@@ -14,6 +15,17 @@ JOB_QUEUE_VARIABLES: tuple[str, ...] = (
     "PROCESS_JOB_RETENTION_DAYS",
     "PROCESS_WORKER_POLL_SECONDS",
     "PROCESS_WORKER_SWEEP_SECONDS",
+)
+FINCH_VARIABLES: tuple[str, ...] = (
+    "FINCH_URL",
+    "FINCH_TIMEOUT_SECONDS",
+    "FINCH_REQUEST_TIMEOUT_SECONDS",
+)
+REMOVED_FINCH_VARIABLES: tuple[str, ...] = (
+    "FINCH_POLL_SECONDS",
+    "FINCH_ACCEPT_TIMEOUT_SECONDS",
+    "FINCH_OUTAGE_MARKER",
+    "FINCH_OUTAGE_COOLDOWN_SECONDS",
 )
 
 
@@ -157,3 +169,60 @@ def test_sentinel_output_dir_default_and_env(monkeypatch: pytest.MonkeyPatch) ->
 
     monkeypatch.setenv("SENTINEL_OUTPUT_DIR", "/tmp/cog")
     assert StorageConfig().SENTINEL_OUTPUT_DIR == "/tmp/cog"
+
+
+@pytest.mark.unit
+def test_finch_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in FINCH_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+
+    config = FinchConfig()
+
+    assert config.FINCH_URL == "https://pavics.ouranos.ca/twitcher/ows/proxy/finch"
+    assert config.FINCH_TIMEOUT_SECONDS == 540
+    assert config.FINCH_REQUEST_TIMEOUT_SECONDS == 30
+
+
+@pytest.mark.unit
+def test_removed_finch_variables_left_in_env_are_ignored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in REMOVED_FINCH_VARIABLES:
+        monkeypatch.setenv(name, "1")
+
+    assert FinchConfig().FINCH_TIMEOUT_SECONDS == 540
+
+
+@pytest.mark.unit
+def test_finch_url_read_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FINCH_URL", "https://finch.example.org/wps")
+
+    assert FinchConfig().FINCH_URL == "https://finch.example.org/wps"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("value", ["", "finch.example.org", "ftp://finch.example.org"])
+def test_invalid_finch_url_rejected(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("FINCH_URL", value)
+
+    with pytest.raises(ValidationError, match="FINCH_URL"):
+        FinchConfig()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "name",
+    [
+        "FINCH_TIMEOUT_SECONDS",
+        "FINCH_REQUEST_TIMEOUT_SECONDS",
+    ],
+)
+def test_non_positive_finch_durations_rejected(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setenv(name, "0")
+
+    with pytest.raises(ValidationError, match=name):
+        FinchConfig()

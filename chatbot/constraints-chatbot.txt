@@ -1,0 +1,4 @@
+# fastapi 0.162+ telemetry calls opentelemetry._logs.get_logger positionally;
+# opentelemetry 1.46 made those arguments keyword-only (TypeError, 500 on every request).
+opentelemetry-api==1.45.3
+opentelemetry-sdk==1.45.3

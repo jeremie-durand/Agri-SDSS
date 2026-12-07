@@ -21,6 +21,10 @@ Three processes retrieve gridded weather and climate data via the PAVICS THREDDS
 | `rdrs_v2_1` | 1980-01-01 → 2018-12-31 | `tasmin`, `tasmax`, `tas`, `pr` | `weather-timeseries`, `climate-indicators` |
 | `cmip6_espo_g6_r2` | 1950-01-01 → 2100-12-31 | `tasmin`, `tasmax`, `pr` | `climate-timeseries`, `climate-indicators` |
 
+`rdrs_v2_1` reads RDRS v2.1 under its current PAVICS name, CaSR v2.1
+(`datasets/reanalyses/day_NAM_GovCan_CaSR_v21_1980-2018.ncml`); the key,
+variables, units and period are unchanged.
+
 `tas` (mean temperature) is **not available** in ESPO-G6-R2 — use `tasmin` + `tasmax`.
 
 Source: **[ESPO-G6-R2 v1.0.0](https://pavics.ouranos.ca/twitcher/ows/proxy/thredds/catalog/datasets/simulations/bias_adjusted/cmip6/ouranos/ESPO-G/ESPO-G6-R2v1.0.0/catalog.html)** — Ouranos bias-adjusted CMIP6 projections for North America.

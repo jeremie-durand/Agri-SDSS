@@ -41,6 +41,7 @@ from processes.config import (
     ApiConfig,
     DatabaseConfig,
     FarmConfig,
+    FinchConfig,
     JobQueueConfig,
     SpatialTablesConfig,
     StorageConfig,
@@ -49,6 +50,7 @@ try:
     DatabaseConfig()
     ApiConfig()
     FarmConfig()
+    FinchConfig()
     JobQueueConfig()
     SpatialTablesConfig()
     StorageConfig()

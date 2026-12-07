@@ -151,6 +151,7 @@ git commit -m "fix: resolve projection issue in pipeline"
 | `refactor:` | Code refactoring |
 | `ci:` | CI workflow changes |
 | `chore:` | Maintenance tasks |
+| `chore(deps):` | Dependency bumps (Dependabot, chatbot release watcher) |
 
 ### 5. Open a Pull Request
 

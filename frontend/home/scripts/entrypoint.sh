@@ -203,10 +203,13 @@ server {
     }
     # ── Agriculture Canada AAC identify proxy ───────────────────────────────────
     # ArcGIS reflects the request Origin; hide it so only nginx's * is sent.
+    # agriculture.canada.ca resets resumed TLS sessions, so every request
+    # after the first would answer 502 with session reuse on.
     location /aac-identify/ {
         proxy_pass https://agriculture.canada.ca/imagery-images/rest/services/;
         proxy_set_header Host agriculture.canada.ca;
         proxy_ssl_server_name on;
+        proxy_ssl_session_reuse off;
         proxy_hide_header Access-Control-Allow-Origin;
         add_header Access-Control-Allow-Origin * always;
         proxy_read_timeout 30s;

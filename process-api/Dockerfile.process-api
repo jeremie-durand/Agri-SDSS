@@ -17,6 +17,7 @@ ENV PYGEOAPI_API_HOST=0.0.0.0
 ENV PYGEOAPI_CONFIG=/app/config/pygeoapi-config.yaml
 ENV PYGEOAPI_OPENAPI=/app/openapi/openapi.yaml
 ENV PYTHONPATH=/app:${PYTHONPATH}
+ENV EODAG_CFG_DIR=/tmp/eodag
 
 WORKDIR /app
 
@@ -24,6 +25,7 @@ WORKDIR /app
 COPY process-api/config/pygeoapi-config.yaml /app/config/pygeoapi-config.yaml
 COPY process-api/config/weather_datasets.yaml /app/config/weather_datasets.yaml
 COPY process-api/config/climate_datasets.yaml /app/config/climate_datasets.yaml
+COPY process-api/config/finch_datasets.yaml /app/config/finch_datasets.yaml
 COPY process-api/processes /app/processes
 COPY process-api/scripts/start.sh /usr/local/bin/start.sh
 COPY process-api/scripts/generate_openapi.py /app/generate_openapi.py

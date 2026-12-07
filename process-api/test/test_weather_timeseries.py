@@ -1075,3 +1075,13 @@ class TestDateValidation:
                 dataset="era5_land",
             )
         assert feature is not None
+
+
+@pytest.mark.unit
+def test_rdrs_v2_1_url_points_to_casr_v2_1():
+    backend = PAVICSBackend(tds_base_url="https://thredds.test")
+    url = backend._build_opendap_url(backend._get_dataset_config("rdrs_v2_1"))
+    assert url == (
+        "https://thredds.test/dodsC/"
+        "datasets/reanalyses/day_NAM_GovCan_CaSR_v21_1980-2018.ncml"
+    )

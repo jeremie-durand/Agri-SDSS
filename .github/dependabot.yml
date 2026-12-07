@@ -1,6 +1,6 @@
 version: 2
 updates:
-  # ── pip: one entry per service, one PR per dependency update ──
+  # ── pip: one entry per service, one PR per dependency update unless grouped ──
   - package-ecosystem: "pip"
     directory: "/gis-pipeline/"
     schedule:
@@ -8,10 +8,21 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     allow:
       - dependency-type: "all"
+    groups:
+      # pydantic pins pydantic-core to one exact version and raises its
+      # typing-extensions floor — bumped alone, each fails to install
+      pydantic:
+        patterns:
+          - "pydantic"
+          - "pydantic-core"
+          - "typing-extensions"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "pip"
     directory: "/stac-api/"
@@ -20,14 +31,24 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     allow:
       - dependency-type: "all"
     groups:
       stac-fastapi:
         patterns:
           - "stac-fastapi*"
+      # pydantic pins pydantic-core to one exact version and raises its
+      # typing-extensions floor — bumped alone, each fails to install
+      pydantic:
+        patterns:
+          - "pydantic"
+          - "pydantic-core"
+          - "typing-extensions"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "pip"
     directory: "/vector-api/"
@@ -36,10 +57,13 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     allow:
       - dependency-type: "all"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "pip"
     directory: "/raster-api/"
@@ -48,10 +72,13 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     allow:
       - dependency-type: "all"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "pip"
     directory: "/process-api/"
@@ -60,10 +87,13 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     allow:
       - dependency-type: "all"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "pip"
     directory: "/chatbot/"
@@ -72,10 +102,29 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     allow:
       - dependency-type: "all"
     commit-message:
       prefix: "chore"
+      include: "scope"
+
+  # Babel for catalog compilation in the image build stages and the CI i18n check
+  - package-ecosystem: "pip"
+    directory: "/agri_i18n/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
+    allow:
+      - dependency-type: "all"
+    commit-message:
+      prefix: "chore"
+      include: "scope"
 
   # ── docker: base-image pins in every service Dockerfile directory ──
   - package-ecosystem: "docker"
@@ -85,8 +134,11 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "docker"
     directory: "/stac-api/"
@@ -95,8 +147,11 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "docker"
     directory: "/vector-api/"
@@ -105,8 +160,11 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "docker"
     directory: "/raster-api/"
@@ -115,8 +173,11 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "docker"
     directory: "/process-api/"
@@ -125,8 +186,11 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "docker"
     directory: "/chatbot/"
@@ -135,8 +199,11 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "docker"
     directory: "/frontend/stac-browser/"
@@ -145,8 +212,11 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "docker"
     directory: "/frontend/home/"
@@ -155,8 +225,11 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   - package-ecosystem: "docker"
     directory: "/caddy/"
@@ -165,8 +238,11 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   # ── docker-compose: image pins in docker-compose.yml (e.g. pgstac database) ──
   - package-ecosystem: "docker-compose"
@@ -176,6 +252,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     ignore:
       - dependency-name: "*stac-utils/pgstac"
         update-types:
@@ -183,6 +261,7 @@ updates:
           - "version-update:semver-major"
     commit-message:
       prefix: "chore"
+      include: "scope"
 
   # ── GitHub Actions: one PR per action bump ──
   - package-ecosystem: "github-actions"
@@ -192,5 +271,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
     commit-message:
       prefix: "chore"
+      include: "scope"

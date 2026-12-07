@@ -88,6 +88,7 @@
     <div class="som-tabs" role="tablist">
       <button class="som-tab som-tab--active" id="somTabPoc" role="tab" aria-selected="true" aria-controls="somPanelPoc" data-i18n="som-tab-poc">Proof of Concept</button>
       <button class="som-tab" id="somTabPredict" role="tab" aria-selected="false" aria-controls="somPanelPredict" data-i18n="som-tab-predict">SOM Predict</button>
+      <button class="som-tab" id="somTabVeg" role="tab" aria-selected="false" aria-controls="somPanelVeg" data-i18n="som-tab-veg">Vegetation properties</button>
     </div>
     <div class="som-modal__body">
     <div id="somPanelPoc" role="tabpanel">
@@ -234,6 +235,29 @@
           </div>
           <span class="som-field__status" id="somPrecipStatus" aria-live="polite"></span>
         </div>
+
+        <div class="som-field">
+          <label for="somGdd" data-i18n="som-gdd">Growing degree days, base 5 °C, last full year (°C·d)</label>
+          <div class="som-field__row">
+            <input id="somGdd" type="number" step="1" class="som-input" />
+            <button class="btn som-autogen-btn" id="somGddGen" data-i18n="som-autogen">Auto-generate</button>
+          </div>
+          <span class="som-field__status" id="somGddStatus" aria-live="polite"></span>
+        </div>
+      </div>
+
+      <div class="som-section som-flowpath">
+        <p class="som-section__title" id="somFlowpathTitle">Écoulement et LS</p>
+        <div class="som-field__row">
+          <button class="btn som-autogen-btn" id="somFlowpathRun">Calculer</button>
+          <button class="btn som-autogen-btn" id="somFlowpathRemove" hidden>Retirer</button>
+        </div>
+        <span class="som-field__status" id="somFlowpathStatus" aria-live="polite"></span>
+        <div id="somFlowpathLegend" class="som-flowpath-legend" hidden>
+          <span id="somFlowpathLegendTitle"></span>
+          <div id="somFlowpathClasses" class="som-flowpath-classes"></div>
+          <span id="somFlowpathSummary"></span>
+        </div>
       </div>
 
       <div class="som-results" id="somResults" hidden>
@@ -324,6 +348,60 @@
       </div>
 
     </div><!-- end somPanelPredict -->
+
+    <div id="somPanelVeg" role="tabpanel" hidden>
+      <div class="som-section">
+        <p class="som-section__title" data-i18n="veg-title">Parcel NDVI (Sentinel-2)</p>
+        <p class="som-field__status" id="somVegSource"></p>
+        <div class="som-veg-range">
+          <div class="som-field">
+            <label for="somVegStart" data-i18n="veg-start">Start date</label>
+            <input id="somVegStart" type="date" class="som-input" />
+          </div>
+          <div class="som-field">
+            <label for="somVegEnd" data-i18n="veg-end">End date</label>
+            <input id="somVegEnd" type="date" class="som-input" />
+          </div>
+          <button class="btn som-autogen-btn" id="somVegRun" data-i18n="veg-run">Run</button>
+        </div>
+        <span class="som-field__status" id="somVegStatus" aria-live="polite"></span>
+        <p class="som-field__status" id="somVegTruncated" data-i18n="veg-status-truncated" hidden>Only the most recent scenes are shown; shorten the date range to see older ones.</p>
+      </div>
+      <div id="somVegResults" class="som-section" hidden>
+        <div class="som-chart-wrap" style="height:200px">
+          <canvas id="somVegChart"></canvas>
+        </div>
+        <div class="som-field">
+          <label for="somVegDate" data-i18n="veg-date">Date</label>
+          <select id="somVegDate" class="som-input"></select>
+        </div>
+        <div id="somVegDetail" hidden>
+          <table class="som-metrics-table">
+            <thead><tr>
+              <th data-i18n="veg-mean">Mean</th>
+              <th data-i18n="veg-median">Median</th>
+              <th data-i18n="veg-min">Min</th>
+              <th data-i18n="veg-max">Max</th>
+              <th data-i18n="veg-unusable">Unusable</th>
+            </tr></thead>
+            <tbody><tr>
+              <td id="somVegMean"></td><td id="somVegMedian"></td><td id="somVegMin"></td><td id="somVegMax"></td><td id="somVegUnusable"></td>
+            </tr></tbody>
+          </table>
+          <p class="som-field__status"><span data-i18n="veg-scene">Scene:</span> <span id="somVegSceneId"></span><span id="somVegBaselineWrap">, <span data-i18n="veg-baseline">processing baseline</span> <span id="somVegBaseline"></span></span></p>
+          <span class="som-field__status" id="somVegImageStatus" aria-live="polite"></span>
+          <div id="somVegImageWrap" class="som-veg-image" hidden>
+            <img id="somVegImage" alt="NDVI" />
+            <div class="som-veg-legend">
+              <span data-i18n="veg-legend">NDVI</span>
+              <div class="som-veg-legend__bar"></div>
+              <div class="som-veg-legend__labels"><span>-1</span><span>0</span><span>1</span></div>
+            </div>
+          </div>
+          <button class="btn som-autogen-btn" id="somVegRemoveOverlay" data-i18n="veg-remove-overlay" hidden>Remove map overlay</button>
+        </div>
+      </div>
+    </div><!-- end somPanelVeg -->
 
     </div>
     <div class="som-modal__footer">
@@ -429,6 +507,14 @@
       'som-precip-nodata':     'No precipitation data for this area',
       'som-precip-days':       'days',
       'som-pdf-precip':        'Total precipitation (7d, mm)',
+      'som-gdd':               'Growing degree days, base 5 °C, last full year (°C·d)',
+      'som-gdd-src':           'Source: ERA5-Land (Copernicus C3S) via PAVICS (Ouranos), computed by Finch',
+      'som-gdd-none':          'No growing degree days for this area',
+      'som-gdd-unit':          '°C·d',
+      'som-gdd-src-local':     'Source: ERA5-Land (Copernicus C3S) via PAVICS (Ouranos), computed by Agri-SDSS',
+      'som-gdd-fallback-running': 'Finch failed, computing locally…',
+      'som-gdd-finch-implausible': 'Finch returned no plausible value',
+      'som-pdf-gdd':           'Degree days, base 5 °C',
       'som-autogen':  'Auto-generate',
       'som-cancel':   'Cancel',
       'som-loading':  'Loading…',
@@ -443,6 +529,32 @@
       'som-water-none':        'No water features found nearby',
       'som-tab-poc':        'Proof of Concept',
       'som-tab-predict':    'SOM Predict',
+      'som-tab-veg':        'Vegetation properties',
+      'veg-title':          'Parcel NDVI (Sentinel-2)',
+      'veg-source':         'Sentinel-2 L2A (ESA Copernicus), 10 m, via Microsoft Planetary Computer. NDVI = (B08 − B04) / (B08 + B04). Dates with more than {pct} % of the parcel unusable (cloud, shadow, snow, no data) are excluded.',
+      'veg-scene':          'Scene:',
+      'veg-baseline':       'processing baseline',
+      'veg-start':          'Start date',
+      'veg-end':            'End date',
+      'veg-run':            'Run',
+      'veg-date':           'Date',
+      'veg-mean':           'Mean',
+      'veg-median':         'Median',
+      'veg-min':            'Min',
+      'veg-max':            'Max',
+      'veg-unusable':       'Unusable',
+      'veg-legend':         'NDVI',
+      'veg-remove-overlay': 'Remove map overlay',
+      'veg-status-running': 'Computing the NDVI series…',
+      'veg-status-empty':   'No clear scene in this date range.',
+      'veg-status-truncated': 'Only the most recent scenes are shown; shorten the date range to see older ones.',
+      'veg-status-failed':  'NDVI series failed:',
+      'veg-status-image-loading': 'Loading the NDVI image…',
+      'veg-status-image-failed':  'NDVI image unavailable:',
+      'veg-status-approximate': 'The exact parcel outline is still loading; try again in a moment.',
+      'veg-status-no-outline': 'The exact outline of this parcel could not be loaded; click the parcel again.',
+      'veg-status-aac': 'Vegetation properties need a parcel outline; AAC crop cells are not supported.',
+      'veg-status-not-bdppad': 'Vegetation properties are available for BDPPAD parcels only: the outline is sent to Microsoft Planetary Computer.',
       'som-predict-field-section': 'Field',
       'som-predict-field-label':   'Matched field (GEE training data)',
       'som-predict-run':           'Run SOM Prediction',
@@ -542,6 +654,7 @@
       'chat-analysing':        'Analysing…',
       'som-err-no-geometry':     'No geometry available',
       'som-err-no-feature-geom': 'No feature geometry',
+      'som-err-no-bdppad-parcel': 'No BDPPAD parcel covers at least half of this field: NDVI can only be generated on a BDPPAD parcel. Enter the value by hand.',
       'som-err-no-ndvi':         'No NDVI mean in response',
       'som-err-no-chart':        'Chart.js not loaded',
       'som-r2-tooltip':          'Validation R² (single test field)',
@@ -580,6 +693,14 @@
       'som-precip-nodata':     'Aucune donnée de précipitation pour cette zone',
       'som-precip-days':       'jours',
       'som-pdf-precip':        'Précipitations totales (7j, mm)',
+      'som-gdd':               'Degrés-jours de croissance, base 5 °C, dernière année complète (°C·j)',
+      'som-gdd-src':           'Source : ERA5-Land (Copernicus C3S) via PAVICS (Ouranos), calculé par Finch',
+      'som-gdd-none':          'Aucun degré-jour de croissance pour cette zone',
+      'som-gdd-unit':          '°C·j',
+      'som-gdd-src-local':     'Source : ERA5-Land (Copernicus C3S) via PAVICS (Ouranos), calculé par Agri-SDSS',
+      'som-gdd-fallback-running': 'Échec de Finch, calcul local en cours…',
+      'som-gdd-finch-implausible': 'Finch n’a renvoyé aucune valeur plausible',
+      'som-pdf-gdd':           'Degrés-jours, base 5 °C',
       'som-autogen':  'Générer automatiquement',
       'som-cancel':   'Annuler',
       'som-loading':  'Chargement…',
@@ -594,6 +715,32 @@
       'som-water-none':        'Aucun cours d\'eau à proximité',
       'som-tab-poc':        'Preuve de concept',
       'som-tab-predict':    'Prédiction MOS',
+      'som-tab-veg':        'Propriétés de la végétation',
+      'veg-title':          'NDVI de la parcelle (Sentinel-2)',
+      'veg-source':         'Sentinel-2 L2A (ESA Copernicus), 10 m, via Microsoft Planetary Computer. NDVI = (B08 − B04) / (B08 + B04). Les dates où plus de {pct} % de la parcelle est inutilisable (nuage, ombre, neige, absence de données) sont exclues.',
+      'veg-scene':          'Scène :',
+      'veg-baseline':       'version de traitement',
+      'veg-start':          'Date de début',
+      'veg-end':            'Date de fin',
+      'veg-run':            'Calculer',
+      'veg-date':           'Date',
+      'veg-mean':           'Moyenne',
+      'veg-median':         'Médiane',
+      'veg-min':            'Min',
+      'veg-max':            'Max',
+      'veg-unusable':       'Inutilisable',
+      'veg-legend':         'NDVI',
+      'veg-remove-overlay': 'Retirer la couche de la carte',
+      'veg-status-running': 'Calcul de la série NDVI…',
+      'veg-status-empty':   'Aucune scène dégagée dans cette période.',
+      'veg-status-truncated': 'Seules les scènes les plus récentes sont affichées ; raccourcissez la période pour voir les plus anciennes.',
+      'veg-status-failed':  'Échec de la série NDVI :',
+      'veg-status-image-loading': 'Chargement de l\'image NDVI…',
+      'veg-status-image-failed':  'Image NDVI indisponible :',
+      'veg-status-approximate': 'Le contour exact de la parcelle est en cours de chargement ; réessayez dans un instant.',
+      'veg-status-no-outline': 'Le contour exact de cette parcelle n’a pas pu être chargé ; cliquez de nouveau sur la parcelle.',
+      'veg-status-aac': 'Les propriétés de la végétation exigent un contour de parcelle ; les cellules de culture AAC ne sont pas prises en charge.',
+      'veg-status-not-bdppad': 'Les propriétés de la végétation ne sont offertes que pour les parcelles BDPPAD : le contour est envoyé à Microsoft Planetary Computer.',
       'som-predict-field-section': 'Parcelle',
       'som-predict-field-label':   'Parcelle correspondante (données GEE)',
       'som-predict-run':           'Lancer la prédiction MOS',
@@ -689,6 +836,7 @@
       'chat-analysing':        'Analyse en cours…',
       'som-err-no-geometry':     'Aucune géométrie disponible',
       'som-err-no-feature-geom': 'Aucune géométrie d’entité',
+      'som-err-no-bdppad-parcel': 'Aucune parcelle BDPPAD ne couvre au moins la moitié de ce champ : le NDVI ne peut être généré que sur une parcelle BDPPAD. Saisissez la valeur à la main.',
       'som-err-no-ndvi':         'Aucune moyenne NDVI dans la réponse',
       'som-err-no-chart':        'Chart.js non chargé',
       'som-r2-tooltip':          'R² de validation (une seule parcelle test)',

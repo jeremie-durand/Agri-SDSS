@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wps:ExecuteResponse xmlns:wps="http://www.opengis.net/wps/1.0.0" xmlns:ows="http://www.opengis.net/ows/1.1" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.opengis.net/wps/1.0.0 ../wpsExecute_response.xsd" service="WPS" version="1.0.0" xml:lang="en-US" serviceInstance="http://localhost:5000/wps?request=GetCapabilities&amp;amp;service=WPS" statusLocation="">
+    <wps:Process wps:processVersion="0.2">
+        <ows:Identifier>subset_gridpoint</ows:Identifier>
+        <ows:Title>Subset with a grid point</ows:Title>
+        <ows:Abstract>Return the data for which grid cells includes the point coordinates for each input dataset as well as the time range selected.</ows:Abstract>
+	</wps:Process>
+    <wps:Status creationTime="2026-12-04T21:37:55Z">
+        <wps:ProcessSucceeded>PyWPS Process Subset with a grid point finished</wps:ProcessSucceeded>
+	</wps:Status>
+	<wps:ProcessOutputs>
+		<wps:Output>
+            <ows:Identifier>output</ows:Identifier>
+            <ows:Title>netCDF output</ows:Title>
+            <ows:Abstract></ows:Abstract>
+            <wps:Reference href="https://pavics.ouranos.ca/wpsoutputs/finch/f467d894-f02a-11f1-8c12-0242ac120004/day_era5_land_nam_sub.ncml" mimeType="application/x-netcdf" encoding="base64" schema=""/>
+		</wps:Output>
+		<wps:Output>
+            <ows:Identifier>ref</ows:Identifier>
+            <ows:Title>Link to all output files</ows:Title>
+            <ows:Abstract>Metalink file storing all references to output files.</ows:Abstract>
+			<wps:Data>
+                    <wps:ComplexData mimeType="application/metalink+xml; version=4.0" encoding="" schema="metalink/4.0/metalink4.xsd"><![CDATA[<?xml version="1.0" encoding="UTF-8"?>
+<metalink xmlns="urn:ietf:params:xml:ns:metalink">
+    <published>2026-12-04T21:37:55Z</published>
+    <generator>PyWPS/4.6.0</generator>
+
+    <file name="day_era5_land_nam_sub.ncml">
+        <identity>day_era5_land_nam_sub</identity>
+        <size>19116</size>
+        <metaurl mediatype="application/x-netcdf">https://pavics.ouranos.ca/wpsoutputs/finch/f729dd5c-f02a-11f1-8c12-0242ac120004/day_era5_land_nam_sub.ncml</metaurl>
+        <publisher name="Finch" url="http://localhost:5000/wps"/>
+    </file>
+
+</metalink>]]></wps:ComplexData>
+			</wps:Data>
+		</wps:Output>
+	</wps:ProcessOutputs>
+</wps:ExecuteResponse>

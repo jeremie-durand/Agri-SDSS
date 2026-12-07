@@ -9,7 +9,6 @@ training data changes (detected via a content fingerprint of the files).
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import logging
 import math
@@ -26,6 +25,7 @@ import sklearn
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.preprocessing import MultiLabelBinarizer, StandardScaler
 
+from ..file_lock import exclusive_file_lock
 from .som_ml_backend import BARESAIL_GLOB, SOMMLBackend
 
 logger = logging.getLogger(__name__)
@@ -111,13 +111,8 @@ class SOMModelStore:
     @contextmanager
     def _scenario_lock(self, scenario: str) -> Iterator[None]:
         self._model_dir.mkdir(parents=True, exist_ok=True)
-        lock_path = self._model_dir / f"som_model_{scenario}.lock"
-        with lock_path.open("a") as lock_file:
-            fcntl.flock(lock_file, fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(lock_file, fcntl.LOCK_UN)
+        with exclusive_file_lock(self._model_dir / f"som_model_{scenario}.lock"):
+            yield
 
     def get_or_train(
         self, scenario: str, all_data: pd.DataFrame, data_dir: Path

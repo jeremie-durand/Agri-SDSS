@@ -141,7 +141,12 @@ When every task is ticked, read `findings.md`, then:
 1. **Pull request text.** Take the issue number from the `Issue:` line of
    `proposal.md` and list the commits with `git log --oneline develop..HEAD`.
    Print a title and a description in one fenced Markdown block, ready to paste:
-   - Title: `<prefix>: <summary>`, under 70 characters.
+   - Title: `<prefix>(<service>): <summary>`, under 70 characters, for
+     example `fix(vector-api): refresh the Parquet schema cache on /invalidate`.
+     `<service>` is the directory name of the service the change is mostly
+     about, as in the root `CLAUDE.md` service table (`vector-api`,
+     `process-api`, `gis-pipeline`, …). Use `deps` for a dependency-only
+     change. Commit messages keep the plain `<prefix>: <summary>` form.
    - Description: `Closes #<number>`, then **Summary** (cause and fix in a few
      sentences), **Changes** (one bullet per commit), **Tests** (commands run
      and their result), **Deployment** (services to rebuild, settings to add)

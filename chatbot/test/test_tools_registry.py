@@ -158,6 +158,35 @@ def test_async_job_is_polled_on_the_internal_url_until_results(job_client):
 
 
 @pytest.mark.mocked
+def test_lidar_flowpath_runs_as_a_job_and_returns_the_asset_hrefs(job_client):
+    ls_href = "https://example.org/cog/lidar_flowpath_ls_farm_7_m300_v1.tif"
+    results = {
+        "stac_items": ["lidar_flowpath_ls_farm_7_m300_v1"],
+        "assets": {"ls": {"href": ls_href}},
+        "summary": {"ls": {"mean": 0.82}},
+    }
+    job_client.answers = [
+        _JobResponse(201, location=PUBLIC_LOCATION),
+        _JobResponse(200, {"status": "successful"}),
+        _JobResponse(200, results),
+    ]
+    inputs = {"location_type": "farm_id", "farm_id": "7"}
+
+    result = asyncio.run(execute_pygeoapi_process("lidar-flowpath", inputs))
+
+    assert result == results
+    assert job_client.calls[0] == (
+        "POST",
+        "http://process-api:5000/processes/lidar-flowpath/execution",
+        {"Prefer": "respond-async"},
+    )
+    assert [url for _, url, _ in job_client.calls[1:]] == [
+        "http://process-api:5000/jobs/abc?f=json",
+        "http://process-api:5000/jobs/abc/results?f=json",
+    ]
+
+
+@pytest.mark.mocked
 def test_failed_job_raises_with_its_message(job_client):
     job_client.answers = [
         _JobResponse(201, location=PUBLIC_LOCATION),
@@ -176,7 +205,7 @@ def test_wait_cap_returns_the_job_id_and_status(job_client, monkeypatch):
         _JobResponse(200, {"status": "running"}),
     ]
 
-    result = asyncio.run(execute_pygeoapi_process("som-predict-soil", {}))
+    result = asyncio.run(execute_pygeoapi_process("sentinel-fetch", {}))
 
     assert result["job_id"] == "abc"
     assert result["job_url"] == PUBLIC_LOCATION
@@ -235,3 +264,49 @@ def test_calls_of_one_request_share_the_wait_budget(job_client, monkeypatch):
     assert second["job_id"] == "def"
     assert second["status"] == "running"
     assert job_client.answers == []
+
+
+PRIVATE_PROCESSES = ["som-predict-soil", "som-field-match"]
+
+
+@pytest.mark.mocked
+def test_process_list_hides_processes_outside_the_allowlist(job_client):
+    listed = [{"id": pid, "title": pid} for pid in PRIVATE_PROCESSES]
+    listed.append({"id": "water-distance", "title": "Water distance"})
+    job_client.answers = [_JobResponse(200, {"processes": listed})]
+
+    result = asyncio.run(list_pygeoapi_processes())
+
+    assert [p["id"] for p in result] == ["water-distance"]
+
+
+@pytest.mark.mocked
+@pytest.mark.parametrize("process_id", PRIVATE_PROCESSES)
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda pid: execute_pygeoapi_process(pid, {"field_ids": [1]}),
+        lambda pid: get_process_schema(pid),
+    ],
+    ids=["execute", "schema"],
+)
+def test_private_process_is_refused_in_french_without_a_request(
+    job_client, process_id, call
+):
+    result = asyncio.run(call(process_id))
+
+    assert job_client.calls == []
+    assert result == {
+        "error": f"Le processus {process_id} n’est pas disponible dans l’assistant."
+    }
+
+
+@pytest.mark.mocked
+def test_private_process_refusal_in_english(job_client):
+    with agri_i18n.use_locale("en"):
+        result = asyncio.run(execute_pygeoapi_process("som-predict-soil", {}))
+
+    assert job_client.calls == []
+    assert result == {
+        "error": "The process som-predict-soil is not available in the assistant."
+    }

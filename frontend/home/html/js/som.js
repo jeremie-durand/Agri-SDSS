@@ -1,6 +1,9 @@
-import { somContext, somChartInstance, setSomChartInstance, vectorState, layers } from './state.js';
+import { map, somContext, somChartInstance, setSomChartInstance, vectorState, layers } from './state.js';
 import { bboxAreaHa, apiFetch, runProcessJob } from './utils.js';
 import { somRasterUrl } from './config.js';
+import { resetFlowpathPanel } from './flowpath.js';
+import { fetchGdd, gddYear, ImplausibleGddError, ringCentre } from './gdd.js';
+import { awaitsExactOutline, bdppadOutlineFor, parcelNdviItem, initVegetationTab, showVegetationTab, resetVegetationPanel } from './vegetation.js';
 
 function _tL() { return (window.T && window.T[window.lang]) || {}; }
 
@@ -110,15 +113,20 @@ var _somScenesProgress = _makeProgressController(
     _SCENES_STAGES
 );
 
+const SOM_TABS = {
+    poc: { tab: 'somTabPoc', panel: 'somPanelPoc' },
+    predict: { tab: 'somTabPredict', panel: 'somPanelPredict' },
+    veg: { tab: 'somTabVeg', panel: 'somPanelVeg' },
+};
+
 function somSwitchTab(tab) {
+    Object.entries(SOM_TABS).forEach(function([name, ids]) {
+        var active = name === tab;
+        document.getElementById(ids.panel).hidden = !active;
+        document.getElementById(ids.tab).classList.toggle('som-tab--active', active);
+        document.getElementById(ids.tab).setAttribute('aria-selected', String(active));
+    });
     var isPoc = tab === 'poc';
-    document.getElementById('somPanelPoc').hidden = !isPoc;
-    document.getElementById('somPanelPredict').hidden = isPoc;
-    document.getElementById('somTabPoc').classList.toggle('som-tab--active', isPoc);
-    document.getElementById('somTabPoc').setAttribute('aria-selected', String(isPoc));
-    document.getElementById('somTabPredict').classList.toggle('som-tab--active', !isPoc);
-    document.getElementById('somTabPredict').setAttribute('aria-selected', String(!isPoc));
-    // Show Run + status only on PoC tab; hide Export PDF when leaving PoC
     document.getElementById('somRun').hidden = !isPoc;
     document.getElementById('somRunStatus').hidden = !isPoc;
     if (!isPoc) document.getElementById('somExportPdf').hidden = true;
@@ -396,9 +404,14 @@ function somPredictDisplayResults(fc) {
 }
 
 export function openSomModal(collectionId, feature, layer) {
+    somGddRun++;
+    somGddAutoFill = null;
+    document.getElementById('somGddGen').disabled = false;
     somContext.collectionId = collectionId;
     somContext.feature = feature;
     somContext.layer = layer;
+    resetFlowpathPanel();
+    resetVegetationPanel();
 
     var b = layer.getBounds ? layer.getBounds() : null;
     document.getElementById('somExtent').value = b
@@ -418,11 +431,11 @@ export function openSomModal(collectionId, feature, layer) {
     });
 
     ['somCorg', 'somPh', 'somSable', 'somLimon', 'somArgile', 'somCec',
-     'somScenes', 'somElevation', 'somPrecip', 'somArea', 'somPedo', 'somWater'].forEach(function(id) {
+     'somScenes', 'somElevation', 'somPrecip', 'somGdd', 'somArea', 'somPedo', 'somWater'].forEach(function(id) {
         document.getElementById(id).value = '';
     });
     ['somCultureStatus', 'somCorgStatus', 'somPhStatus', 'somSableStatus', 'somLimonStatus', 'somArgileStatus', 'somCecStatus',
-     'somScenesStatus', 'somElevationStatus', 'somPrecipStatus', 'somAreaStatus', 'somPedoStatus', 'somWaterStatus'].forEach(function(id) {
+     'somScenesStatus', 'somElevationStatus', 'somPrecipStatus', 'somGddStatus', 'somAreaStatus', 'somPedoStatus', 'somWaterStatus'].forEach(function(id) {
         var el = document.getElementById(id);
         el.textContent = '';
         el.className = 'som-field__status';
@@ -465,6 +478,14 @@ export function openSomModal(collectionId, feature, layer) {
     if (!tabPoc._somTabWired) {
         tabPoc.addEventListener('click', function() { somSwitchTab('poc'); });
         tabPredict.addEventListener('click', function() { somSwitchTab('predict'); });
+        document.getElementById('somTabVeg').addEventListener('click', function() {
+            somSwitchTab('veg');
+            showVegetationTab();
+        });
+        initVegetationTab(map, function() { return somContext; }, runProcessJob, function(collectionId, feature) {
+            return bdppadOutlineFor({ collectionId: collectionId, feature: feature, collectionIds: [],
+                year: null, fetchItems: _fetchBdppadItems, turfLib: turf });
+        });
         tabPoc._somTabWired = true;
         // Wire unit toggle once
         ['somUnitGkg', 'somUnitPct'].forEach(function(id) {
@@ -663,6 +684,11 @@ export async function somShowPreview() {
     var areaVal      = document.getElementById('somArea').value   || '—';
     var pedoVal      = document.getElementById('somPedo').value   || '—';
     var precipVal    = document.getElementById('somPrecip').value  || '—';
+    var gddRaw       = document.getElementById('somGdd').value;
+    var gddVal       = gddRaw
+        ? gddRaw + ' ' + tLang['som-gdd-unit'] +
+          (somGddAutoFill && somGddAutoFill.value === gddRaw ? ' (' + somGddAutoFill.year + ')' : '')
+        : '—';
 
     // Compute bbox center for reverse geocoding
     var extentRaw = (document.getElementById('somExtent').value || '').split(',').map(Number);
@@ -679,7 +705,7 @@ export async function somShowPreview() {
         tLang: tLang, now: now, locale: locale,
         farmId: farmId, cultureCode: cultureCode, cultureLabel: cultureLabel,
         corgVal: corgVal, phVal: phVal, sableVal: sableVal, limonVal: limonVal, argileVal: argileVal, cecVal: cecVal, ndviVal: ndviVal, waterVal: waterVal,
-        areaVal: areaVal, pedoVal: pedoVal, precipVal: precipVal,
+        areaVal: areaVal, pedoVal: pedoVal, precipVal: precipVal, gddVal: gddVal,
         polyDataUrl: polyDataUrl, chartDataUrl: chartDataUrl,
         locationStr: null
     };
@@ -691,6 +717,7 @@ export async function somShowPreview() {
         [tLang['som-pdf-area'],     areaVal + ' ha'],
         [tLang['som-pdf-pedo'],     pedoVal],
         [tLang['som-pdf-precip'],   precipVal !== '—' ? precipVal + ' mm' : '—'],
+        [tLang['som-pdf-gdd'],      gddVal],
         [tLang['som-pdf-water'],    waterVal !== '—' ? waterVal + ' km' : '—'],
         [tLang['som-pdf-corg'],     corgVal + ' %'],
         [tLang['som-pdf-ph'],       phVal],
@@ -813,6 +840,7 @@ export function somSavePdf() {
         [tLang['som-pdf-area'],     s.areaVal + ' ha'],
         [tLang['som-pdf-pedo'],     s.pedoVal],
         [tLang['som-pdf-precip'],   s.precipVal !== '—' ? s.precipVal + ' mm' : '—'],
+        [tLang['som-pdf-gdd'],      s.gddVal || '—'],
         [tLang['som-pdf-water'],    s.waterVal && s.waterVal !== '—' ? s.waterVal + ' km' : (s.waterVal || '—')]
     ];
     // Right column: soil properties
@@ -1115,6 +1143,14 @@ function _firstBandMean(asset) {
     return mean == null ? null : mean;
 }
 
+async function _fetchBdppadItems(collectionId, bbox) {
+    var r = await apiFetch('/vector-api/parquet/collections/' + encodeURIComponent(collectionId)
+        + '/items?bbox=' + bbox.join(',') + '&limit=50&f=json');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    var fc = await r.json();
+    return fc.features || [];
+}
+
 export async function somAutoGenScenes() {
     var btn = document.getElementById('somScenesGen');
     var status = document.getElementById('somScenesStatus');
@@ -1124,33 +1160,39 @@ export async function somAutoGenScenes() {
     status.className = 'som-field__status';
     var usedSlowPath = false;
     try {
-        var geom = somContext.feature && somContext.feature.geometry;
-        if (!geom) throw new Error(tLang['som-err-no-feature-geom'] || 'No feature geometry');
+        if (!(somContext.feature && somContext.feature.geometry)) {
+            throw new Error(tLang['som-err-no-feature-geom'] || 'No feature geometry');
+        }
+        if (awaitsExactOutline(somContext.feature)) {
+            throw new Error(tLang['veg-status-approximate']);
+        }
         var ym = (somContext.collectionId || '').match(/_an_(\d{4})/) ||
                  (somContext.collectionId || '').match(/[_-](20\d{2})[_-]/) ||
                  (somContext.collectionId || '').match(/(20\d{2})/);
         var year = ym ? ym[1] : String(new Date().getFullYear());
         var startDate = year + '-06-01';
         var endDate = year + '-08-31';
-        var cachedItem = await _searchStacItem('sentinel2_eo_products', _geomBbox(geom), startDate, endDate, true);
-        var mean;
-        if (cachedItem) {
-            mean = _firstBandMean(cachedItem.assets && cachedItem.assets.ndvi);
-        } else {
-            usedSlowPath = true;
-            _somScenesProgress.start();
-            var data = await runProcessJob('sentinel-fetch', {
-                inputs: {
-                    farm_geometry: geom,
-                    temporal_extent: [startDate, endDate],
-                    output_products: ['ndvi'],
-                    aggregation_method: 'median',
-                    cloud_cover_max: 20
-                }
-            });
-            var stacItem = data.value && data.value.stac_item;
-            mean = _firstBandMean(stacItem && stacItem.assets && stacItem.assets.ndvi);
-        }
+        var result = await parcelNdviItem({
+            collectionId: somContext.collectionId,
+            feature: somContext.feature,
+            collectionIds: vectorState.collections.map(function(c) { return c.id; }),
+            year: year,
+            startDate: startDate,
+            endDate: endDate,
+            fetchItems: _fetchBdppadItems,
+            turfLib: turf,
+            searchStac: function(outline) {
+                return _searchStacItem('sentinel2_eo_products', _geomBbox(outline), startDate, endDate, true);
+            },
+            runJob: runProcessJob,
+            onJobStart: function() {
+                usedSlowPath = true;
+                _somScenesProgress.start();
+            }
+        });
+        if (!result.outline) throw new Error(tLang['som-err-no-bdppad-parcel']);
+        var item = result.item;
+        var mean = _firstBandMean(item && item.assets && item.assets.ndvi);
         if (mean == null) throw new Error(tLang['som-err-no-ndvi'] || 'No NDVI mean in response');
         if (usedSlowPath) _somScenesProgress.done(true);
         document.getElementById('somScenes').value = (+mean).toFixed(3);
@@ -1194,16 +1236,6 @@ export async function somAutoGenElevation() {
         status.textContent = tLang['som-error'] + ': ' + e.message;
         status.className = 'som-field__status error';
     } finally { btn.disabled = false; }
-}
-
-function _polygonCentroid(geom) {
-    var ring = geom.type === 'MultiPolygon'
-        ? geom.coordinates[0][0]
-        : geom.coordinates[0];
-    var n = ring.length - 1;
-    var sumX = 0, sumY = 0;
-    for (var i = 0; i < n; i++) { sumX += ring[i][0]; sumY += ring[i][1]; }
-    return [sumX / n, sumY / n];
 }
 
 function _dist2(a, b) {
@@ -1250,7 +1282,7 @@ export async function somAutoGenPrecip() {
             return;
         }
 
-        var centroid = _polygonCentroid(geom);
+        var centroid = ringCentre(geom);
         var sorted = fc.features.slice().sort(function(a, b) {
             return _dist2(a.geometry.coordinates, centroid) - _dist2(b.geometry.coordinates, centroid);
         });
@@ -1281,6 +1313,50 @@ export async function somAutoGenPrecip() {
         status.className = 'som-field__status error';
     } finally {
         btn.disabled = false;
+    }
+}
+
+var somGddRun = 0;
+var somGddAutoFill = null;
+
+export async function somAutoGenGdd() {
+    var btn = document.getElementById('somGddGen');
+    var status = document.getElementById('somGddStatus');
+    var tLang = T[lang] || T['en'];
+    var run = ++somGddRun;
+    btn.disabled = true;
+    status.textContent = tLang['som-loading'];
+    status.className = 'som-field__status';
+    try {
+        var geom = somContext.feature && somContext.feature.geometry;
+        if (!geom) throw new Error(tLang['som-err-no-feature-geom']);
+
+        var year = gddYear(new Date());
+        var gdd = await fetchGdd(runProcessJob, geom, year, function(finchError) {
+            if (run !== somGddRun) return false;
+            var reason = finchError instanceof ImplausibleGddError
+                ? tLang['som-gdd-finch-implausible']
+                : finchError.message;
+            status.textContent = tLang['som-gdd-fallback-running'] + ' (' + reason + ')';
+        });
+        if (run !== somGddRun) return;
+        var value = gdd.value;
+        if (value == null) {
+            status.textContent = tLang['som-gdd-none'];
+            status.className = 'som-field__status error';
+            return;
+        }
+
+        document.getElementById('somGdd').value = Math.round(value);
+        somGddAutoFill = { value: document.getElementById('somGdd').value, year: year };
+        status.textContent = (gdd.source === 'local' ? tLang['som-gdd-src-local'] : tLang['som-gdd-src']) + ' — ' + year;
+        status.className = 'som-field__status';
+    } catch(e) {
+        if (run !== somGddRun) return;
+        status.textContent = tLang['som-error'] + ': ' + e.message;
+        status.className = 'som-field__status error';
+    } finally {
+        if (run === somGddRun) btn.disabled = false;
     }
 }
 

@@ -1,33 +1,33 @@
 affine==3.0.1
 annotated-types==0.7.0
 attrs==26.1.0
-certifi==2026.10.23
-charset-normalizer==3.5.2
+certifi==2026.11.20
+charset-normalizer==3.5.3
 click==8.5.1
 click-plugins==1.1.1.2
 cligj==0.7.2
 colorama==0.4.6
-duckdb==2.0.0
+duckdb==2.0.1
 fiona==1.10.1
 geoalchemy2==0.21.0
 geopandas==1.2.0
 greenlet==3.5.6
 idna==3.20
-numpy==2.5.4 # numpy version here must match Dockerfile.gis-pipeline
+numpy==2.5.5 # numpy version here must match Dockerfile.gis-pipeline
 packaging==26.2
-pandas==3.0.5
+pandas==3.1.2
 psycopg[binary]==3.3.9
-pyarrow==26.0.0
-pydantic==2.11.9
-pydantic-settings==2.16.2
-pydantic_core==2.33.2
-pyparsing==3.3.2
+pyarrow==26.0.1
+pydantic==2.14.4
+pydantic-settings==2.16.3
+pydantic_core==2.50.5
+pyparsing==3.3.3
 pyproj==3.7.2
 pygeoif==1.5.1
-pystac==1.14.3
-python-dateutil==3.0.0
+pystac-core==1.16.1
+python-dateutil==4.0.0
 pytz==2026.6
-PyYAML==6.0.3
+PyYAML==6.0.4
 rasterio==1.5.2
 requests==2.33.1
 shapely==2.2.0
@@ -36,7 +36,7 @@ snuggs==1.4.7
 structlog==26.1.0
 SQLAlchemy==2.1.9
 stac-pydantic==3.7.2
-typing_extensions==4.13.2
+typing_extensions==4.16.0
 tzdata==2026.6
 urllib3==2.8.0
 

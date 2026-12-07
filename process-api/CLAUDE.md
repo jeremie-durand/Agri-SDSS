@@ -13,10 +13,14 @@ Dockerfile's `i18n` build stage compiles the catalogs.
 | Process id | Processor | External source | Spec |
 | --- | --- | --- | --- |
 | `sentinel-fetch` | `eo_sentinel_fetch.py` | Copernicus openEO | [docs/SENTINEL_FETCH_PROCESS.md](docs/SENTINEL_FETCH_PROCESS.md) |
+| `eodag-search` | `eodag_search.py` | EODAG (Planetary Computer, CDSE, Earth Search) | [docs/EODAG_SEARCH_SPECS.md](docs/EODAG_SEARCH_SPECS.md) |
+| `vegetation-indices` | `vegetation_indices.py` | Planetary Computer (EODAG search + data API) | [docs/VEGETATION_INDICES_SPECS.md](docs/VEGETATION_INDICES_SPECS.md) |
 | `lidar-fetch` | `quebec_lidar_fetch.py` | Quebec MRNF LiDAR tiles | [docs/LIDAR_QUERY_SPECS.md](docs/LIDAR_QUERY_SPECS.md) |
+| `lidar-flowpath` | `lidar_flowpath.py` (subclasses `LidarFetchProcessor`) | Quebec MRNF LiDAR tiles | [docs/LIDAR_FLOWPATH_SPECS.md](docs/LIDAR_FLOWPATH_SPECS.md) |
 | `weather-timeseries` | `weather_timeseries.py` | PAVICS THREDDS | [docs/CLIMATE_WEATHER_SPECS.md](docs/CLIMATE_WEATHER_SPECS.md) |
 | `climate-timeseries` | `climate_timeseries.py` | PAVICS THREDDS (CMIP6) | same |
 | `climate-indicators` | `climate_indicators.py` | PAVICS THREDDS | same |
+| `pavics-indicators` | `pavics_indicators.py` | PAVICS Finch (WPS 1.0), experimental until a live run passes | [docs/PAVICS_INDICATORS_SPECS.md](docs/PAVICS_INDICATORS_SPECS.md) |
 | `msc-observations` | `msc_observations.py` | MSC GeoMet | [docs/MSC_OBSERVATIONS_QUERY_SPECS.md](docs/MSC_OBSERVATIONS_QUERY_SPECS.md) |
 | `som-predict-soil` | `som_predict_soil.py` | local Parquet + PostGIS | [docs/SOM_PREDICT_SOIL_SPECS.md](docs/SOM_PREDICT_SOIL_SPECS.md) |
 | `water-distance` | `water_distance.py` | PostGIS (GRHQ) | [docs/WATER_DISTANCE_SPECS.md](docs/WATER_DISTANCE_SPECS.md) |
@@ -36,7 +40,7 @@ Run from the repo root.
 ```bash
 make test-process-api       # Rebuilds the image, runs process_api/test/
 make test-i18n              # agri_i18n tests — they run in this image
-make test-repo-consistency  # /cog route guard — runs in this image with the repo mounted
+make test-repo-consistency  # /cog route and Babel pin guards — run in this image with the repo mounted
 
 # Single test — test/ is bind-mounted, so no rebuild needed for test edits
 docker compose run --rm process-api pytest process_api/test/test_msc_observations.py -v
@@ -68,12 +72,21 @@ processes/
   backend_utils.py         LocationValidatorMixin, variable conversions
   cache_utils.py           TTLCache shared by the PAVICS/MSC/CMIP backends
   asset_url_utils.py       Public COG / preview / TileJSON hrefs (see Outputs)
+  bdppad_parcels.py        ensure_bdppad_parcel(): outline → stored BDPPAD parcel,
+                           for processes that send an outline outside Agri-SDSS
+  vegetation_index_utils.py  Index expressions + Sentinel-2 L2A offset fix
+                           (vegetation-indices and eodag-search NDVI tiles)
   jobs/                    schema (DDL), store (all job SQL), manager (pygeoapi), http (response rules)
   worker.py                process-worker entry: claim loop, one spawn child per job
-  climate_backend/ weather_backend/ eo_backend/ lidar_backend/ som_backend/
+  climate_backend/ weather_backend/ eo_backend/ eodag_backend/ lidar_backend/
+  som_backend/
+  vegetation_backend/      Planetary Computer index series for vegetation-indices
+  finch_backend/           Finch WPS 1.0 client, chain and dataset registry for pavics-indicators
+  hydro_backend/           Terrain hydrology (fill, MFD, slope, LS) for lidar-flowpath
 config/
   pygeoapi-config.yaml     Server + process registry; ${HOST_*} filled by start.sh
   weather_datasets.yaml, climate_datasets.yaml   Dataset registries
+  finch_datasets.yaml      pavics-indicators datasets (reuses the two above)
   openeo-config/           Mounted; openEO client config
 scripts/start.sh           envsubst → generate OpenAPI → validate env → gunicorn
 test/                      Bind-mounted at /app/process_api/test; job_api.py,
@@ -116,13 +129,17 @@ Backends that call slow external services cache results in a module-level
   the process runs inline in the gunicorn worker exactly as under pygeoapi's
   `Dummy` manager: same outputs, failure body (`400`,
   `Error executing process: …`) and status. It writes no job row, so it does
-  not depend on the database.
-- **Async** (`Prefer: respond-async` on `sentinel-fetch`, `lidar-fetch` or
-  `som-predict-soil`): the row is queued as `accepted` with the inputs and the
-  request locale. The answer is `201` plus `Location`, and `process-worker`
-  runs the job (see `processes/jobs/`). Declare `async-execute` in a
-  process's `jobControlOptions` only if its outputs are JSON: async results
-  are stored as `jsonb` in the job row.
+  not depend on the database, unless the process itself reads PostGIS (the
+  PostGIS processes, `vegetation-indices`, `sentinel-fetch`, and
+  `eodag-search` given a `polygon` or `farm_id`, whose BDPPAD parcel check
+  fails closed without it).
+- **Async** (`Prefer: respond-async` on `sentinel-fetch`, `lidar-fetch`,
+  `lidar-flowpath`, `som-predict-soil`, `eodag-search`,
+  `vegetation-indices` or `pavics-indicators`): the row is queued
+  as `accepted` with the inputs and the request locale. The answer is `201` plus
+  `Location`, and `process-worker` runs the job (see `processes/jobs/`).
+  Declare `async-execute` in a process's `jobControlOptions` only if its
+  outputs are JSON: async results are stored as `jsonb` in the job row.
 - `process-worker` (`processes/worker.py`, same image) claims one job at a
   time, holds the job's advisory lock and runs it in a `spawn` child, which
   writes the result. The parent fails the job when the child crashes, passes
@@ -169,15 +186,20 @@ Backends that call slow external services cache results in a module-level
 
 ## Outputs and Cross-Service Contracts
 
-- `sentinel-fetch` and `lidar-fetch` write COGs to `SENTINEL_OUTPUT_DIR` /
-  `LIDAR_OUTPUT_DIR`, both `/data` (the shared `data/output/raster_cog`),
-  which must stay raster-api's mount for the `/cog` and TiTiler hrefs to
-  resolve. They publish STAC items to `sentinel2_eo_products` /
-  `lidar_quebec` at `ApiConfig.STAC_API_URL`, which is internal
-  (`http://stac-api:8081`). The public `/stac-api/` path is read-only and
-  rejects writes with 403. With `STAC_PUBLISH_ENABLED=false` they send
-  nothing to the STAC API and write no publish marker; the results are
-  unchanged.
+- `sentinel-fetch`, `lidar-fetch` and `lidar-flowpath` write COGs to
+  `SENTINEL_OUTPUT_DIR` / `LIDAR_OUTPUT_DIR`, both `/data` (the shared
+  `data/output/raster_cog`), which must stay raster-api's mount for the `/cog`
+  and TiTiler hrefs to resolve. They publish STAC items to
+  `sentinel2_eo_products` / `lidar_quebec` / `lidar_flowpath` at
+  `ApiConfig.STAC_API_URL`, which is internal (`http://stac-api:8081`). The
+  public `/stac-api/` path is read-only and rejects writes with 403. With
+  `STAC_PUBLISH_ENABLED=false` they send nothing to the STAC API and write no
+  publish marker; the results are unchanged.
+- COG writers take a per-COG `flock` on `<cog>.tif.lock` through
+  `processes/file_lock.py` (`_get_or_build_cog` for LiDAR, `_generate_assets`
+  for Sentinel), so concurrent runs on one host build each COG once. Keep
+  every write to the fixed `.partial` path, and its rename onto the COG,
+  inside that lock. Lock files are never deleted by the code.
 - Build every public href with `asset_url_utils.py`. `COG_ROUTE` is one of the
   four `/cog` copies guarded by `test/test_cog_route_consistency.py`, and
   `RASTER_API_DATA_DIR = "/data"` must match raster-api's mount (see
@@ -218,21 +240,25 @@ Backends that call slow external services cache results in a module-level
 
 ## Testing
 
-- The suite is `unit` and `mocked`, with one exception. openEO
+- The suite is `unit` and `mocked`, apart from the integration tests below. openEO
   (`openeo.connect`), THREDDS, GeoMet, LiDAR downloads, `requests` and
   `psycopg` are always patched, and a test must never reach a real external
   service.
-- The exception is the job store and queue: `test_jobs_*_integration.py`
+- One exception is the job store and queue: `test_jobs_*_integration.py`
   (`integration`) run against the live database. Each test creates a
   throwaway `zz_it_jobs_*` table and drops it afterwards, and the module skips
   when PostgreSQL is unreachable. `SKIP LOCKED` claims and advisory-lock crash
-  detection cannot be mocked. Keep every other database access patched.
+  detection cannot be mocked. `test_bdppad_parcels.py` is the other
+  exception: the BDPPAD overlap ratio is computed by PostGIS, so it runs on a
+  throwaway `bdppad_zz_it_*` table, dropped afterwards, and skips the same
+  way. Keep every other database access patched.
 - Tests import `processes.<module>`. Inside `processes/`, prefer relative
   imports; `asset_url_utils.py` is the one module using
   `from processes.config import …`.
 - Keep the pattern of one `test_<process>.py` per processor. Cover validation
   errors (translated, French by default), the backend-failure wrap, and a
   happy path with a mocked backend.
-- `test_cog_route_consistency.py` needs the whole repo. It skips itself in
-  `make test-process-api` and really runs only through
+- `test_cog_route_consistency.py` and `test_babel_pin_consistency.py` need
+  the whole repo. They skip themselves in
+  `make test-process-api` and really run only through
   `make test-repo-consistency`.
