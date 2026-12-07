@@ -7,14 +7,24 @@ import {
   scaThresholdColormap,
   thresholdLabel,
 } from "../html/js/flowpath.js";
-import { initHydrologyTab, resetHydrologyPanel, showHydrologyTab } from "../html/js/hydrology.js";
+import {
+  drainageShares,
+  formatDistance,
+  initHydrologyTab,
+  nearestStationWithData,
+  rainPeriod,
+  resetHydrologyPanel,
+  showHydrologyTab,
+} from "../html/js/hydrology.js";
 
 function deferred() {
   let resolve;
-  const promise = new Promise((res) => {
+  let reject;
+  const promise = new Promise((res, rej) => {
     resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 async function flush() {
@@ -49,6 +59,25 @@ let jobCalls;
 let jobResults;
 let context;
 let fetchCalls;
+let postCalls;
+let charts;
+let grhqActivations;
+
+function postProcess(processId, inputs) {
+  const pending = deferred();
+  postCalls.push({ processId, inputs, pending });
+  return pending.promise;
+}
+
+function postFor(processId, index = 0) {
+  return postCalls.filter((call) => call.processId === processId)[index];
+}
+
+function makeChart(canvas, config) {
+  const chart = { canvas, config, destroyed: false, destroy() { this.destroyed = true; } };
+  charts.push(chart);
+  return chart;
+}
 
 function el(id) {
   if (!elements.has(id)) elements.set(id, new FakeElement(id));
@@ -97,6 +126,9 @@ beforeEach(() => {
   jobCalls = [];
   jobResults = [];
   fetchCalls = [];
+  postCalls = [];
+  charts = [];
+  grhqActivations = 0;
   context = { collectionId: "bdppad_demo", feature: parcel() };
 
   const T = new Proxy({}, { get: (_target, key) => String(key) });
@@ -129,6 +161,8 @@ beforeEach(() => {
         return this;
       },
     }),
+    polyline: (latlngs, options) => ({ kind: "polyline", latlngs, options }),
+    circleMarker: (latlng, options) => ({ kind: "circleMarker", latlng, options }),
     layerGroup: (layers) => ({
       layers,
       addTo(map) {
@@ -142,16 +176,26 @@ beforeEach(() => {
     removeLayer: (layer) => mapLayers.delete(layer),
   };
   initFlowpathSection(map, runJob, () => context, { debounceMs: 0 });
-  initHydrologyTab(map, () => context, { runJob });
+  initHydrologyTab(map, () => context, {
+    runJob,
+    postProcess,
+    makeChart,
+    activateGrhq: () => {
+      grhqActivations += 1;
+    },
+    today: () => new Date(2026, 6, 15),
+  });
   resetHydrologyPanel();
 });
 
 test("nothing is sent before the tab is shown", async () => {
   await flush();
   assert.deepEqual(jobCalls, []);
+  assert.deepEqual(postCalls, []);
   showHydrologyTab();
   await flush();
   assert.deepEqual(jobCalls, []);
+  assert.deepEqual(postCalls.map((call) => call.processId).sort(), ["msc-observations", "pedo-coverage", "water-distance"]);
 });
 
 test("an AAC cell sends nothing and asks for a parcel", async () => {
@@ -460,4 +504,289 @@ test("a layer whose tilejson fails leaves no overlay and keeps the layer choice"
   assert.equal(mapLayers.size, 0);
   assert.equal(el("somFlowpathStatus").textContent.includes("flowpath-error"), true);
   assert.equal(el("somFlowpathLayers").hidden, false);
+});
+
+const WATER_ANSWER = { distance_m: 350, parcel_point: [-71.995, 46.005], nearest_point: [-71.99, 46.008] };
+
+function station(id, coordinates, pr) {
+  const time = pr.map((_v, i) => `2026-06-${String(i + 1).padStart(2, "0")}`);
+  return {
+    type: "Feature",
+    geometry: { type: "Point", coordinates },
+    properties: { station_id: id, station_name: `Station ${id}`, data: { time, pr } },
+  };
+}
+
+function waterLayers() {
+  return [...mapLayers].filter((layer) => layer.layers && layer.layers.some((l) => l.kind === "polyline"));
+}
+
+test("each request is sent once per parcel with the polygon, across tab switches", async () => {
+  showHydrologyTab();
+  showHydrologyTab();
+  await flush();
+  assert.equal(postCalls.length, 3);
+  for (const call of postCalls) {
+    assert.equal(call.inputs.location_type, "polygon");
+    assert.deepEqual(call.inputs.polygon, context.feature.geometry);
+  }
+  const rain = postFor("msc-observations").inputs;
+  assert.equal(rain.collection, "climate-daily");
+  assert.deepEqual(rain.variables, ["pr"]);
+  assert.equal(rain.start_date, "2026-06-15");
+  assert.equal(rain.end_date, "2026-07-14");
+  resetHydrologyPanel();
+  context = { collectionId: "bdppad_demo", feature: parcel() };
+  showHydrologyTab();
+  assert.equal(postCalls.length, 6);
+});
+
+test("the rainfall period is the 30 days ending yesterday", () => {
+  assert.deepEqual(rainPeriod(new Date(2026, 2, 1)), { start_date: "2026-01-30", end_date: "2026-02-28" });
+});
+
+test("an outline still loading sends nothing until it arrives on the open tab", async () => {
+  context = { collectionId: "bdppad_demo", feature: parcel({ approximate: true, outlinePending: true }) };
+  showHydrologyTab();
+  assert.deepEqual(postCalls, []);
+  context = { collectionId: "bdppad_demo", feature: parcel() };
+  fireOutlineSettled();
+  assert.equal(postCalls.length, 3);
+});
+
+test("an approximate parcel sends no hydrology request", () => {
+  context = { collectionId: "bdppad_demo", feature: parcel({ approximate: true }) };
+  showHydrologyTab();
+  assert.deepEqual(postCalls, []);
+  assert.equal(el("somHydroWater").hidden, true);
+});
+
+test("a distance draws one dashed line with two markers", async () => {
+  showHydrologyTab();
+  postFor("water-distance").pending.resolve(WATER_ANSWER);
+  await flush();
+  assert.equal(el("somHydroWaterValue").textContent, "350 m");
+  const groups = waterLayers();
+  assert.equal(groups.length, 1);
+  assert.deepEqual(groups[0].layers.map((l) => l.kind), ["polyline", "circleMarker", "circleMarker"]);
+  assert.deepEqual(groups[0].layers[0].latlngs, [[46.005, -71.995], [46.008, -71.99]]);
+  assert.ok(groups[0].layers[0].options.dashArray);
+  resetHydrologyPanel();
+  assert.equal(mapLayers.size, 0);
+  assert.equal(el("somHydroWater").hidden, true);
+  assert.equal(el("somHydroWaterValue").textContent, "");
+});
+
+test("a null distance shows the no water message and draws nothing", async () => {
+  showHydrologyTab();
+  postFor("water-distance").pending.resolve({ distance_m: null, parcel_point: null, nearest_point: null });
+  await flush();
+  assert.equal(el("somHydroWaterStatus").textContent, "hydro-water-none");
+  assert.equal(el("somHydroWaterValue").textContent, "");
+  assert.equal(mapLayers.size, 0);
+});
+
+test("the distance reads metres below 1 km and kilometres from 1 km", () => {
+  assert.equal(formatDistance(350, "en"), "350 m");
+  assert.equal(formatDistance(1234, "en"), "1.23 km");
+  assert.equal(formatDistance(1234, "fr"), "1,23 km");
+  assert.equal(formatDistance(999.7, "en"), "1.00 km");
+});
+
+test("late answers for a previous parcel change nothing", async () => {
+  showHydrologyTab();
+  const first = postCalls.slice();
+  resetHydrologyPanel();
+  context = { collectionId: "bdppad_demo", feature: parcel() };
+  showHydrologyTab();
+  first.find((c) => c.processId === "water-distance").pending.resolve(WATER_ANSWER);
+  first.find((c) => c.processId === "msc-observations").pending.resolve({ features: [station("a", [-72, 46], [1, 2])] });
+  first.find((c) => c.processId === "pedo-coverage").pending.resolve({
+    source: "irda_2026",
+    classes: [{ symbole: "LOAM Bon", share_pct: 100 }],
+  });
+  await flush();
+  assert.equal(mapLayers.size, 0);
+  assert.equal(el("somHydroWaterValue").textContent, "");
+  assert.equal(el("somHydroWaterStatus").textContent, "hydro-loading");
+  assert.equal(el("somHydroRainValue").textContent, "");
+  assert.equal(charts.length, 0);
+  assert.equal(el("somHydroDrainList").innerHTML, "");
+});
+
+test("the GRHQ button turns the network on", () => {
+  el("somHydroGrhq").dispatch("click");
+  assert.equal(grhqActivations, 1);
+});
+
+test("the nearest station without values is skipped", () => {
+  const near = station("near", [-71.995, 46.005], [null, null]);
+  const far = station("far", [-71.5, 46.5], [2, null, 3]);
+  const chosen = nearestStationWithData([far, near], [-71.995, 46.005], "pr");
+  assert.equal(chosen.station, far);
+  assert.equal(chosen.total, 5);
+  assert.equal(chosen.count, 2);
+  assert.equal(nearestStationWithData([near], [-71.995, 46.005], "pr"), null);
+});
+
+test("the rainfall total and day count come from the chosen station", async () => {
+  showHydrologyTab();
+  const values = Array.from({ length: 30 }, (_v, i) => (i < 24 ? 1.5 : null));
+  postFor("msc-observations").pending.resolve({
+    features: [station("near", [-71.995, 46.005], Array(30).fill(null)), station("far", [-71.9, 46.1], values)],
+  });
+  await flush();
+  const text = el("somHydroRainValue").textContent;
+  assert.ok(text.includes("36 mm"), text);
+  assert.ok(text.includes("Station far"), text);
+  assert.ok(text.includes("24/30"), text);
+  assert.equal(charts.length, 1);
+  assert.deepEqual(charts[0].config.data.datasets[0].data, values);
+  assert.equal(charts[0].canvas, el("somHydroRainChart"));
+  resetHydrologyPanel();
+  assert.equal(charts[0].destroyed, true);
+});
+
+test("no station with a value shows the no observation message and no chart", async () => {
+  showHydrologyTab();
+  postFor("msc-observations").pending.resolve({ features: [station("near", [-72, 46], [null])] });
+  await flush();
+  assert.equal(el("somHydroRainStatus").textContent, "hydro-rain-none");
+  assert.equal(charts.length, 0);
+  assert.equal(el("somHydroRainChartWrap").hidden, true);
+});
+
+test("drainage shares are summed by the drainage word, best to worst", () => {
+  assert.deepEqual(
+    drainageShares([
+      { symbole: "ARGILE Imparfait", share_pct: 50 },
+      { symbole: "LOAM Bon", share_pct: 38 },
+      { symbole: "TILL Imparfait", share_pct: 12 },
+    ]),
+    [{ name: "Bon", share: 38 }, { name: "Imparfait", share: 62 }],
+  );
+});
+
+test("Très mauvais is not counted as Mauvais and the case is ignored", () => {
+  assert.deepEqual(
+    drainageShares([
+      { symbole: "ORGANIQUE mauvais", share_pct: 30 },
+      { symbole: "TILL Très mauvais", share_pct: 70 },
+    ]),
+    [{ name: "Mauvais", share: 30 }, { name: "Très mauvais", share: 70 }],
+  );
+});
+
+test("non-soil classes go to Autre, last", () => {
+  assert.deepEqual(
+    drainageShares([
+      { symbole: "Étendue d'eau", share_pct: 5 },
+      { symbole: "Zones non-cartographiées", share_pct: 3 },
+      { symbole: "SABLE Excessif", share_pct: 92 },
+    ]),
+    [{ name: "Excessif", share: 92 }, { name: "Autre", share: 8 }],
+  );
+});
+
+test("no soil class shows the outside the soil map message", async () => {
+  showHydrologyTab();
+  postFor("pedo-coverage").pending.resolve({ source: null, classes: [] });
+  await flush();
+  assert.equal(el("somHydroDrainStatus").textContent, "hydro-drain-none");
+  assert.equal(el("somHydroDrainList").innerHTML, "");
+  assert.equal(el("somHydroDrainBar").hidden, true);
+});
+
+test("the language toggle redraws every section without a request", async () => {
+  window.lang = "fr";
+  window.T.fr = {
+    "hydro-rain-days": "jours rapportés",
+    "hydro-rain-axis": "Précipitations (mm)",
+    "hydro-drain-imparfait": "Imparfait",
+    "hydro-drain-bon": "Bon",
+    "hydro-water-none": "Aucun",
+  };
+  window.T.en = {
+    "hydro-rain-days": "days reported",
+    "hydro-rain-axis": "Precipitation (mm)",
+    "hydro-drain-imparfait": "Imperfect",
+    "hydro-drain-bon": "Good",
+    "hydro-water-none": "None",
+  };
+  showHydrologyTab();
+  postFor("water-distance").pending.resolve({ distance_m: 1234, parcel_point: [-72, 46], nearest_point: [-71.99, 46] });
+  postFor("msc-observations").pending.resolve({ features: [station("a", [-72, 46], [1.5, 2])] });
+  postFor("pedo-coverage").pending.resolve({
+    source: "irda_2026",
+    classes: [
+      { symbole: "ARGILE Imparfait", share_pct: 62 },
+      { symbole: "LOAM Bon", share_pct: 38 },
+    ],
+  });
+  await flush();
+  assert.equal(el("somHydroWaterValue").textContent, "1,23 km");
+  assert.ok(el("somHydroRainValue").textContent.includes("jours rapportés"));
+  assert.ok(el("somHydroDrainList").innerHTML.includes("Imparfait 62"));
+  const callsBefore = postCalls.length;
+  const layersBefore = [...mapLayers];
+
+  window.lang = "en";
+  windowListeners["sdss-lang-change"].forEach((handler) => handler());
+  assert.equal(el("somHydroWaterValue").textContent, "1.23 km");
+  assert.ok(el("somHydroRainValue").textContent.includes("days reported"));
+  assert.equal(charts.at(-1).config.data.datasets[0].label, "Precipitation (mm)");
+  assert.equal(charts.at(-2).destroyed, true);
+  assert.ok(el("somHydroDrainList").innerHTML.includes("Imperfect 62"));
+  assert.ok(el("somHydroDrainList").innerHTML.includes("Good 38"));
+  assert.equal(postCalls.length, callsBefore);
+  assert.deepEqual([...mapLayers], layersBefore);
+  assert.deepEqual(jobCalls, []);
+  assert.deepEqual(fetchCalls, []);
+});
+
+test("a failed request shows the error on its own section only", async () => {
+  showHydrologyTab();
+  postFor("pedo-coverage").pending.reject(new Error("HTTP 429"));
+  postFor("water-distance").pending.resolve(WATER_ANSWER);
+  await flush();
+  assert.equal(el("somHydroDrainStatus").textContent, "hydro-error");
+  assert.equal(el("somHydroDrainStatus").className, "som-field__status error");
+  assert.equal(el("somHydroWaterValue").textContent, "350 m");
+  assert.equal(el("somHydroWaterStatus").textContent, "");
+});
+
+test("showing the tab again retries only the failed sections", async () => {
+  showHydrologyTab();
+  postFor("pedo-coverage").pending.reject(new Error("HTTP 429"));
+  postFor("water-distance").pending.resolve(WATER_ANSWER);
+  await flush();
+  showHydrologyTab();
+  assert.equal(postCalls.filter((c) => c.processId === "pedo-coverage").length, 2);
+  assert.equal(postCalls.filter((c) => c.processId === "water-distance").length, 1);
+  assert.equal(postCalls.filter((c) => c.processId === "msc-observations").length, 1);
+  postFor("pedo-coverage", 1).pending.resolve({
+    source: "irda_2026",
+    classes: [{ symbole: "ARGILE Bon", share_pct: 100 }],
+  });
+  await flush();
+  assert.equal(el("somHydroDrainStatus").textContent, "");
+  assert.equal(waterLayers().length, 1);
+});
+
+test("a failure for a previous parcel changes nothing", async () => {
+  showHydrologyTab();
+  const first = postCalls.slice();
+  resetHydrologyPanel();
+  context = { collectionId: "bdppad_demo", feature: parcel() };
+  showHydrologyTab();
+  first.find((c) => c.processId === "pedo-coverage").pending.reject(new Error("HTTP 500"));
+  await flush();
+  assert.equal(el("somHydroDrainStatus").textContent, "hydro-loading");
+});
+
+test("the nearest station is measured in metres, not degrees", () => {
+  const centre = [-72, 46];
+  const east = station("east", [-71.9, 46], [1]);
+  const north = station("north", [-72, 46.085], [2]);
+  assert.equal(nearestStationWithData([north, east], centre, "pr").station, east);
 });

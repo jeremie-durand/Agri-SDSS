@@ -186,12 +186,25 @@ has ended without it, late answers for a previous parcel or date dropped, a sing
 the cloud threshold it sends matches its source line, and the BDPPAD-only
 gate: nothing is sent for a parcel of another collection),
 `hydrology-panel.test.mjs` (the hydrology tab and its flow section, on a fake
-DOM with a stubbed `L` and map: nothing is sent before the tab is shown, an
-AAC cell or click box sends nothing, disables the flow button and shows its
-message, an outline still loading leaves the button usable, the run waits
-for the exact outline and the open tab updates when its `sdss-parcel-outline`
-listener is called (the event `vector.js` fires is not checked), showing the tab again during a run keeps the button
-disabled, a flow run that ends after a parcel change adds no overlay and
+DOM with a stubbed `L` and map and an injected process caller: nothing is
+sent before the tab is shown, then `water-distance`, `msc-observations` and
+`pedo-coverage` once per parcel across tab switches, nothing for an
+approximate parcel and loading once the exact outline arrives on the open tab,
+a distance draws one dashed line and two markers while `null` draws none and
+says so, late answers for a previous parcel change no text or layer, the GRHQ
+button calls `activateGrhq`, `nearestStationWithData` skips the nearest station
+without values and the tab shows its total and day count out of 30, no station
+says so without a chart, `drainageShares` groups by the final drainage word
+(Très mauvais before Mauvais, any case, non-soil classes under Autre), no soil
+class says so, a failed request shows the error on its own section only and
+is resent when the tab is shown again while a failure for a previous parcel
+changes nothing, stations are ranked by distance in metres, and the language
+toggle redraws all three sections without a request; an AAC cell or click box
+sends nothing, disables the flow button and shows its message, an outline
+still loading leaves the button usable, the run waits for the exact outline
+and the open tab updates when its `sdss-parcel-outline` listener is called
+(the event `vector.js` fires is not checked), showing the tab again during a
+run keeps the button disabled, a flow run that ends after a parcel change adds no overlay and
 leaves the next parcel's button alone, a reset removes the previous
 parcel's flow overlay; a run shows flow concentration first, switching layer
 or removing leaves one overlay or none and fetches only that layer's

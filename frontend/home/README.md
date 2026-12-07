@@ -157,10 +157,10 @@ The main page. Modules loaded via ES imports from `html/js/`:
 | `vector.js` | BDPPAD parcel years from PostGIS `public.bdppad*` collections, drawn as MVT tiles; the exact clicked-parcel geometry comes from `/vector-api/parquet/collections/<id>/items` |
 | `som.js` | SOM analysis panel |
 | `flowpath.js` | Flow layers (flow concentration with a threshold slider, LS, slope, relief) in the hydrology tab of the SOM modal (`lidar-flowpath` process) |
-| `hydrology.js` | Hydrology tab of the SOM modal: exact-outline gate, per-parcel reset and the flow section |
+| `hydrology.js` | Hydrology tab of the SOM modal: exact-outline gate, per-parcel reset, the flow section, and the nearest water, 30-day rainfall and soil drainage sections (sync process calls) |
 | `vegetation.js` | Vegetation properties tab of the SOM modal: parcel NDVI series chart (`vegetation-indices` process), per-date statistics and the clipped NDVI image overlay from Planetary Computer |
 | `aac.js` | Agriculture Canada crop layer (proxied via `/aac-identify/`) |
-| `grhq.js` | GRHQ hydrological network layer |
+| `grhq.js` | GRHQ hydrological network layer; `activateGrhq` turns it on from the hydrology tab |
 | `data-catalog.js` | `/data` page: renders `catalog.json` (curated metadata) joined with live API collection lists |
 | `chat.js` | Chat panel toggle |
 | `chatbot-bridge.js` | postMessage relay between chatbot iframe and Leaflet map |

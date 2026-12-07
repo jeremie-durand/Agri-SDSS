@@ -419,9 +419,24 @@
           <span id="somFlowpathSummary"></span>
         </div>
       </div>
-      <div class="som-section" id="somHydroWater" hidden></div>
-      <div class="som-section" id="somHydroRain" hidden></div>
-      <div class="som-section" id="somHydroDrainage" hidden></div>
+      <div class="som-section" id="somHydroWater" hidden>
+        <p class="som-section__title" data-i18n="hydro-water-title">Nearest water feature (GRHQ)</p>
+        <span class="som-hydro-value" id="somHydroWaterValue"></span>
+        <span class="som-field__status" id="somHydroWaterStatus" aria-live="polite"></span>
+        <button class="btn som-autogen-btn" id="somHydroGrhq" data-i18n="hydro-grhq-show">Show the GRHQ network</button>
+      </div>
+      <div class="som-section" id="somHydroRain" hidden>
+        <p class="som-section__title" data-i18n="hydro-rain-title">Rainfall, last 30 days (MSC)</p>
+        <span class="som-hydro-value" id="somHydroRainValue"></span>
+        <span class="som-field__status" id="somHydroRainStatus" aria-live="polite"></span>
+        <div class="som-hydro-chart" id="somHydroRainChartWrap" hidden><canvas id="somHydroRainChart"></canvas></div>
+      </div>
+      <div class="som-section" id="somHydroDrainage" hidden>
+        <p class="som-section__title" data-i18n="hydro-drain-title">Soil drainage (IRDA)</p>
+        <span class="som-field__status" id="somHydroDrainStatus" aria-live="polite"></span>
+        <div class="som-hydro-drain__bar" id="somHydroDrainBar" hidden></div>
+        <ul class="som-hydro-drain__list" id="somHydroDrainList"></ul>
+      </div>
     </div><!-- end somPanelHydro -->
 
     </div>
@@ -577,6 +592,23 @@
       'hydro-status-approximate': 'Exact field outline unavailable: select a parcel with its outline to see its hydrology',
       'hydro-status-aac':   'Select a parcel to see its hydrology; AAC crop cells have no outline',
       'hydro-status-outline-loading': 'Loading the exact field outline…',
+      'hydro-water-title':  'Nearest water feature (GRHQ)',
+      'hydro-grhq-show':    'Show the GRHQ network',
+      'hydro-water-none':   'No water feature found near the parcel',
+      'hydro-rain-title':   'Rainfall, last 30 days (MSC)',
+      'hydro-rain-days':    'days reported',
+      'hydro-rain-axis':    'Precipitation (mm)',
+      'hydro-rain-none':    'No observation available from a nearby station',
+      'hydro-drain-title':  'Soil drainage (IRDA)',
+      'hydro-drain-none':   'The parcel is outside the soil map',
+      'hydro-drain-excessif': 'Excessive',
+      'hydro-drain-bon':    'Good',
+      'hydro-drain-imparfait': 'Imperfect',
+      'hydro-drain-mauvais': 'Poor',
+      'hydro-drain-tres-mauvais': 'Very poor',
+      'hydro-drain-autre':  'Other',
+      'hydro-loading':      'Loading…',
+      'hydro-error':        'Request failed; open another tab and come back to retry',
       'flowpath-outline-pending': 'The exact field outline is still loading; try again in a moment',
       'veg-title':          'Parcel NDVI (Sentinel-2)',
       'veg-source':         'Sentinel-2 L2A (ESA Copernicus), 10 m, via Microsoft Planetary Computer. NDVI = (B08 − B04) / (B08 + B04). Dates with more than {pct} % of the parcel unusable (cloud, shadow, snow, no data) are excluded.',
@@ -790,6 +822,23 @@
       'hydro-status-approximate': 'Contour exact de la parcelle indisponible : sélectionnez une parcelle avec son contour pour voir son hydrologie',
       'hydro-status-aac':   'Sélectionnez une parcelle pour voir son hydrologie ; les cellules de culture AAC n’ont pas de contour',
       'hydro-status-outline-loading': 'Chargement du contour exact de la parcelle…',
+      'hydro-water-title':  'Élément hydrographique le plus proche (GRHQ)',
+      'hydro-grhq-show':    'Afficher le réseau GRHQ',
+      'hydro-water-none':   'Aucun élément hydrographique trouvé près de la parcelle',
+      'hydro-rain-title':   'Précipitations, 30 derniers jours (SMC)',
+      'hydro-rain-days':    'jours rapportés',
+      'hydro-rain-axis':    'Précipitations (mm)',
+      'hydro-rain-none':    'Aucune observation disponible d’une station proche',
+      'hydro-drain-title':  'Drainage du sol (IRDA)',
+      'hydro-drain-none':   'La parcelle est hors de la carte pédologique',
+      'hydro-drain-excessif': 'Excessif',
+      'hydro-drain-bon':    'Bon',
+      'hydro-drain-imparfait': 'Imparfait',
+      'hydro-drain-mauvais': 'Mauvais',
+      'hydro-drain-tres-mauvais': 'Très mauvais',
+      'hydro-drain-autre':  'Autre',
+      'hydro-loading':      'Chargement…',
+      'hydro-error':        'Échec de la requête ; ouvrez un autre onglet puis revenez pour réessayer',
       'flowpath-outline-pending': 'Le contour exact de la parcelle est encore en chargement ; réessayez dans un instant',
       'veg-title':          'NDVI de la parcelle (Sentinel-2)',
       'veg-source':         'Sentinel-2 L2A (ESA Copernicus), 10 m, via Microsoft Planetary Computer. NDVI = (B08 − B04) / (B08 + B04). Les dates où plus de {pct} % de la parcelle est inutilisable (nuage, ombre, neige, absence de données) sont exclues.',
