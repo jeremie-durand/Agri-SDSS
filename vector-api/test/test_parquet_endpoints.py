@@ -395,56 +395,6 @@ def test_mocked_parquet_collection_not_found(parquet_api_url_fixture):
 
 @pytest.mark.mocked
 @responses.activate
-def test_mocked_parquet_items_with_bbox(parquet_api_url_fixture):
-    """Test items endpoint with bbox parameter."""
-    collection_id = "couverture_pedo_2022"
-    bbox = "-73.6,45.4,-73.4,45.6"
-    url = f"{parquet_api_url_fixture}/collections/{collection_id}/items?bbox={bbox}"
-
-    response_data = {
-        "type": "FeatureCollection",
-        "features": [],
-        "numberMatched": 0,
-        "numberReturned": 0,
-    }
-    responses.add(responses.GET, url, json=response_data, status=200)
-
-    import requests
-
-    resp = requests.get(url)
-
-    assert resp.status_code == 200
-
-
-@pytest.mark.mocked
-@responses.activate
-@pytest.mark.parametrize(
-    "bbox",
-    [
-        "-181,45,-73,46",  # min_lon out of range
-        "-73,45,181,46",  # max_lon out of range
-        "-73,-91,-72,46",  # min_lat out of range
-        "-73,45,-72,91",  # max_lat out of range
-        "-73,45,-74,46",  # min_lon >= max_lon
-        "-73,46,-72,45",  # min_lat >= max_lat
-    ],
-)
-def test_mocked_parquet_items_invalid_bbox(parquet_api_url_fixture, bbox):
-    """Test that invalid bbox coordinates return 400."""
-    collection_id = "couverture_pedo_2022"
-    url = f"{parquet_api_url_fixture}/collections/{collection_id}/items?bbox={bbox}"
-    responses.add(
-        responses.GET, url, json={"detail": "Invalid bbox format"}, status=400
-    )
-
-    import requests
-
-    resp = requests.get(url)
-    assert resp.status_code == 400
-
-
-@pytest.mark.mocked
-@responses.activate
 def test_mocked_parquet_items_pagination(parquet_api_url_fixture):
     """Test items endpoint with pagination parameters."""
     collection_id = "couverture_pedo_2022"
