@@ -217,10 +217,10 @@ redraws the legend without a request, `scaThresholdColormap` makes cells below
 the threshold transparent and `thresholdLabel` reads 3.0 as "1 000 m" or
 "1,000 m"), `parcel-match.test.mjs`
 (`findParcelAtPoint` returns the parcel containing the click or `null`, never
-a neighbour, with the vendored turf), `bdppad-outline.test.mjs` (the SOM
-panel's NDVI outline: a BDPPAD feature is sent as is, any other field is
-replaced by the BDPPAD parcel covering at least half of it, or nothing is
-sent; a click box, from an AAC cell or a feature whose exact outline never
+a neighbour, with the vendored turf), `bdppad-outline.test.mjs` (`bdppadOutlineFor`,
+the vegetation tab's parcel outline: a BDPPAD feature is kept as is, any other
+field is replaced by the BDPPAD parcel covering at least half of it, or there
+is no outline; a click box, from an AAC cell or a feature whose exact outline never
 came, is replaced by the BDPPAD parcel under the click, and only a pending
 outline lookup asks for a retry), `chatbot-analyse.test.mjs` (`chatbot-bridge.js` in a sandbox: the
 "Analyse" button injects a prompt for a BDPPAD parcel and fetches and injects

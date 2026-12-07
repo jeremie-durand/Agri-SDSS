@@ -561,7 +561,7 @@ with the steps below.
 
 ### Step 5 — rebuild the GRHQ water union table
 
-`scripts/build_grhq_water_union.py` merges all eligible GRHQ hydrological line and polygon tables into a single `public.grhq_water_union` table. This union is the data source for "distance from water" spatial queries in the SOM Calculator. The dump already holds it; rebuild it after re-ingesting GRHQ tables.
+`scripts/build_grhq_water_union.py` merges all eligible GRHQ hydrological line and polygon tables into a single `public.grhq_water_union` table. This union is the data source for "distance from water" spatial queries of the map's hydrology tab (`water-distance`). The dump already holds it; rebuild it after re-ingesting GRHQ tables.
 
 ```bash
 docker compose run --rm \

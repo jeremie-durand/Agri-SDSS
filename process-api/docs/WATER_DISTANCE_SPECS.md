@@ -5,7 +5,8 @@ Process: `POST /processes/water-distance/execution`
 Returns the geodesic distance in metres from an agricultural parcel to the nearest
 hydrographic feature (stream, river or water body) of the Quebec GRHQ network,
 with the point the distance is measured from and the closest point of that
-feature. The SOM form uses the distance to fill the distance-to-water field.
+feature. The map's hydrology tab shows the distance and draws the line between
+the two points.
 
 **Implementation:** [water_distance.py](../processes/water_distance.py),
 backend [spatial_backend/water.py](../processes/spatial_backend/water.py)

@@ -4,7 +4,7 @@ import './chat.js';
 import { loadBdppadCollections, deselectBdppadCollection, setBdppadActivateCallback } from './vector.js';
 import { initAacSection, deselectAac, setAacActivateCallback } from './aac.js';
 import { initGrhqSection, deselectGrhq, setGrhqActivateCallback } from './grhq.js';
-import { closeSomModal, somAutoGenCorg, somAutoGenPh, somAutoGenSable, somAutoGenLimon, somAutoGenArgile, somAutoGenCec, somAutoGenScenes, somAutoGenElevation, somAutoGenPrecip, somAutoGenGdd, somAutoGenPedo, somAutoGenWater, somRunAnalysis, somShowPreview, somClosePreview, somSavePdf, somPredictRun } from './som.js';
+import { closeSomModal, somAutoGenCorg, somAutoGenPh, somAutoGenSable, somAutoGenLimon, somAutoGenArgile, somAutoGenCec, somAutoGenElevation, somAutoGenGdd, somAutoGenPedo, somRunAnalysis, somShowPreview, somClosePreview, somSavePdf, somPredictRun } from './som.js';
 import { initFlowpathSection } from './flowpath.js';
 
 // ── DOM refs ──────────────────────────────────────────────────────────────────
@@ -64,12 +64,9 @@ document.getElementById('somSableGen').addEventListener('click', somAutoGenSable
 document.getElementById('somLimonGen').addEventListener('click', somAutoGenLimon);
 document.getElementById('somArgileGen').addEventListener('click', somAutoGenArgile);
 document.getElementById('somCecGen').addEventListener('click', somAutoGenCec);
-document.getElementById('somScenesGen').addEventListener('click', somAutoGenScenes);
 document.getElementById('somElevationGen').addEventListener('click', somAutoGenElevation);
-document.getElementById('somPrecipGen').addEventListener('click', somAutoGenPrecip);
 document.getElementById('somGddGen').addEventListener('click', somAutoGenGdd);
 document.getElementById('somPedoGen').addEventListener('click', somAutoGenPedo);
-document.getElementById('somWaterGen').addEventListener('click', somAutoGenWater);
 document.getElementById('somRun').addEventListener('click', somRunAnalysis);
 document.getElementById('somExportPdf').addEventListener('click', somShowPreview);
 document.getElementById('somPredictRun').addEventListener('click', somPredictRun);

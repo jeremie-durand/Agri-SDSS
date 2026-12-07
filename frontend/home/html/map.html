@@ -196,45 +196,12 @@
         </div>
 
         <div class="som-field">
-          <label for="somWater" data-i18n="som-water">Distance from water (km)</label>
-          <div class="som-field__row">
-            <input id="somWater" type="number" step="0.01" class="som-input" />
-            <button class="btn som-autogen-btn" id="somWaterGen" data-i18n="som-autogen">Auto-generate</button>
-          </div>
-          <span class="som-field__status" id="somWaterStatus" aria-live="polite"></span>
-        </div>
-
-        <div class="som-field">
-          <label for="somScenes" data-i18n="som-scenes">Mean summer NDVI (Sentinel-2)</label>
-          <div class="som-field__row">
-            <input id="somScenes" type="number" step="0.001" class="som-input" />
-            <button class="btn som-autogen-btn" id="somScenesGen" data-i18n="som-autogen">Auto-generate</button>
-          </div>
-          <span class="som-field__status" id="somScenesStatus" aria-live="polite"></span>
-          <div id="somScenesProgress" class="som-progress" hidden>
-            <div class="som-progress__bar-wrap">
-              <div class="som-progress__bar" id="somScenesProgressBar"></div>
-            </div>
-            <span class="som-progress__stage" id="somScenesProgressStage" aria-live="polite"></span>
-          </div>
-        </div>
-
-        <div class="som-field">
           <label for="somElevation" data-i18n="som-elevation">Mean Elevation (LiDAR DTM, m)</label>
           <div class="som-field__row">
             <input id="somElevation" type="number" step="0.1" class="som-input" />
             <button class="btn som-autogen-btn" id="somElevationGen" data-i18n="som-autogen">Auto-generate</button>
           </div>
           <span class="som-field__status" id="somElevationStatus" aria-live="polite"></span>
-        </div>
-
-        <div class="som-field">
-          <label for="somPrecip" data-i18n="som-precip">Total precipitation, past 7 days (mm)</label>
-          <div class="som-field__row">
-            <input id="somPrecip" type="number" step="0.1" class="som-input" />
-            <button class="btn som-autogen-btn" id="somPrecipGen" data-i18n="som-autogen">Auto-generate</button>
-          </div>
-          <span class="som-field__status" id="somPrecipStatus" aria-live="polite"></span>
         </div>
 
         <div class="som-field">
@@ -536,13 +503,7 @@
       'som-limon':    'Silt content (%)',
       'som-argile':   'Clay content (%)',
       'som-cec':      'CEC - Cation exchange capacity (cmolc/kg)',
-      'som-scenes':   'Mean summer NDVI (Sentinel-2, Jun–Aug)',
       'som-elevation': 'Mean Elevation (LiDAR DTM, m)',
-      'som-precip':            'Total precipitation, past 7 days (mm)',
-      'som-precip-none':       'No weather station found nearby',
-      'som-precip-nodata':     'No precipitation data for this area',
-      'som-precip-days':       'days',
-      'som-pdf-precip':        'Total precipitation (7d, mm)',
       'som-gdd':               'Growing degree days, base 5 °C, last full year (°C·d)',
       'som-gdd-src':           'Source: ERA5-Land (Copernicus C3S) via PAVICS (Ouranos), computed by Finch',
       'som-gdd-none':          'No growing degree days for this area',
@@ -561,8 +522,6 @@
       'som-pedo-multi':        'Dominant coverage used',
       'som-pedo-src-2026':     'IRDA 2026',
       'som-pedo-src-2022':     'IRDA 2022 (2026 map incomplete here)',
-      'som-water':             'Distance from water (km)',
-      'som-water-none':        'No water features found nearby',
       'som-tab-poc':        'Proof of Concept',
       'som-tab-predict':    'SOM Predict',
       'som-tab-veg':        'Vegetation properties',
@@ -665,7 +624,6 @@
       'som-pdf-limon':         'Silt (%)',
       'som-pdf-argile':        'Clay (%)',
       'som-pdf-cec':           'CEC (cmolc/kg)',
-      'som-pdf-ndvi':          'Mean summer NDVI (Jun–Aug)',
       'som-pdf-area':          'Area (ha)',
       'som-pdf-pedo':          'Pedological coverage',
       'som-pdf-projection':    'Projected soil organic matter',
@@ -692,7 +650,6 @@
       'grhq-title':            'GRHQ Water Network',
       'grhq-active':           'Active',
       'grhq-inactive':         'Inactive',
-      'som-pdf-water':         'Distance from water',
       'aac-identify-loading':  'Identifying…',
       'aac-identify-error':    'No data at this location.',
       'som-stage-loading':     'Loading training data…',
@@ -700,11 +657,6 @@
       'som-stage-ranking':     'Ranking satellite images…',
       'som-stage-rf':          'Fitting Random Forest…',
       'som-stage-building':    'Building results…',
-      'som-scenes-stage-connect':  'Connecting to Copernicus…',
-      'som-scenes-stage-search':   'Searching satellite scenes…',
-      'som-scenes-stage-process':  'Processing imagery (cloud filtering, compositing)…',
-      'som-scenes-stage-download': 'Downloading & converting to COG…',
-      'som-scenes-stage-finalize': 'Finalizing…',
       'som-unit-label':        'Unit:',
       'som-unit-gkg':          'g/kg',
       'som-unit-pct':          '%',
@@ -734,8 +686,6 @@
       'chat-analysing':        'Analysing…',
       'som-err-no-geometry':     'No geometry available',
       'som-err-no-feature-geom': 'No feature geometry',
-      'som-err-no-bdppad-parcel': 'No BDPPAD parcel covers at least half of this field: NDVI can only be generated on a BDPPAD parcel. Enter the value by hand.',
-      'som-err-no-ndvi':         'No NDVI mean in response',
       'som-err-no-chart':        'Chart.js not loaded',
       'som-r2-tooltip':          'Validation R² (single test field)',
       'chat-no-response':        '(no response)',
@@ -766,13 +716,7 @@
       'som-limon':    'Teneur en limon (%)',
       'som-argile':   'Teneur en argile (%)',
       'som-cec':      'CEC - Capacité d\'échange cationique (cmolc/kg)',
-      'som-scenes':   'NDVI moyen estival (Sentinel-2, juin–août)',
       'som-elevation': 'Élévation moyenne (LiDAR DTM, m)',
-      'som-precip':            'Précipitations totales, 7 derniers jours (mm)',
-      'som-precip-none':       'Aucune station météo trouvée à proximité',
-      'som-precip-nodata':     'Aucune donnée de précipitation pour cette zone',
-      'som-precip-days':       'jours',
-      'som-pdf-precip':        'Précipitations totales (7j, mm)',
       'som-gdd':               'Degrés-jours de croissance, base 5 °C, dernière année complète (°C·j)',
       'som-gdd-src':           'Source : ERA5-Land (Copernicus C3S) via PAVICS (Ouranos), calculé par Finch',
       'som-gdd-none':          'Aucun degré-jour de croissance pour cette zone',
@@ -791,8 +735,6 @@
       'som-pedo-multi':        'Couverture dominante utilisée',
       'som-pedo-src-2026':     'IRDA 2026',
       'som-pedo-src-2022':     'IRDA 2022 (carte 2026 incomplète ici)',
-      'som-water':             'Distance de l\'eau (km)',
-      'som-water-none':        'Aucun cours d\'eau à proximité',
       'som-tab-poc':        'Preuve de concept',
       'som-tab-predict':    'Prédiction MOS',
       'som-tab-veg':        'Propriétés de la végétation',
@@ -895,7 +837,6 @@
       'som-pdf-limon':         'Limon (%)',
       'som-pdf-argile':        'Argile (%)',
       'som-pdf-cec':           'CEC (cmolc/kg)',
-      'som-pdf-ndvi':          'NDVI moyen estival (juin–août)',
       'som-pdf-area':          'Superficie (ha)',
       'som-pdf-pedo':          'Couverture pédologique',
       'som-pdf-projection':    'Projection de la matière organique du sol',
@@ -926,11 +867,6 @@
       'som-stage-ranking':     'Classement des images satellites…',
       'som-stage-rf':          'Ajustement du Random Forest…',
       'som-stage-building':    'Construction des résultats…',
-      'som-scenes-stage-connect':  'Connexion à Copernicus…',
-      'som-scenes-stage-search':   'Recherche de scènes satellites…',
-      'som-scenes-stage-process':  'Traitement des images (filtrage nuageux, composition)…',
-      'som-scenes-stage-download': 'Téléchargement et conversion en COG…',
-      'som-scenes-stage-finalize': 'Finalisation…',
       'som-unit-label':        'Unité :',
       'som-unit-gkg':          'g/kg',
       'som-unit-pct':          '%',
@@ -960,15 +896,12 @@
       'chat-analysing':        'Analyse en cours…',
       'som-err-no-geometry':     'Aucune géométrie disponible',
       'som-err-no-feature-geom': 'Aucune géométrie d’entité',
-      'som-err-no-bdppad-parcel': 'Aucune parcelle BDPPAD ne couvre au moins la moitié de ce champ : le NDVI ne peut être généré que sur une parcelle BDPPAD. Saisissez la valeur à la main.',
-      'som-err-no-ndvi':         'Aucune moyenne NDVI dans la réponse',
       'som-err-no-chart':        'Chart.js non chargé',
       'som-r2-tooltip':          'R² de validation (une seule parcelle test)',
       'chat-no-response':        '(aucune réponse)',
       'grhq-title':            'Réseau hydrographique (GRHQ)',
       'grhq-active':           'Actif',
       'grhq-inactive':         'Inactif',
-      'som-pdf-water':         'Distance de l\'eau',
       'nav-map': 'Carte', 'nav-services': 'Services', 'nav-data': 'Données', 'nav-stac': 'STAC', 'nav-chatbot': 'Assistant IA', 'nav-report-bug': 'Signaler un bug', 'nav-about': 'À propos'
     }
   };
