@@ -82,7 +82,8 @@ docker compose up -d              # Start all services
 docker compose up -d <service>    # Start one service
 docker compose build              # Rebuild images (make build also creates data dirs)
 docker compose logs -f <service>  # Follow logs
-make release-notes FROM=v2.1.2 TO=v2.2.0  # GitHub release body, grouped by service and type
+make release-notes FROM=v2.1.2 TO=v2.2.0  # GitHub release body by service and type (manual, once per release;
+                                          # steps in docs/CONTRIBUTING.md#release-notes)
 make smoke-entrypoints            # Verify every service entrypoint still imports
 make smoke-stac-browser           # Start stac-browser and probe /stac/, its config and bundle
 make smoke-browser-pages          # API HTML pages via home: one CORS header, prefixed links, CSP

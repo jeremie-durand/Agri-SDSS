@@ -176,24 +176,26 @@ CI will build the service images, verify `ARGS.md` sync, run the full test suite
 
 ### Release Notes
 
-Maintainers write the GitHub release body with:
+Release notes are **not generated automatically**. After tagging a release, a
+maintainer runs these three commands once, from a clone of the repository with
+Docker running:
 
 ```bash
-make release-notes FROM=v2.1.2 TO=v2.2.0 > /tmp/notes.md
+git fetch --tags                                          # the script only reads local history
+make release-notes FROM=v2.2.0 TO=v2.3.0 > /tmp/notes.md  # previous tag → new tag
+gh release edit v2.3.0 --notes-file /tmp/notes.md         # or paste /tmp/notes.md into the release page
 ```
 
-`FROM` is the previous release tag and `TO` the new one. The notes list the pull
-requests merged in that range. They are grouped by service, then as Features,
-Fixes, Dependencies and Other changes, from the PR title prefix. A PR appears
-under every service whose directory it changes. It goes to **Platform** instead
-when it changes no service directory, or when it changes at least
-`PLATFORM_SERVICE_THRESHOLD` services (see `scripts/release_notes.py`). The
-release PR itself is left out. The script reads only the local git history, so
-fetch the tags first (`git fetch --tags`); an unknown ref stops the target.
+The notes list the pull requests merged between the two tags. They are grouped
+by service, then as Features, Fixes, Dependencies and Other changes, from the PR
+title prefix. A PR appears under every service whose directory it changes. It
+goes to **Platform** instead when it changes no service directory, or when it
+changes at least `PLATFORM_SERVICE_THRESHOLD` services (see
+`scripts/release_notes.py`). The release PR itself is left out.
 
-Paste `/tmp/notes.md` into the release, or run `gh release edit <tag>
---notes-file /tmp/notes.md`. Set `REPO=<owner>/<repo>` when the remote is not
-the GitHub repository the links should point to.
+An unknown tag stops the target with an error instead of printing empty notes.
+Set `REPO=<owner>/<repo>` when the git remote is not the GitHub repository the
+links should point to.
 
 ## Adding a New Data Source
 
