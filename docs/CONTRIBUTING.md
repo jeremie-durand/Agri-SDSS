@@ -191,11 +191,12 @@ by service, then as Features, Fixes, Dependencies and Other changes, from the PR
 title prefix. A PR appears under every service whose directory it changes. It
 goes to **Platform** instead when it changes no service directory, or when it
 changes at least `PLATFORM_SERVICE_THRESHOLD` services (see
-`scripts/release_notes.py`). The release PR itself is left out.
+`scripts/release_notes.py`). The release PR itself is left out and reported
+on stderr.
 
 An unknown tag stops the target with an error instead of printing empty notes.
-Set `REPO=<owner>/<repo>` when the git remote is not the GitHub repository the
-links should point to.
+Set `RELEASE_REPO=<owner>/<repo>` when the git remote is not the GitHub
+repository the links should point to.
 
 ## Adding a New Data Source
 

@@ -32,25 +32,25 @@ test-scripts:
 # GitHub release body for the PRs merged between two refs, grouped by service.
 # Git runs on the host (no image ships it); the script reads its output on stdin.
 RELEASE_REMOTE = $(shell git remote | grep -qx upstream && echo upstream || echo origin)
-REPO ?= $(shell git remote get-url $(RELEASE_REMOTE) | sed -E \
+RELEASE_REPO ?= $(shell git remote get-url $(RELEASE_REMOTE) | sed -E \
 	's#^(https://([^@/]*@)?github\.com/|git@github\.com:|ssh://git@github\.com/)##; s#\.git$$##')
 
 release-notes:
 	@if [ -z "$(FROM)" ] || [ -z "$(TO)" ]; then \
-		echo "usage: make release-notes FROM=<tag> TO=<ref> [REPO=<owner>/<repo>]" >&2; \
+		echo "usage: make release-notes FROM=<tag> TO=<ref> [RELEASE_REPO=<owner>/<repo>]" >&2; \
 		exit 2; \
 	fi
 	@for ref in "$(FROM)" "$(TO)"; do \
 		git rev-parse --verify --quiet "$$ref^{commit}" >/dev/null \
 			|| { echo "unknown ref: $$ref (fetch the tags first)" >&2; exit 2; }; \
 	done
-	@echo "$(REPO)" | grep -Eqx '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' \
-		|| { echo "REPO is not <owner>/<repo>; set REPO=<owner>/<repo>" >&2; exit 2; }
+	@echo "$(RELEASE_REPO)" | grep -Eqx '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' \
+		|| { echo "RELEASE_REPO is not <owner>/<repo>; set RELEASE_REPO=<owner>/<repo>" >&2; exit 2; }
 	@git log --merges --diff-merges=first-parent --name-only \
 		--format='%x1e%H%n%B%x1f' $(FROM)..$(TO) \
 		| docker compose run --rm --no-deps -T -v $(CURDIR):/repo -w /repo \
 		process-api python scripts/release_notes.py \
-		--from $(FROM) --to $(TO) --repo $(REPO)
+		--from $(FROM) --to $(TO) --repo $(RELEASE_REPO)
 
 generate-args:
 	docker compose run --build --rm --no-deps \

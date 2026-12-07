@@ -68,16 +68,18 @@ class PullRequest:
 
 @dataclass(frozen=True)
 class ParsedLog:
-    """Pull requests found in a log, and the count of non-PR merges skipped."""
+    """Pull requests found in a log, the release PRs left out, and non-PR merges."""
 
     pull_requests: list[PullRequest]
     skipped_merges: int
+    release_prs: list[tuple[int, str]]
 
 
 def parse_log(text: str) -> ParsedLog:
     """Parse ``git log`` records into pull requests, oldest merge first."""
     pull_requests: list[PullRequest] = []
     skipped = 0
+    release_prs: list[tuple[int, str]] = []
     for record in text.split(RECORD_SEPARATOR):
         if not record.strip():
             continue
@@ -90,12 +92,13 @@ def parse_log(text: str) -> ParsedLog:
             continue
         branch = match["head"].split("/", 1)[-1]
         if branch == RELEASE_BRANCH:
+            release_prs.append((int(match["number"]), match["head"]))
             continue
         title = next((line.strip() for line in lines[2:] if line.strip()), branch)
         files = tuple(line.strip() for line in file_block.splitlines() if line.strip())
         pull_requests.append(PullRequest(int(match["number"]), branch, title, files))
     pull_requests.reverse()
-    return ParsedLog(pull_requests, skipped)
+    return ParsedLog(pull_requests, skipped, sorted(release_prs))
 
 
 def service_of(path: str) -> str | None:
@@ -168,13 +171,17 @@ def render(pull_requests: list[PullRequest], repo: str, start: str, end: str) ->
 
 def main(argv: list[str] | None = None) -> int:
     """Read ``git log`` output on stdin and print the release notes."""
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
+    parser = argparse.ArgumentParser(
+        description="Print GitHub release notes grouped by service, then by type."
+    )
     parser.add_argument("--from", dest="start", required=True, help="start ref")
     parser.add_argument("--to", dest="end", required=True, help="end ref")
     parser.add_argument("--repo", required=True, help="GitHub <owner>/<repo>")
     args = parser.parse_args(argv)
 
     parsed = parse_log(sys.stdin.read())
+    for number, head in parsed.release_prs:
+        print(f"Left out release PR #{number} from {head}.", file=sys.stderr)
     if parsed.skipped_merges:
         print(
             f"Skipped {parsed.skipped_merges} merge(s) that are not pull requests.",

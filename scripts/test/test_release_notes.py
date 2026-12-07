@@ -70,6 +70,7 @@ def test_parse_log_drops_release_pr() -> None:
 
     assert parsed.pull_requests == []
     assert parsed.skipped_merges == 0
+    assert parsed.release_prs == [(473, "owner/develop")]
 
 
 def test_parse_log_skips_and_counts_branch_sync_merges() -> None:
@@ -279,6 +280,32 @@ def test_main_prints_notes_and_skipped_count(
     assert "### raster-api" in captured.out
     assert captured.out.endswith("compare/v1...v2\n")
     assert "Skipped 1 merge(s)" in captured.err
+
+
+def test_main_reports_left_out_release_prs(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = pr_record(473, "develop", "Release v2.2.0", ("CLAUDE.md",))
+    monkeypatch.setattr("sys.stdin", io.StringIO(text))
+
+    release_notes.main(["--from", "v1", "--to", "v2", "--repo", REPO])
+
+    captured = capsys.readouterr()
+    assert "[#473]" not in captured.out
+    assert "Left out release PR #473 from owner/develop." in captured.err
+
+
+def test_main_help_works_without_module_docstring(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(release_notes, "__doc__", None)
+
+    with pytest.raises(SystemExit) as excinfo:
+        release_notes.main(["--help"])
+
+    assert excinfo.value.code == 0
+
+    assert "grouped by service" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
