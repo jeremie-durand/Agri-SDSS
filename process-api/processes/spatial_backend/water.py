@@ -10,33 +10,59 @@ import psycopg
 from ..config import DatabaseConfig, SpatialTablesConfig
 from .tables import checked_table_name
 
+POINT_DECIMALS: int = 7
+
 # The interior point is inlined in ORDER BY rather than taken from a CTE so the
 # planner keeps the GiST KNN index scan (<->); a CTE forces a sequential scan.
 _SQL = """
-    SELECT MIN(ST_Distance(
-        geometry::geography,
-        ST_PointOnSurface(ST_SetSRID(ST_GeomFromGeoJSON(%(geom)s), 4326))::geography
-    ))
+    SELECT
+        ST_Distance(geometry::geography, origin::geography) AS distance_m,
+        ST_X(origin), ST_Y(origin),
+        ST_X(nearest), ST_Y(nearest)
     FROM (
-        SELECT geometry
-        FROM {table}
-        ORDER BY geometry
-            <-> ST_PointOnSurface(ST_SetSRID(ST_GeomFromGeoJSON(%(geom)s), 4326))
-        LIMIT 5
-    ) candidates
+        SELECT
+            geometry,
+            origin,
+            ST_ClosestPoint(geometry::geography, origin::geography)::geometry
+                AS nearest
+        FROM (
+            SELECT
+                geometry,
+                ST_PointOnSurface(ST_SetSRID(ST_GeomFromGeoJSON(%(geom)s), 4326))
+                    AS origin
+            FROM {table}
+            ORDER BY geometry
+                <-> ST_PointOnSurface(ST_SetSRID(ST_GeomFromGeoJSON(%(geom)s), 4326))
+            LIMIT 5
+        ) candidates
+    ) measured
+    ORDER BY distance_m
+    LIMIT 1
 """
 
+NO_WATER: dict[str, Any] = {
+    "distance_m": None,
+    "parcel_point": None,
+    "nearest_point": None,
+}
 
-def nearest_water_distance(
-    geometry: dict[str, Any], max_distance_m: float
-) -> float | None:
-    """Return the geodesic distance in metres from the parcel's interior point.
+
+def _point(lon: float, lat: float) -> list[float]:
+    return [round(float(lon), POINT_DECIMALS), round(float(lat), POINT_DECIMALS)]
+
+
+def nearest_water(geometry: dict[str, Any], max_distance_m: float) -> dict[str, Any]:
+    """Return the distance to the nearest water feature and both end points.
 
     The KNN scan picks 5 candidates by planar distance, then the exact
-    geography distance is computed on those rows only.
+    geography distance is computed on those rows only. The distance is
+    measured from the parcel's interior point to the closest point of the
+    feature.
 
     Returns:
-        The distance, or None when there is no feature within *max_distance_m*.
+        ``{"distance_m", "parcel_point", "nearest_point"}``, points as
+        ``[lon, lat]``; all three are None when there is no feature within
+        *max_distance_m*.
     """
     table = checked_table_name(SpatialTablesConfig().WATER_TABLE_NAME)
     with psycopg.connect(**DatabaseConfig().to_conn_params()) as conn:
@@ -44,7 +70,11 @@ def nearest_water_distance(
             cur.execute(_SQL.format(table=table), {"geom": json.dumps(geometry)})
             row = cur.fetchone()
 
-    distance_m = row[0] if row else None
-    if distance_m is None or distance_m > max_distance_m:
-        return None
-    return float(distance_m)
+    if not row or row[0] is None or row[0] > max_distance_m:
+        return dict(NO_WATER)
+    distance_m, origin_x, origin_y, nearest_x, nearest_y = row
+    return {
+        "distance_m": float(distance_m),
+        "parcel_point": _point(origin_x, origin_y),
+        "nearest_point": _point(nearest_x, nearest_y),
+    }

@@ -15,7 +15,7 @@ from agri_i18n import _
 
 from .spatial_backend import (
     WaterDistanceInput,
-    nearest_water_distance,
+    nearest_water,
     parse_inputs,
     prepare_geometry,
 )
@@ -41,20 +41,17 @@ class WaterDistanceProcessor(BaseProcessor):
 
         Returns:
             Tuple of ("application/json",
-                {"id": "result", "value": {"distance_m": <float | None>}}).
+                {"id": "result", "value": {"distance_m": <float | None>,
+                "parcel_point": [lon, lat] | None,
+                "nearest_point": [lon, lat] | None}}).
 
         Raises:
             ProcessorExecuteError: On invalid inputs or backend failure.
         """
         try:
             validated = parse_inputs(WaterDistanceInput, data)
-            distance_m = nearest_water_distance(
-                prepare_geometry(validated), validated.max_distance_m
-            )
-            return "application/json", {
-                "id": "result",
-                "value": {"distance_m": distance_m},
-            }
+            value = nearest_water(prepare_geometry(validated), validated.max_distance_m)
+            return "application/json", {"id": "result", "value": value}
 
         except ProcessorExecuteError:
             raise

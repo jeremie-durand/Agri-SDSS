@@ -13,7 +13,7 @@ from unittest.mock import MagicMock, patch
 import psycopg
 import pytest
 from processes.spatial_backend.tables import checked_table_name
-from processes.spatial_backend.water import nearest_water_distance
+from processes.spatial_backend.water import nearest_water
 from processes.water_distance import WaterDistanceProcessor
 from processes.water_distance_metadata import PROCESS_METADATA
 from pygeoapi.process.base import ProcessorExecuteError
@@ -57,37 +57,46 @@ def mock_connect(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.mocked
-def test_distance_returned_as_float(mock_connect):
-    mock_connect.fetchone.return_value = (350.25,)
-
-    assert nearest_water_distance(_SQUARE, 100_000) == 350.25
+_NO_WATER = {"distance_m": None, "parcel_point": None, "nearest_point": None}
+_ROW_350 = (350.25, -71.995, 45.005, -71.995123456789, 45.008)
 
 
 @pytest.mark.mocked
-def test_distance_beyond_cutoff_is_none(mock_connect):
-    mock_connect.fetchone.return_value = (140_000.0,)
+def test_distance_and_points_returned(mock_connect):
+    mock_connect.fetchone.return_value = _ROW_350
 
-    assert nearest_water_distance(_SQUARE, 100_000) is None
+    assert nearest_water(_SQUARE, 100_000) == {
+        "distance_m": 350.25,
+        "parcel_point": [-71.995, 45.005],
+        "nearest_point": [-71.9951235, 45.008],
+    }
 
 
 @pytest.mark.mocked
-def test_no_feature_is_none(mock_connect):
-    mock_connect.fetchone.return_value = (None,)
+def test_distance_beyond_cutoff_is_all_none(mock_connect):
+    mock_connect.fetchone.return_value = (140_000.0, -72.0, 45.0, -73.0, 46.0)
 
-    assert nearest_water_distance(_SQUARE, 100_000) is None
+    assert nearest_water(_SQUARE, 100_000) == _NO_WATER
+
+
+@pytest.mark.mocked
+def test_no_feature_is_all_none(mock_connect):
+    mock_connect.fetchone.return_value = None
+
+    assert nearest_water(_SQUARE, 100_000) == _NO_WATER
 
 
 @pytest.mark.mocked
 def test_query_measures_from_interior_point_with_knn(mock_connect):
-    mock_connect.fetchone.return_value = (10.0,)
+    mock_connect.fetchone.return_value = _ROW_350
 
-    nearest_water_distance(_SQUARE, 100_000)
+    nearest_water(_SQUARE, 100_000)
 
     sql, params = mock_connect.execute.call_args.args
     assert "ST_Centroid" not in sql
     assert sql.count("ST_PointOnSurface") == 2
     assert "<->" in sql
+    assert "ST_ClosestPoint(geometry::geography, origin::geography)" in sql
     assert "FROM public.grhq_water_union" in sql
     assert params == {
         "geom": '{"type": "Polygon", "coordinates": [[[-72.0, 45.0], '
@@ -115,23 +124,30 @@ def test_metadata_id_and_languages():
 
 @pytest.mark.mocked
 def test_execute_returns_distance(processor, mock_connect):
-    mock_connect.fetchone.return_value = (350.0,)
+    mock_connect.fetchone.return_value = (350.0, -71.995, 45.005, -71.995, 45.0081)
 
     mime, output = processor.execute({"location_type": "polygon", "polygon": _SQUARE})
 
     assert mime == "application/json"
-    assert output == {"id": "result", "value": {"distance_m": 350.0}}
+    assert output == {
+        "id": "result",
+        "value": {
+            "distance_m": 350.0,
+            "parcel_point": [-71.995, 45.005],
+            "nearest_point": [-71.995, 45.0081],
+        },
+    }
 
 
 @pytest.mark.mocked
 def test_execute_custom_cutoff(processor, mock_connect):
-    mock_connect.fetchone.return_value = (3_000.0,)
+    mock_connect.fetchone.return_value = (3_000.0, -72.0, 45.0, -72.0, 45.027)
 
     _mime, output = processor.execute(
         {"location_type": "point", "point": [-72.0, 45.0], "max_distance_m": 2_000}
     )
 
-    assert output["value"] == {"distance_m": None}
+    assert output["value"] == _NO_WATER
 
 
 @pytest.mark.unit

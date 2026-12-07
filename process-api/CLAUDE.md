@@ -248,10 +248,12 @@ Backends that call slow external services cache results in a module-level
   (`integration`) run against the live database. Each test creates a
   throwaway `zz_it_jobs_*` table and drops it afterwards, and the module skips
   when PostgreSQL is unreachable. `SKIP LOCKED` claims and advisory-lock crash
-  detection cannot be mocked. `test_bdppad_parcels.py` is the other
+  detection cannot be mocked. `test_bdppad_parcels.py` is another
   exception: the BDPPAD overlap ratio is computed by PostGIS, so it runs on a
   throwaway `bdppad_zz_it_*` table, dropped afterwards, and skips the same
-  way. Keep every other database access patched.
+  way. `test_water_distance_integration.py` does the same on a
+  `zz_it_water_*` table, because the closest point is computed on the
+  geography type. Keep every other database access patched.
 - Tests import `processes.<module>`. Inside `processes/`, prefer relative
   imports; `asset_url_utils.py` is the one module using
   `from processes.config import …`.
