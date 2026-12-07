@@ -399,6 +399,20 @@
           <button class="btn som-autogen-btn" id="somFlowpathRemove" data-i18n="flowpath-remove" hidden>Remove</button>
         </div>
         <span class="som-field__status" id="somFlowpathStatus" aria-live="polite"></span>
+        <label class="som-flowpath-control" id="somFlowpathLayers" hidden>
+          <span id="somFlowpathLayerLabel" data-i18n="flowpath-layer">Map layer</span>
+          <select id="somFlowpathLayer">
+            <option value="sca" data-i18n="flowpath-layer-sca">Flow concentration</option>
+            <option value="ls" data-i18n="flowpath-layer-ls">LS factor</option>
+            <option value="slope" data-i18n="flowpath-layer-slope">Slope</option>
+            <option value="relief" data-i18n="flowpath-layer-relief">Shaded relief and contours</option>
+          </select>
+        </label>
+        <label class="som-flowpath-control" id="somFlowpathThresholdRow" hidden>
+          <span id="somFlowpathThresholdTitle" data-i18n="flowpath-threshold">Minimum specific catchment area</span>
+          <input type="range" id="somFlowpathThreshold" min="0" max="4" step="0.1" value="2">
+          <span id="somFlowpathThresholdValue"></span>
+        </label>
         <div id="somFlowpathLegend" class="som-flowpath-legend" hidden>
           <span id="somFlowpathLegendTitle"></span>
           <div id="somFlowpathClasses" class="som-flowpath-classes"></div>
@@ -546,11 +560,20 @@
       'flowpath-no-field':  'No field selected',
       'flowpath-approximate': 'Exact field outline unavailable: the computation needs the field polygon',
       'flowpath-aac-unsupported': 'Select a BDPPAD parcel to compute flow paths and the LS factor',
-      'flowpath-no-tiles':  'No LS tiles in the response',
+      'flowpath-no-tiles':  'No map tiles in the response',
       'flowpath-legend':    'LS factor (RUSLE)',
       'flowpath-slope':     'Mean slope',
       'flowpath-ls':        'Mean LS',
       'flowpath-sep':       ': ',
+      'flowpath-layer':     'Map layer',
+      'flowpath-layer-sca': 'Flow concentration',
+      'flowpath-layer-ls':  'LS factor',
+      'flowpath-layer-slope': 'Slope',
+      'flowpath-layer-relief': 'Shaded relief and contours',
+      'flowpath-threshold': 'Minimum specific catchment area',
+      'flowpath-legend-sca': 'Flow concentration (specific catchment area, log scale)',
+      'flowpath-legend-slope': 'Slope (%)',
+      'flowpath-legend-relief': 'Shaded relief (filled DTM) with contour lines every 1 m',
       'hydro-status-approximate': 'Exact field outline unavailable: select a parcel with its outline to see its hydrology',
       'hydro-status-aac':   'Select a parcel to see its hydrology; AAC crop cells have no outline',
       'hydro-status-outline-loading': 'Loading the exact field outline…',
@@ -750,11 +773,20 @@
       'flowpath-no-field':  'Aucune parcelle sélectionnée',
       'flowpath-approximate': 'Contour exact de la parcelle indisponible : le calcul demande le polygone de la parcelle',
       'flowpath-aac-unsupported': 'Sélectionnez une parcelle BDPPAD pour calculer l’écoulement et le facteur LS',
-      'flowpath-no-tiles':  'Aucune tuile LS dans la réponse',
+      'flowpath-no-tiles':  'Aucune tuile cartographique dans la réponse',
       'flowpath-legend':    'Facteur LS (RUSLE)',
       'flowpath-slope':     'Pente moyenne',
       'flowpath-ls':        'LS moyen',
       'flowpath-sep':       ' : ',
+      'flowpath-layer':     'Couche sur la carte',
+      'flowpath-layer-sca': 'Concentration de l’écoulement',
+      'flowpath-layer-ls':  'Facteur LS',
+      'flowpath-layer-slope': 'Pente',
+      'flowpath-layer-relief': 'Relief ombré et courbes de niveau',
+      'flowpath-threshold': 'Aire contributive spécifique minimale',
+      'flowpath-legend-sca': 'Concentration de l’écoulement (aire contributive spécifique, échelle log)',
+      'flowpath-legend-slope': 'Pente (%)',
+      'flowpath-legend-relief': 'Relief ombré (MNT comblé) avec courbes de niveau aux 1 m',
       'hydro-status-approximate': 'Contour exact de la parcelle indisponible : sélectionnez une parcelle avec son contour pour voir son hydrologie',
       'hydro-status-aac':   'Sélectionnez une parcelle pour voir son hydrologie ; les cellules de culture AAC n’ont pas de contour',
       'hydro-status-outline-loading': 'Chargement du contour exact de la parcelle…',

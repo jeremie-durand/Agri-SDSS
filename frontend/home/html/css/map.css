@@ -749,6 +749,12 @@ main {
 .som-flowpath-classes { display:flex; flex-wrap:wrap; gap:.5rem; }
 .som-flowpath-class { display:inline-flex; align-items:center; gap:.25rem; }
 .som-flowpath-swatch { width:12px; height:12px; border-radius:2px; display:inline-block; }
+.som-flowpath-swatch--wide { width:28px; border-radius:0; }
+.som-flowpath-classes:has(.som-flowpath-swatch--wide) { gap:0; }
+.som-flowpath-control { display:flex; align-items:center; gap:.5rem; font-size:.8rem; color:var(--muted); margin-top:.4rem; }
+.som-flowpath-control[hidden] { display:none; }
+.som-flowpath-control select { flex:1; font:inherit; }
+.som-flowpath-control input[type="range"] { flex:1; }
 
 .som-veg-range { display:flex; flex-wrap:wrap; align-items:flex-end; gap:.5rem; }
 .som-veg-range .som-field { flex:1 1 8rem; margin:0; }

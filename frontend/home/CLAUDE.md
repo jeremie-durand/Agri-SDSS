@@ -192,8 +192,17 @@ message, an outline still loading leaves the button usable, the run waits
 for the exact outline and the open tab updates when its `sdss-parcel-outline`
 listener is called (the event `vector.js` fires is not checked), showing the tab again during a run keeps the button
 disabled, a flow run that ends after a parcel change adds no overlay and
-leaves the next parcel's button alone, and a reset removes the previous
-parcel's flow overlay), `parcel-match.test.mjs`
+leaves the next parcel's button alone, a reset removes the previous
+parcel's flow overlay; a run shows flow concentration first, switching layer
+or removing leaves one overlay or none and fetches only that layer's
+tilejson, a late layer answer is dropped, a failing layer tilejson leaves
+no overlay and keeps the selector, the threshold slider updates its label and
+legend and rewrites the tile colormap once, with no tilejson or process
+request, a threshold moved while the first layer loads applies to it, the
+language toggle
+redraws the legend without a request, `scaThresholdColormap` makes cells below
+the threshold transparent and `thresholdLabel` reads 3.0 as "1 000 m" or
+"1,000 m"), `parcel-match.test.mjs`
 (`findParcelAtPoint` returns the parcel containing the click or `null`, never
 a neighbour, with the vendored turf), `bdppad-outline.test.mjs` (the SOM
 panel's NDVI outline: a BDPPAD feature is sent as is, any other field is
