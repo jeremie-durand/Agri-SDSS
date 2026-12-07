@@ -335,9 +335,11 @@ The image is `ghcr.io/developmentseed/tipg`, currently Python 3.14. Inside
 ## Cross-Service Coupling
 
 - `materialize.py` is duplicated in
-  `gis-pipeline/src/gis_pipeline/modules/db/materialize.py`. The SQL and
-  `MATERIALIZED_TABLE_NAME` must stay identical. There is no consistency test
-  yet, so check the other copy by hand.
+  `gis-pipeline/src/gis_pipeline/modules/db/materialize.py`.
+  `materialize_collection` and `MATERIALIZED_TABLE_NAME` must stay identical,
+  except for docstrings and logging (stdlib here, structlog there).
+  `test_materialize_copy_consistency.py` compares them and runs in
+  `make test-repo-consistency`; edit both copies together.
 - The `/invalidate` route is the contract gis-pipeline calls after rebuilding
   `<id>.duckdb`. Do not rename it without changing
   `materialize_trigger.py`.

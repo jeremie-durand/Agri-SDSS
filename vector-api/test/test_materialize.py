@@ -1,5 +1,8 @@
 """Unit tests for vector_api.materialize."""
 
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
 import duckdb
 import geopandas as gpd
 import pytest
@@ -82,3 +85,14 @@ def test_materialize_collection_is_idempotent(tmp_path, sample_geoparquet_path):
     materialize_collection(sample_geoparquet_path, db_path)
     row_count = materialize_collection(sample_geoparquet_path, db_path)
     assert row_count == 3
+
+
+def test_count_without_a_row_raises_and_closes_the_connection(tmp_path: Path) -> None:
+    conn = MagicMock()
+    conn.execute.return_value.fetchone.return_value = None
+
+    with patch("vector_api.materialize.duckdb.connect", return_value=conn):
+        with pytest.raises(RuntimeError, match="returned no row"):
+            materialize_collection(tmp_path / "in.parquet", tmp_path / "out.duckdb")
+
+    conn.close.assert_called_once()
