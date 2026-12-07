@@ -158,7 +158,7 @@ class DuckDBManager:
         """Apply column alias resolution for one non-geometry column of a GeoDataFrame.
 
         Args:
-            gdf_copy: Working copy of the GeoDataFrame (modified in place).
+            gdf_copy: Working copy of the GeoDataFrame.
             col: Column name to check against ColumnMappings.
 
         Returns:
@@ -174,7 +174,7 @@ class DuckDBManager:
         canonical_name = mapping.value.canonical
         # Only rename if canonical name doesn't already exist (avoid duplicates)
         if canonical_name not in gdf_copy.columns:
-            gdf_copy.rename(columns={col: canonical_name}, inplace=True)
+            gdf_copy = gdf_copy.rename(columns={col: canonical_name})
             logger.info(
                 f"Renamed column '{col}' to '{canonical_name}' during Parquet export"
             )
@@ -183,7 +183,7 @@ class DuckDBManager:
             alias_vals = gdf_copy[col].reset_index(drop=True)
             canonical_vals = gdf_copy[canonical_name].reset_index(drop=True)
             if alias_vals.equals(canonical_vals):
-                gdf_copy.drop(columns=[col], inplace=True)
+                gdf_copy = gdf_copy.drop(columns=[col])
                 logger.info(
                     f"Dropped redundant alias column '{col}' — identical to canonical '{canonical_name}'"
                 )
