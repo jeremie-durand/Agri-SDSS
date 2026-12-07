@@ -30,7 +30,7 @@ from .materialize import MATERIALIZED_TABLE_NAME
 logger = logging.getLogger(__name__)
 
 # Strict pattern for collection IDs to prevent path traversal
-COLLECTION_ID_PATTERN = re.compile(r"^[A-Za-z0-9_\-]+$")
+COLLECTION_ID_PATTERN = re.compile(r"[A-Za-z0-9_\-]+\Z")
 
 DEFAULT_MEMORY_LIMIT: str = "819MB"
 DEFAULT_MAX_OPEN_DUCKDB: int = 2
@@ -542,7 +542,7 @@ class DuckDBManager:
             ValueError: If collection_id contains invalid characters.
         """
         # Validate collection_id against strict pattern to prevent path traversal
-        if not collection_id or not COLLECTION_ID_PATTERN.match(collection_id):
+        if not collection_id or not COLLECTION_ID_PATTERN.fullmatch(collection_id):
             logger.warning(f"Invalid collection_id rejected: {collection_id!r}")
             raise ValueError(
                 "Invalid collection ID. Only alphanumeric characters, "

@@ -38,7 +38,8 @@ def _client_over(data_dir: Path) -> Iterator[TestClient]:
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    "collection_id", ["..", "../etc/passwd", "/etc/passwd", "", "a/b", "é"]
+    "collection_id",
+    ["..", "../etc/passwd", "/etc/passwd", "", "a/b", "é", "a\n", "a\nb"],
 )
 def test_get_parquet_path_rejects_non_identifier_ids(
     tmp_path: Path, collection_id: str

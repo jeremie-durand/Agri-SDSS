@@ -107,6 +107,26 @@ def test_nothing_to_report(
     ]
 
 
+@pytest.mark.parametrize("stem", ["big copy", "big.v2", "big\n"])
+def test_non_identifier_stem_is_not_scanned(
+    data_dir: Path,
+    large_sources: dict[str, Path],
+    sample_geoparquet: Path,
+    capsys: pytest.CaptureFixture[str],
+    stem: str,
+) -> None:
+    _add(data_dir, large_sources, stem, "geo")
+    indexed = _add(data_dir, large_sources, "big_indexed", "geo")
+    materialize_collection(indexed, data_dir / "big_indexed.duckdb")
+
+    assert main() == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "0 of 2 collections are geometry collections above 1 MB "
+        "without a usable .duckdb"
+    ]
+
+
 def test_invalid_threshold_exits_2(
     data_dir: Path,
     monkeypatch: pytest.MonkeyPatch,

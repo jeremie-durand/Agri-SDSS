@@ -54,7 +54,7 @@ def check(manager: DuckDBManager) -> int:
     collections = [
         path
         for path in sorted(manager.data_dir.glob("*.parquet"))
-        if COLLECTION_ID_PATTERN.match(path.stem)
+        if COLLECTION_ID_PATTERN.fullmatch(path.stem)
     ]
     listed = unchecked = 0
     for path in collections:
