@@ -333,6 +333,8 @@ def _collections_body(request: Request) -> dict[str, Any]:
             "numberMatched": len(collections),
             "numberReturned": len(collections),
         }
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("Error listing collections: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail=_("Internal server error"))

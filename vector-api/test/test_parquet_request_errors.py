@@ -5,15 +5,46 @@ GeoParquet files, behind LocaleASGIMiddleware, so the status code and the
 translated ``detail`` are the ones a client gets.
 """
 
+import shutil
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
-from vector_api.duckdb_manager import DuckDBManager
+from vector_api.duckdb_manager import (
+    DuckDBManager,
+    DuckDBSpatialExtensionError,
+    ParquetSchemaInfo,
+)
 
 ITEMS_URL: str = "/parquet/collections/test_collection/items"
 BBOX_DETAIL_FR: str = "Format bbox invalide. Attendu minx,miny,maxx,maxy : "
 BBOX_DETAIL_EN: str = "Invalid bbox format. Expected minx,miny,maxx,maxy: "
+UNAVAILABLE_DETAIL_FR: str = (
+    "Service Parquet indisponible : l’extension spatiale DuckDB n’a pas pu "
+    "être chargée. Veuillez vérifier la configuration du serveur."
+)
+UNAVAILABLE_DETAIL_EN: str = (
+    "Parquet service unavailable: DuckDB spatial extension could not be "
+    "loaded. Please check server configuration."
+)
+LEAKED_MESSAGE: str = "/data/duckdb/secret.parquet: boom"
+
+READ_ROUTES: list[str] = [
+    "/parquet/collections",
+    "/parquet/collections/test_collection",
+    ITEMS_URL,
+    f"{ITEMS_URL}/1",
+    "/parquet/collections/test_collection/queryables",
+]
+
+ROUTE_FAILURES: list[tuple[str, str]] = [
+    ("/parquet/collections", "list_parquet_files"),
+    ("/parquet/collections/test_collection", "get_parquet_schema"),
+    (ITEMS_URL, "query_items"),
+    (f"{ITEMS_URL}/1", "get_item_by_id"),
+    ("/parquet/collections/test_collection/queryables", "get_parquet_schema"),
+]
 
 INVALID_BBOXES: list[str] = [
     "-181,45,-73,46",
@@ -72,3 +103,80 @@ def test_valid_bbox_is_served(parquet_locale_client: TestClient) -> None:
 
     assert resp.status_code == 200
     assert [f["id"] for f in resp.json()["features"]] == [1]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("path", READ_ROUTES)
+@pytest.mark.parametrize(
+    ("headers", "detail"),
+    [({}, UNAVAILABLE_DETAIL_FR), ({"Accept-Language": "en"}, UNAVAILABLE_DETAIL_EN)],
+)
+def test_unloadable_spatial_extension_answers_503(
+    parquet_locale_client: TestClient,
+    path: str,
+    headers: dict[str, str],
+    detail: str,
+) -> None:
+    with patch(
+        "vector_api.parquet_router.get_shared_manager",
+        side_effect=DuckDBSpatialExtensionError("spatial extension failed"),
+    ):
+        resp = parquet_locale_client.get(path, headers=headers)
+
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == detail
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(("path", "method"), ROUTE_FAILURES)
+@pytest.mark.parametrize(
+    ("headers", "detail"),
+    [
+        ({}, "Erreur interne du serveur"),
+        ({"Accept-Language": "en"}, "Internal server error"),
+    ],
+)
+def test_unexpected_error_answers_generic_500(
+    parquet_locale_client: TestClient,
+    path: str,
+    method: str,
+    headers: dict[str, str],
+    detail: str,
+) -> None:
+    with patch.object(DuckDBManager, method, side_effect=RuntimeError(LEAKED_MESSAGE)):
+        resp = parquet_locale_client.get(path, headers=headers)
+
+    assert resp.status_code == 500
+    assert resp.json() == {"detail": detail}
+    assert "secret.parquet" not in resp.text
+
+
+@pytest.mark.integration
+def test_collection_whose_schema_fails_is_still_listed(
+    parquet_locale_client: TestClient, temp_parquet_dir: Path, sample_geoparquet: Path
+) -> None:
+    shutil.copy(sample_geoparquet, temp_parquet_dir / "broken.parquet")
+    real_schema = DuckDBManager.get_parquet_schema
+
+    def schema_or_failure(
+        manager: DuckDBManager, collection_id: str
+    ) -> ParquetSchemaInfo:
+        if collection_id == "broken":
+            raise RuntimeError(LEAKED_MESSAGE)
+        return real_schema(manager, collection_id)
+
+    with patch.object(
+        DuckDBManager,
+        "get_parquet_schema",
+        autospec=True,
+        side_effect=schema_or_failure,
+    ):
+        resp = parquet_locale_client.get("/parquet/collections")
+
+    assert resp.status_code == 200
+    collections = {c["id"]: c for c in resp.json()["collections"]}
+    assert set(collections) == {"broken", "test_collection"}
+    assert "extent" not in collections["broken"]
+    assert collections["broken"]["links"]
+    assert collections["test_collection"]["extent"]["spatial"]["bbox"]
+    assert "secret.parquet" not in resp.text
