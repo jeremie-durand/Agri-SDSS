@@ -18,8 +18,6 @@ from vector_api.duckdb_manager import (
 )
 
 ITEMS_URL: str = "/parquet/collections/test_collection/items"
-BBOX_DETAIL_FR: str = "Format bbox invalide. Attendu minx,miny,maxx,maxy : "
-BBOX_DETAIL_EN: str = "Invalid bbox format. Expected minx,miny,maxx,maxy: "
 UNAVAILABLE_DETAIL_FR: str = (
     "Service Parquet indisponible : l’extension spatiale DuckDB n’a pas pu "
     "être chargée. Veuillez vérifier la configuration du serveur."
@@ -46,16 +44,41 @@ ROUTE_FAILURES: list[tuple[str, str]] = [
     ("/parquet/collections/test_collection/queryables", "get_parquet_schema"),
 ]
 
-INVALID_BBOXES: list[str] = [
-    "-181,45,-73,46",
-    "-73,45,181,46",
-    "-73,-91,-72,46",
-    "-73,45,-72,91",
-    "-73,45,-74,46",
-    "-73,46,-72,45",
-    "NaN,45,-72,46",
-    "-73,45,inf,46",
-    "-inf,45,-72,46",
+BBOX_FORMAT: tuple[str, str] = (
+    "bbox invalide : quatre nombres séparés par des virgules sont attendus, "
+    "minx,miny,maxx,maxy.",
+    "Invalid bbox: expected four comma-separated numbers minx,miny,maxx,maxy.",
+)
+BBOX_LONGITUDE: tuple[str, str] = (
+    "bbox invalide : les longitudes doivent être comprises entre -180 et 180.",
+    "Invalid bbox: longitudes must be between -180 and 180.",
+)
+BBOX_LATITUDE: tuple[str, str] = (
+    "bbox invalide : les latitudes doivent être comprises entre -90 et 90.",
+    "Invalid bbox: latitudes must be between -90 and 90.",
+)
+BBOX_X_ORDER: tuple[str, str] = (
+    "bbox invalide : minx doit être inférieur à maxx.",
+    "Invalid bbox: minx must be less than maxx.",
+)
+BBOX_Y_ORDER: tuple[str, str] = (
+    "bbox invalide : miny doit être inférieur à maxy.",
+    "Invalid bbox: miny must be less than maxy.",
+)
+
+INVALID_BBOXES: list[tuple[str, tuple[str, str]]] = [
+    ("abc,def,ghi,jkl", BBOX_FORMAT),
+    ("1,2,3", BBOX_FORMAT),
+    ("1,2,3,4,5", BBOX_FORMAT),
+    ("-181,45,-73,46", BBOX_LONGITUDE),
+    ("-73,45,181,46", BBOX_LONGITUDE),
+    ("-73,-91,-72,46", BBOX_LATITUDE),
+    ("-73,45,-72,91", BBOX_LATITUDE),
+    ("-73,45,-74,46", BBOX_X_ORDER),
+    ("-73,46,-72,45", BBOX_Y_ORDER),
+    ("NaN,45,-72,46", BBOX_LONGITUDE),
+    ("-73,45,inf,46", BBOX_LONGITUDE),
+    ("-73,-inf,-72,46", BBOX_LATITUDE),
 ]
 
 
@@ -70,29 +93,29 @@ def test_unknown_collection_detail_defaults_to_french(
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("bbox", INVALID_BBOXES)
+@pytest.mark.parametrize(("bbox", "details"), INVALID_BBOXES)
 def test_invalid_bbox_is_refused_before_any_query(
-    parquet_locale_client: TestClient, bbox: str
+    parquet_locale_client: TestClient, bbox: str, details: tuple[str, str]
 ) -> None:
     with patch.object(DuckDBManager, "query_items") as query_items:
         resp = parquet_locale_client.get(ITEMS_URL, params={"bbox": bbox})
 
     assert resp.status_code == 400
-    assert resp.json()["detail"].startswith(BBOX_DETAIL_FR)
+    assert resp.json()["detail"] == details[0]
     query_items.assert_not_called()
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("bbox", INVALID_BBOXES)
+@pytest.mark.parametrize(("bbox", "details"), INVALID_BBOXES)
 def test_invalid_bbox_detail_follows_accept_language(
-    parquet_locale_client: TestClient, bbox: str
+    parquet_locale_client: TestClient, bbox: str, details: tuple[str, str]
 ) -> None:
     resp = parquet_locale_client.get(
         ITEMS_URL, params={"bbox": bbox}, headers={"Accept-Language": "en"}
     )
 
     assert resp.status_code == 400
-    assert resp.json()["detail"].startswith(BBOX_DETAIL_EN)
+    assert resp.json()["detail"] == details[1]
 
 
 @pytest.mark.integration
