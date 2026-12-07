@@ -82,6 +82,7 @@ docker compose up -d              # Start all services
 docker compose up -d <service>    # Start one service
 docker compose build              # Rebuild images (make build also creates data dirs)
 docker compose logs -f <service>  # Follow logs
+make release-notes FROM=v2.1.2 TO=v2.2.0  # GitHub release body, grouped by service and type
 make smoke-entrypoints            # Verify every service entrypoint still imports
 make smoke-stac-browser           # Start stac-browser and probe /stac/, its config and bundle
 make smoke-browser-pages          # API HTML pages via home: one CORS header, prefixed links, CSP
@@ -117,6 +118,7 @@ make test-repo-consistency  # Guards the duplicated /cog route, the vector-api m
                             # the Babel pin (process-api vs agri_i18n/requirements-i18n.txt)
                             # and the chatbot public collection prefixes (backend vs chatbot-bridge.js)
 make test-caddy           # Rate-limit integration tests (hot-reloads Caddyfile.test)
+make test-scripts         # Unit tests of the release notes script (scripts/release_notes.py)
 
 # Single test file or test (inside the service container)
 docker compose run --rm stac-api pytest stac_api/test/test_foo.py::test_bar -v

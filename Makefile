@@ -29,6 +29,29 @@ test-scripts:
 		process-api pytest scripts/test/test_release_notes.py -v \
 		-o pythonpath=scripts -p no:cacheprovider
 
+# GitHub release body for the PRs merged between two refs, grouped by service.
+# Git runs on the host (no image ships it); the script reads its output on stdin.
+RELEASE_REMOTE = $(shell git remote | grep -qx upstream && echo upstream || echo origin)
+REPO ?= $(shell git remote get-url $(RELEASE_REMOTE) | sed -E \
+	's#^(https://([^@/]*@)?github\.com/|git@github\.com:|ssh://git@github\.com/)##; s#\.git$$##')
+
+release-notes:
+	@if [ -z "$(FROM)" ] || [ -z "$(TO)" ]; then \
+		echo "usage: make release-notes FROM=<tag> TO=<ref> [REPO=<owner>/<repo>]" >&2; \
+		exit 2; \
+	fi
+	@for ref in "$(FROM)" "$(TO)"; do \
+		git rev-parse --verify --quiet "$$ref^{commit}" >/dev/null \
+			|| { echo "unknown ref: $$ref (fetch the tags first)" >&2; exit 2; }; \
+	done
+	@echo "$(REPO)" | grep -Eqx '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' \
+		|| { echo "REPO is not <owner>/<repo>; set REPO=<owner>/<repo>" >&2; exit 2; }
+	@git log --merges --diff-merges=first-parent --name-only \
+		--format='%x1e%H%n%B%x1f' $(FROM)..$(TO) \
+		| docker compose run --rm --no-deps -T -v $(CURDIR):/repo -w /repo \
+		process-api python scripts/release_notes.py \
+		--from $(FROM) --to $(TO) --repo $(REPO)
+
 generate-args:
 	docker compose run --build --rm --no-deps \
 		-v $(CURDIR)/gis-pipeline/docs:/app/docs \
@@ -108,7 +131,7 @@ test-caddy:
 
 .PHONY: build lint-dockerfiles lint-md lint-nginx scan-secrets test-caddy generate-args \
 	smoke-entrypoints smoke-stac-browser smoke-browser-pages smoke-catalogs check-materialized \
-	check-parquet-memory test-i18n test-home test-scripts i18n-extract i18n-update i18n-compile \
+	check-parquet-memory test-i18n test-home test-scripts release-notes i18n-extract i18n-update i18n-compile \
 	i18n-check
 
 # Ignored rules, and why (hadolint exits non-zero on any warning, so each must be
