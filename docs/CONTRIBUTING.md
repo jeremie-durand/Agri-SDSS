@@ -174,6 +174,30 @@ CI will build the service images, verify `ARGS.md` sync, run the full test suite
 - Maintainers review your PR and may request changes
 - Once approved, your PR is merged into `develop`
 
+### Release Notes
+
+Release notes are **not generated automatically**. After tagging a release, a
+maintainer runs these three commands once, from a clone of the repository with
+Docker running:
+
+```bash
+git fetch --tags                                          # the script only reads local history
+make release-notes FROM=v2.2.0 TO=v2.3.0 > /tmp/notes.md  # previous tag → new tag
+gh release edit v2.3.0 --notes-file /tmp/notes.md         # or paste /tmp/notes.md into the release page
+```
+
+The notes list the pull requests merged between the two tags. They are grouped
+by service, then as Features, Fixes, Dependencies and Other changes, from the PR
+title prefix. A PR appears under every service whose directory it changes. It
+goes to **Platform** instead when it changes no service directory, or when it
+changes at least `PLATFORM_SERVICE_THRESHOLD` services (see
+`scripts/release_notes.py`). The release PR itself is left out and reported
+on stderr.
+
+An unknown tag stops the target with an error instead of printing empty notes.
+Set `RELEASE_REPO=<owner>/<repo>` when the git remote is not the GitHub
+repository the links should point to.
+
 ## Adding a New Data Source
 
 The most common contribution — fully documented in the [adding new data guide](data/guides/adding_new_data.md). In short:
