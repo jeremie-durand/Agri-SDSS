@@ -15,8 +15,9 @@ this script asserts that:
    stays on the public HTTPS origin, under the page's prefix, and lands on a 200;
 6. every OpenAPI spec an API docs page loads answers 200 with JSON whose
    ``paths`` is not empty, so Swagger UI and ReDoc never show an empty page;
-7. write requests to the stac-api answer 403, since the public path is
-   read-only and publishers use the internal URL.
+7. write requests to the stac-api, and vector-api's Parquet ``/invalidate``,
+   answer 403, since the public path is read-only and publishers use the
+   internal URL.
 
 Run it with ``make smoke-browser-pages``. It exits 1 and prints one line per
 failure when any check fails. Standard library only, so it runs in a bare
@@ -95,10 +96,12 @@ EXTERNAL_CORS_PAGES: list[str] = [
 ]
 
 # A missing id and an empty body: if home ever let them through, the API would
-# answer 404 or 422 and change nothing.
+# change nothing (stac-api answers 404 or 422; /invalidate of an id with
+# nothing cached answers 200 and drops nothing).
 PUBLIC_WRITES: list[tuple[str, str]] = [
     ("DELETE", "/stac-api/collections/smoke-read-only-probe"),
     ("POST", "/stac-api/collections"),
+    ("POST", "/vector-api/parquet/collections/smoke-read-only-probe/invalidate"),
 ]
 
 SKIPPED_SCHEMES: tuple[str, ...] = ("data:", "blob:", "javascript:", "mailto:", "#")

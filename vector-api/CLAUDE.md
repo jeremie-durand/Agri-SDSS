@@ -343,9 +343,11 @@ The image is `ghcr.io/developmentseed/tipg`, currently Python 3.14. Inside
 - The `/invalidate` route is the contract gis-pipeline calls after rebuilding
   `<id>.duckdb`. Do not rename it without changing
   `materialize_trigger.py`.
-- `/invalidate` is reachable without authentication through the public proxy.
-  It is idempotent and only forces a reopen and a schema recompute, but do
-  not add anything destructive behind it.
+- `/invalidate` has no authentication, so home nginx answers 403 to it from
+  outside (`make smoke-browser-pages` probes it). Callers use the internal URL
+  `http://vector-api:8083`. It also clears the failed-`.duckdb` memory and
+  re-arms the raw-Parquet warning, so a public loop could force reopens of
+  the largest files. Do not add anything destructive behind it.
 
 ## Internationalization
 
