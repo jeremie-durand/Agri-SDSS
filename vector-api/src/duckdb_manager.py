@@ -500,7 +500,7 @@ class DuckDBManager:
                 row_dict.pop(geometry_column, None)
         return geometry
 
-    def list_parquet_files(self) -> List[Dict[str, Any]]:
+    def list_parquet_files(self) -> list[dict[str, Any]]:
         """List the Parquet files in the data directory, minus excluded collections.
 
         Returns:
@@ -509,7 +509,7 @@ class DuckDBManager:
             - path: Full path to the Parquet file
             - title: Human-readable title
         """
-        collections: List[Dict[str, Any]] = []
+        collections: list[dict[str, Any]] = []
         if not self.data_dir.exists():
             logger.warning(f"Data directory does not exist: {self.data_dir}")
             return collections
@@ -926,10 +926,12 @@ class DuckDBManager:
     def _vertices_sql(geometry_sql: str | None) -> str:
         """Return the vertex count of a geometry expression, 0 for a null geometry.
 
-        Without a geometry column (``None``) every row counts 0 vertices.
+        Raises:
+            ValueError: without a geometry expression. Counting 0 vertices
+                there would let every row through the page vertex budget.
         """
         if geometry_sql is None:
-            return "0 AS __vertices__"
+            raise ValueError("The vertex count needs a geometry column")
         return f"COALESCE(ST_NPoints({geometry_sql}), 0) AS __vertices__"
 
     @staticmethod
@@ -1017,7 +1019,9 @@ class DuckDBManager:
         each one returns only its geometry's vertex count (the sizing query).
         """
         if vertices_only:
-            select_sql = DuckDBManager._vertices_sql(f"t.{escaped_geom_col}")
+            select_sql = DuckDBManager._vertices_sql(
+                f"t.{escaped_geom_col}" if escaped_geom_col else None
+            )
         else:
             star_sql = DuckDBManager._star_sql(excluded_columns, alias="t.")
             geojson_sql = (

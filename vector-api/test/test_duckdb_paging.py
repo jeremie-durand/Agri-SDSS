@@ -360,11 +360,24 @@ def test_rows_within_budget_keeps_the_leading_rows_that_fit(
     assert DuckDBManager._rows_within_budget(vertex_counts, 100) == kept
 
 
-def test_vertices_sql_counts_zero_without_a_geometry_column() -> None:
-    assert DuckDBManager._vertices_sql(None) == "0 AS __vertices__"
-    assert duckdb.sql(
-        f"SELECT {DuckDBManager._vertices_sql(None)} FROM range(2)"
-    ).fetchall() == [(0,), (0,)]
+def test_vertices_sql_refuses_a_missing_geometry() -> None:
+    with pytest.raises(ValueError, match="geometry column"):
+        DuckDBManager._vertices_sql(None)
+
+
+def test_position_paged_sizing_query_refuses_a_missing_geometry() -> None:
+    with pytest.raises(ValueError, match="geometry column"):
+        DuckDBManager._position_paged_select_sql(
+            from_sql="t",
+            position_column="__pos__",
+            excluded_columns=[],
+            escaped_id_col='"gid"',
+            escaped_geom_col=None,
+            where_sql="",
+            limit=1,
+            offset=0,
+            vertices_only=True,
+        )
 
 
 def test_count_from_reads_the_count_and_refuses_a_missing_row() -> None:

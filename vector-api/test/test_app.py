@@ -304,11 +304,17 @@ def test_lifespan_retries_until_the_catalog_registers(
     """Two failed attempts, each followed by a close, then a successful third."""
     tipg_db["register"].side_effect = [OSError("db down"), OSError("db down"), None]
 
-    asyncio.run(_start_and_stop())
+    async def start_then_stop() -> tuple[int, int]:
+        async with lifespan(app):
+            closes_at_start_up = tipg_db["close"].await_count
+        return closes_at_start_up, tipg_db["close"].await_count
+
+    closes_at_start_up, closes_after_shutdown = asyncio.run(start_then_stop())
 
     assert tipg_db["connect"].await_count == 3
     assert tipg_db["register"].await_count == 3
-    assert tipg_db["close"].await_count == 3
+    assert closes_at_start_up == 2
+    assert closes_after_shutdown == 3
     tipg_db["warmup"].assert_called_once()
 
 

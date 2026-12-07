@@ -200,6 +200,7 @@ def test_collection_whose_schema_fails_is_still_listed(
     collections = {c["id"]: c for c in resp.json()["collections"]}
     assert set(collections) == {"broken", "test_collection"}
     assert "extent" not in collections["broken"]
+    assert collections["broken"]["title"] == "Broken"
     assert collections["broken"]["links"]
     assert collections["test_collection"]["extent"]["spatial"]["bbox"]
     assert "secret.parquet" not in resp.text

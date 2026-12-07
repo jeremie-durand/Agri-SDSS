@@ -16,8 +16,9 @@ this script asserts that:
 6. every OpenAPI spec an API docs page loads answers 200 with JSON whose
    ``paths`` is not empty, so Swagger UI and ReDoc never show an empty page;
 7. write requests to the stac-api, and vector-api's Parquet ``/invalidate``,
-   answer 403, since the public path is read-only and publishers use the
-   internal URL.
+   answer 403: publishers and gis-pipeline use the internal URL;
+8. the public POST routes still reach their API through home, so the 403 rules
+   above stay narrow.
 
 Run it with ``make smoke-browser-pages``. It exits 1 and prints one line per
 failure when any check fails. Standard library only, so it runs in a bare
@@ -104,6 +105,13 @@ PUBLIC_WRITES: list[tuple[str, str]] = [
     ("POST", "/vector-api/parquet/collections/smoke-read-only-probe/invalidate"),
 ]
 
+# An empty body: the API refuses it with 422 before any database query, so the
+# probe needs no data and changes nothing. Any other status means home stopped
+# passing the POST through, or the route moved.
+PUBLIC_POSTS: list[tuple[str, int]] = [
+    ("/vector-api/pedo-properties", 422),
+]
+
 SKIPPED_SCHEMES: tuple[str, ...] = ("data:", "blob:", "javascript:", "mailto:", "#")
 
 JS_URL_PATTERN = re.compile(r"""(?:\burl|spec-url)\s*[:=]\s*['"]([^'"]+)['"]""")
@@ -184,8 +192,8 @@ def redirect_location(path: str) -> tuple[int, str]:
         return 0, ""
 
 
-def check_read_only(method: str, path: str) -> list[str]:
-    """Report a write request that home does not refuse with 403."""
+def write_status(method: str, path: str) -> int:
+    """Send method to path (POST with body {}); return its status, 0 if unreachable."""
     request = urllib.request.Request(
         f"{BASE_URL}{path}",
         data=b"{}" if method == "POST" else None,
@@ -200,8 +208,22 @@ def check_read_only(method: str, path: str) -> list[str]:
     except urllib.error.URLError as exc:
         print(f"note: {method} {path}: {exc.reason}", flush=True)
         status = 0
+    return status
+
+
+def check_read_only(method: str, path: str) -> list[str]:
+    """Report a write request that home does not refuse with 403."""
+    status = write_status(method, path)
     if status != 403:
         return [f"{method} {path}: expected 403 on the public path, got HTTP {status}"]
+    return []
+
+
+def check_public_post(path: str, expected: int) -> list[str]:
+    """Report a public POST route that home no longer passes to its API."""
+    status = write_status("POST", path)
+    if status != expected:
+        return [f"POST {path}: expected HTTP {expected} from the API, got {status}"]
     return []
 
 
@@ -474,6 +496,8 @@ def main() -> int:
 
     for method, path in PUBLIC_WRITES:
         failures += check_read_only(method, path)
+    for path, expected in PUBLIC_POSTS:
+        failures += check_public_post(path, expected)
 
     for failure in failures:
         print(f"✗ {failure}", flush=True)
@@ -485,6 +509,7 @@ def main() -> int:
         + len(OPENAPI_SPECS)
         + len(EXTERNAL_CORS_PAGES)
         + len(PUBLIC_WRITES)
+        + len(PUBLIC_POSTS)
     )
     if failures:
         print(f"{len(failures)} failure(s) across {checked} URLs", flush=True)

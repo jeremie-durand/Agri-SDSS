@@ -73,8 +73,10 @@ def test_symlink_leaving_data_dir_resolves_to_none(escaping_symlink_dir: Path) -
 @pytest.mark.integration
 def test_symlink_leaving_data_dir_answers_404(escaping_symlink_dir: Path) -> None:
     with _client_over(escaping_symlink_dir) as client:
-        assert client.get("/parquet/collections/evil").status_code == 404
-        assert client.get("/parquet/collections/evil/items").status_code == 404
+        for path in ("/parquet/collections/evil", "/parquet/collections/evil/items"):
+            resp = client.get(path)
+            assert resp.status_code == 404
+            assert resp.json()["detail"] == "Collection introuvable : evil"
 
 
 @pytest.mark.unit
@@ -95,6 +97,7 @@ def test_unresolvable_path_answers_404(parquet_locale_client: TestClient) -> Non
         resp = parquet_locale_client.get("/parquet/collections/test_collection")
 
     assert resp.status_code == 404
+    assert resp.json()["detail"] == "Collection introuvable : test_collection"
 
 
 @pytest.mark.integration
