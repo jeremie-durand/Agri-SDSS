@@ -35,7 +35,8 @@ test-stac-api:
 		stac-api pytest stac_api/test/ -v --cov --cov-report=term-missing
 
 test-vector-api:
-	docker compose run --build --rm vector-api pytest vector_api/test/ -v
+	docker compose run --build --rm vector-api sh -c \
+		"mypy && pytest vector_api/test/ -v --cov"
 
 test-raster-api:
 	docker compose run --build --rm \

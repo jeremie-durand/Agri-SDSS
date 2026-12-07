@@ -265,7 +265,8 @@ class DuckDBManager:
                 or max_page_vertices (or their env var) is not a positive
                 integer, or if TIPG_DB_EXCLUDE_TABLES is invalid.
         """
-        self.data_dir = Path(data_dir or os.getenv("DUCKDB_DATA_DIR", "/data/duckdb"))
+        env_data_dir: str = os.getenv("DUCKDB_DATA_DIR", "/data/duckdb")
+        self.data_dir = Path(data_dir or env_data_dir)
         self.memory_limit: str = (
             memory_limit or os.getenv("DUCKDB_MEMORY_LIMIT") or DEFAULT_MEMORY_LIMIT
         )
@@ -495,7 +496,8 @@ class DuckDBManager:
                     RawGeoJSON(geojson_str) if raw_geometry else json.loads(geojson_str)
                 )
             # Remove original geometry column from properties
-            row_dict.pop(geometry_column, None)
+            if geometry_column is not None:
+                row_dict.pop(geometry_column, None)
         return geometry
 
     def list_parquet_files(self) -> List[Dict[str, Any]]:
@@ -507,7 +509,7 @@ class DuckDBManager:
             - path: Full path to the Parquet file
             - title: Human-readable title
         """
-        collections = []
+        collections: List[Dict[str, Any]] = []
         if not self.data_dir.exists():
             logger.warning(f"Data directory does not exist: {self.data_dir}")
             return collections
@@ -861,7 +863,7 @@ class DuckDBManager:
 
         # Get feature count
         count_query = f"SELECT COUNT(*) FROM read_parquet('{escaped_path}')"
-        feature_count = self._fetchone(count_query)[0]
+        feature_count = self._count_from(self._fetchone(count_query), count_query)
 
         schema_info: ParquetSchemaInfo = {
             "columns": columns,
@@ -874,7 +876,7 @@ class DuckDBManager:
         }
 
         bbox_failed = False
-        if has_geometry:
+        if geometry_column is not None:
             try:
                 escaped_geom_col = self.escape_identifier(geometry_column)
                 bbox_query = f"""
@@ -921,9 +923,21 @@ class DuckDBManager:
         return False
 
     @staticmethod
-    def _vertices_sql(geometry_sql: str) -> str:
-        """Return the vertex count of a geometry expression, 0 for a null geometry."""
+    def _vertices_sql(geometry_sql: str | None) -> str:
+        """Return the vertex count of a geometry expression, 0 for a null geometry.
+
+        Without a geometry column (``None``) every row counts 0 vertices.
+        """
+        if geometry_sql is None:
+            return "0 AS __vertices__"
         return f"COALESCE(ST_NPoints({geometry_sql}), 0) AS __vertices__"
+
+    @staticmethod
+    def _count_from(row: tuple | None, query: str) -> int:
+        """Return the count a ``SELECT COUNT(*)`` row holds."""
+        if row is None:
+            raise RuntimeError(f"Count query returned no row: {query}")
+        return row[0]
 
     @staticmethod
     def _rows_within_budget(vertex_counts: list[int], budget: int) -> int:
@@ -958,7 +972,12 @@ class DuckDBManager:
         returns as GeoJSON text: selecting it too sent a second, unused copy
         of every geometry to Python as WKB bytes (#292).
         """
-        served = [schema["geometry_column"]] if schema["has_geometry"] else []
+        geometry_column = schema["geometry_column"]
+        served = (
+            [geometry_column]
+            if schema["has_geometry"] and geometry_column is not None
+            else []
+        )
         return [*schema["binary_columns"], *served]
 
     @staticmethod
@@ -1095,10 +1114,9 @@ class DuckDBManager:
                 else f"read_parquet('{escaped_path}')"
             )
             position_column = "rowid" if materialized else "file_row_number"
-            page_by_position = id_column is not None and self._can_page_by_position(
+            if id_column is not None and self._can_page_by_position(
                 schema, position_column, collection_id
-            )
-            if page_by_position:
+            ):
                 select_sql = self._position_paged_select_sql(
                     from_sql=(
                         from_sql
@@ -1150,7 +1168,8 @@ class DuckDBManager:
             fetchall: Callable[[str], tuple[list[tuple], list[str]]],
         ) -> tuple[int, list[tuple], list[str]]:
             """Count, size the page within the vertex budget, then fetch it."""
-            matched = fetchone(count_query(materialized))[0]
+            matched_query = count_query(materialized)
+            matched = self._count_from(fetchone(matched_query), matched_query)
             page_limit = limit
             if has_geometry:
                 sizes, _ = fetchall(build(materialized, limit, vertices_only=True))

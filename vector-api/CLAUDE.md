@@ -33,7 +33,7 @@ processes in process-api, not vector-api routes; see
 Run from the repo root.
 
 ```bash
-make test-vector-api      # Rebuilds the image, runs the suite
+make test-vector-api      # Rebuilds the image, runs mypy on src/, then the suite with --cov
 
 # Single test — test/ is bind-mounted, so no rebuild needed for test edits
 docker compose run --rm vector-api pytest vector_api/test/test_parquet_endpoints.py -v
@@ -370,7 +370,7 @@ The image is `ghcr.io/developmentseed/tipg`, currently Python 3.14. Inside
 | Marker | Where | What it needs |
 | --- | --- | --- |
 | `unit` / `mocked` | most files | nothing live; asyncpg pool and `requests` are patched |
-| `integration` | `test_parquet_ogc_compliance.py`, `test_parquet_catalog_walk.py`, `test_parquet_response_encoding.py`, `test_event_loop_isolation.py`, `test_parquet_schema_cache.py`, `test_schema_warmup.py`, `test_parquet_timestamptz.py`, `test_parquet_binary_columns.py`, `test_parquet_geometry_passthrough.py`, `test_parquet_page_budget.py` | real DuckDB on fixture GeoParquet (`tmp_path`) |
+| `integration` | `test_parquet_ogc_compliance.py`, `test_parquet_catalog_walk.py`, `test_parquet_response_encoding.py`, `test_event_loop_isolation.py`, `test_parquet_schema_cache.py`, `test_schema_warmup.py`, `test_parquet_timestamptz.py`, `test_parquet_binary_columns.py`, `test_parquet_geometry_passthrough.py`, `test_parquet_page_budget.py`, `test_parquet_request_errors.py`, `test_parquet_path_traversal.py` | real DuckDB on fixture GeoParquet (`tmp_path`) |
 | `integration` | `test_duckdb_extensions.py` | the vector-api image, with `spatial` installed at build; fails outside it |
 | `integration` | `test_postgis_integration.py` | live PostgreSQL; skips itself if unavailable, and the tile test also skips when no collection serves a feature with a geometry |
 
@@ -395,6 +395,11 @@ The image is `ghcr.io/developmentseed/tipg`, currently Python 3.14. Inside
   and the real warm-up then holds the gate and stalls later tests. To test the
   warm-up itself, patch `vector_api.duckdb_manager.get_shared_manager`, as
   `test_schema_warmup.py` does.
+- `make test-vector-api` runs `mypy` (config `mypy.ini`, pinned in
+  `requirements-vector-api-test.txt`) on `src/` before pytest and fails on
+  any error. Fix a type error by narrowing (a `None` check, an annotation);
+  add a `# type: ignore[<code>]` only for a wrong third-party stub. `test/`
+  is not type-checked.
 - New utility endpoints need tests for the normal result, the empty result, a
   missing geometry (422) and a database error (500). Follow
   `test_pedo_properties_router.py`.

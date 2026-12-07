@@ -246,8 +246,10 @@ pre-commit.
   oldest interpreter it ships on (3.12).
 - Annotate collections you build up (`handlers: list[logging.Handler] = []`) so
   the intent survives refactors.
-- There is no mypy gate in CI — ruff and the tests are the only automated check,
-  so hints must be accurate by review, not by tool.
+- mypy gates only vector-api `src/` in CI (`make test-vector-api`, see
+  [vector-api/CLAUDE.md](vector-api/CLAUDE.md#testing)). Everywhere else ruff
+  and the tests are the only automated check, so hints must be accurate by
+  review, not by tool.
 
 Python versions differ per service; check the service's `Dockerfile.<service>`
 and run code in its own container.

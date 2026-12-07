@@ -453,7 +453,7 @@ def _items_body(
     """Build the GET .../items response body."""
     try:
         # Parse bbox if provided
-        bbox_tuple = None
+        bbox_tuple: tuple[float, float, float, float] | None = None
         if bbox:
             try:
                 parts = [float(x.strip()) for x in bbox.split(",")]
@@ -468,7 +468,7 @@ def _items_body(
                     raise ValueError("min_lon must be less than max_lon")
                 if min_lat >= max_lat:
                     raise ValueError("min_lat must be less than max_lat")
-                bbox_tuple = tuple(parts)
+                bbox_tuple = (min_lon, min_lat, max_lon, max_lat)
             except (ValueError, AttributeError) as e:
                 raise HTTPException(
                     status_code=400,
@@ -571,6 +571,7 @@ def _item_body(request: Request, collection_id: str, item_id: str) -> dict[str, 
     """Build the GET .../items/{itemId} response body."""
     try:
         # Try to convert item_id to int if it looks numeric
+        parsed_id: int | str
         try:
             parsed_id = int(item_id)
         except ValueError:

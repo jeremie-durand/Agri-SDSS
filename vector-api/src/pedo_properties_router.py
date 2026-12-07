@@ -255,7 +255,7 @@ def _dominant_group(components: List[Dict[str, Any]]) -> Optional[str]:
         group = component["hydrologic_group"]
         if group:
             totals[group] = totals.get(group, 0.0) + component["share_pct"]
-    return max(totals, key=totals.get) if totals else None
+    return max(totals, key=totals.__getitem__) if totals else None
 
 
 def _round(value: Optional[float], digits: int = 2) -> Optional[float]:
