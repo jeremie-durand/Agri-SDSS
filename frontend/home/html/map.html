@@ -89,6 +89,7 @@
       <button class="som-tab som-tab--active" id="somTabPoc" role="tab" aria-selected="true" aria-controls="somPanelPoc" data-i18n="som-tab-poc">Proof of Concept</button>
       <button class="som-tab" id="somTabPredict" role="tab" aria-selected="false" aria-controls="somPanelPredict" data-i18n="som-tab-predict">SOM Predict</button>
       <button class="som-tab" id="somTabVeg" role="tab" aria-selected="false" aria-controls="somPanelVeg" data-i18n="som-tab-veg">Vegetation properties</button>
+      <button class="som-tab" id="somTabHydro" role="tab" aria-selected="false" aria-controls="somPanelHydro" data-i18n="som-tab-hydro">Hydrology</button>
     </div>
     <div class="som-modal__body">
     <div id="somPanelPoc" role="tabpanel">
@@ -246,20 +247,6 @@
         </div>
       </div>
 
-      <div class="som-section som-flowpath">
-        <p class="som-section__title" id="somFlowpathTitle">Écoulement et LS</p>
-        <div class="som-field__row">
-          <button class="btn som-autogen-btn" id="somFlowpathRun">Calculer</button>
-          <button class="btn som-autogen-btn" id="somFlowpathRemove" hidden>Retirer</button>
-        </div>
-        <span class="som-field__status" id="somFlowpathStatus" aria-live="polite"></span>
-        <div id="somFlowpathLegend" class="som-flowpath-legend" hidden>
-          <span id="somFlowpathLegendTitle"></span>
-          <div id="somFlowpathClasses" class="som-flowpath-classes"></div>
-          <span id="somFlowpathSummary"></span>
-        </div>
-      </div>
-
       <div class="som-results" id="somResults" hidden>
         <h3 class="som-results__title" data-i18n="som-results-title">Projected SOM</h3>
         <p class="som-results__note" data-i18n="som-illustrative-note">Illustrative only: placeholder values, not computed from the form inputs.</p>
@@ -403,6 +390,26 @@
       </div>
     </div><!-- end somPanelVeg -->
 
+    <div id="somPanelHydro" role="tabpanel" hidden>
+      <span class="som-field__status" id="somHydroStatus" aria-live="polite"></span>
+      <div class="som-section som-flowpath">
+        <p class="som-section__title" id="somFlowpathTitle" data-i18n="flowpath-title">Flow paths and LS</p>
+        <div class="som-field__row">
+          <button class="btn som-autogen-btn" id="somFlowpathRun" data-i18n="flowpath-run">Compute</button>
+          <button class="btn som-autogen-btn" id="somFlowpathRemove" data-i18n="flowpath-remove" hidden>Remove</button>
+        </div>
+        <span class="som-field__status" id="somFlowpathStatus" aria-live="polite"></span>
+        <div id="somFlowpathLegend" class="som-flowpath-legend" hidden>
+          <span id="somFlowpathLegendTitle"></span>
+          <div id="somFlowpathClasses" class="som-flowpath-classes"></div>
+          <span id="somFlowpathSummary"></span>
+        </div>
+      </div>
+      <div class="som-section" id="somHydroWater" hidden></div>
+      <div class="som-section" id="somHydroRain" hidden></div>
+      <div class="som-section" id="somHydroDrainage" hidden></div>
+    </div><!-- end somPanelHydro -->
+
     </div>
     <div class="som-modal__footer">
       <p class="som-run__status" id="somRunStatus"></p>
@@ -530,6 +537,24 @@
       'som-tab-poc':        'Proof of Concept',
       'som-tab-predict':    'SOM Predict',
       'som-tab-veg':        'Vegetation properties',
+      'som-tab-hydro':      'Hydrology',
+      'flowpath-title':     'Flow paths and LS',
+      'flowpath-run':       'Compute',
+      'flowpath-remove':    'Remove',
+      'flowpath-loading':   'Computing…',
+      'flowpath-error':     'Error',
+      'flowpath-no-field':  'No field selected',
+      'flowpath-approximate': 'Exact field outline unavailable: the computation needs the field polygon',
+      'flowpath-aac-unsupported': 'Select a BDPPAD parcel to compute flow paths and the LS factor',
+      'flowpath-no-tiles':  'No LS tiles in the response',
+      'flowpath-legend':    'LS factor (RUSLE)',
+      'flowpath-slope':     'Mean slope',
+      'flowpath-ls':        'Mean LS',
+      'flowpath-sep':       ': ',
+      'hydro-status-approximate': 'Exact field outline unavailable: select a parcel with its outline to see its hydrology',
+      'hydro-status-aac':   'Select a parcel to see its hydrology; AAC crop cells have no outline',
+      'hydro-status-outline-loading': 'Loading the exact field outline…',
+      'flowpath-outline-pending': 'The exact field outline is still loading; try again in a moment',
       'veg-title':          'Parcel NDVI (Sentinel-2)',
       'veg-source':         'Sentinel-2 L2A (ESA Copernicus), 10 m, via Microsoft Planetary Computer. NDVI = (B08 − B04) / (B08 + B04). Dates with more than {pct} % of the parcel unusable (cloud, shadow, snow, no data) are excluded.',
       'veg-scene':          'Scene:',
@@ -716,6 +741,24 @@
       'som-tab-poc':        'Preuve de concept',
       'som-tab-predict':    'Prédiction MOS',
       'som-tab-veg':        'Propriétés de la végétation',
+      'som-tab-hydro':      'Hydrologie',
+      'flowpath-title':     'Écoulement et LS',
+      'flowpath-run':       'Calculer',
+      'flowpath-remove':    'Retirer',
+      'flowpath-loading':   'Calcul en cours…',
+      'flowpath-error':     'Erreur',
+      'flowpath-no-field':  'Aucune parcelle sélectionnée',
+      'flowpath-approximate': 'Contour exact de la parcelle indisponible : le calcul demande le polygone de la parcelle',
+      'flowpath-aac-unsupported': 'Sélectionnez une parcelle BDPPAD pour calculer l’écoulement et le facteur LS',
+      'flowpath-no-tiles':  'Aucune tuile LS dans la réponse',
+      'flowpath-legend':    'Facteur LS (RUSLE)',
+      'flowpath-slope':     'Pente moyenne',
+      'flowpath-ls':        'LS moyen',
+      'flowpath-sep':       ' : ',
+      'hydro-status-approximate': 'Contour exact de la parcelle indisponible : sélectionnez une parcelle avec son contour pour voir son hydrologie',
+      'hydro-status-aac':   'Sélectionnez une parcelle pour voir son hydrologie ; les cellules de culture AAC n’ont pas de contour',
+      'hydro-status-outline-loading': 'Chargement du contour exact de la parcelle…',
+      'flowpath-outline-pending': 'Le contour exact de la parcelle est encore en chargement ; réessayez dans un instant',
       'veg-title':          'NDVI de la parcelle (Sentinel-2)',
       'veg-source':         'Sentinel-2 L2A (ESA Copernicus), 10 m, via Microsoft Planetary Computer. NDVI = (B08 − B04) / (B08 + B04). Les dates où plus de {pct} % de la parcelle est inutilisable (nuage, ombre, neige, absence de données) sont exclues.',
       'veg-scene':          'Scène :',

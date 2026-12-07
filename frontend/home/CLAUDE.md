@@ -184,7 +184,16 @@ an injected job runner: one job per date range, nothing while a parcel's
 exact outline is loading, the stored parcel under the click once that lookup
 has ended without it, late answers for a previous parcel or date dropped, a single overlay,
 the cloud threshold it sends matches its source line, and the BDPPAD-only
-gate: nothing is sent for a parcel of another collection), `parcel-match.test.mjs`
+gate: nothing is sent for a parcel of another collection),
+`hydrology-panel.test.mjs` (the hydrology tab and its flow section, on a fake
+DOM with a stubbed `L` and map: nothing is sent before the tab is shown, an
+AAC cell or click box sends nothing, disables the flow button and shows its
+message, an outline still loading leaves the button usable, the run waits
+for the exact outline and the open tab updates when its `sdss-parcel-outline`
+listener is called (the event `vector.js` fires is not checked), showing the tab again during a run keeps the button
+disabled, a flow run that ends after a parcel change adds no overlay and
+leaves the next parcel's button alone, and a reset removes the previous
+parcel's flow overlay), `parcel-match.test.mjs`
 (`findParcelAtPoint` returns the parcel containing the click or `null`, never
 a neighbour, with the vendored turf), `bdppad-outline.test.mjs` (the SOM
 panel's NDVI outline: a BDPPAD feature is sent as is, any other field is

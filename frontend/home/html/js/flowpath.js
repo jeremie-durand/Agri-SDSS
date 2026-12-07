@@ -1,5 +1,5 @@
-import { map, somContext } from './state.js';
 import { runProcessJob } from './utils.js';
+import { awaitsExactOutline } from './vegetation.js';
 
 const LS_CLASSES = [
     { label: '0–1', color: [26, 152, 80], range: [0, 26] },
@@ -9,47 +9,21 @@ const LS_CLASSES = [
     { label: '>10', color: [165, 0, 38], range: [255, 256] },
 ];
 
-const TEXT = {
-    fr: {
-        title: 'Écoulement et LS',
-        run: 'Calculer',
-        remove: 'Retirer',
-        loading: 'Calcul en cours…',
-        error: 'Erreur',
-        noField: 'Aucune parcelle sélectionnée',
-        approximate: 'Contour exact de la parcelle indisponible : le calcul demande le polygone de la parcelle',
-        aacUnsupported: 'Sélectionnez une parcelle BDPPAD pour calculer l’écoulement et le facteur LS',
-        noTiles: 'Aucune tuile LS dans la réponse',
-        legend: 'Facteur LS (RUSLE)',
-        slope: 'Pente moyenne',
-        ls: 'LS moyen',
-        sep: ' : ',
-    },
-    en: {
-        title: 'Flow paths and LS',
-        run: 'Compute',
-        remove: 'Remove',
-        loading: 'Computing…',
-        error: 'Error',
-        noField: 'No field selected',
-        approximate: 'Exact field outline unavailable: the computation needs the field polygon',
-        aacUnsupported: 'Select a BDPPAD parcel to compute flow paths and the LS factor',
-        noTiles: 'No LS tiles in the response',
-        legend: 'LS factor (RUSLE)',
-        slope: 'Mean slope',
-        ls: 'Mean LS',
-        sep: ': ',
-    },
-};
-
+let leafletMap = null;
+let runJob = runProcessJob;
+let getContext = () => ({});
 let overlay = null;
 let summary = null;
 let statusState = null;
 let running = false;
+let allowed = true;
 let panelToken = 0;
 
-function t() {
-    return TEXT[window.lang] || TEXT.fr;
+function _tL() { return (window.T && window.T[window.lang]) || {}; }
+
+function _setFlowStatus(key, error = false, detail = '') {
+    statusState = key ? { key, error, detail } : null;
+    renderStatus();
 }
 
 function el(id) {
@@ -78,12 +52,12 @@ function renderStatus() {
         status.className = 'som-field__status';
         return;
     }
-    const text = t();
-    const error = statusState.errorKey ? text[statusState.errorKey] : statusState.error;
-    status.textContent = error
-        ? `${text.error}${text.sep}${error}`
-        : text[statusState.key];
-    status.className = error ? 'som-field__status error' : 'som-field__status';
+    const tL = _tL();
+    const message = statusState.detail || tL[statusState.key] || '';
+    status.textContent = statusState.error
+        ? `${tL['flowpath-error'] || ''}${tL['flowpath-sep'] || ''}${message}`
+        : message;
+    status.className = statusState.error ? 'som-field__status error' : 'som-field__status';
 }
 
 function renderLegend() {
@@ -93,27 +67,39 @@ function renderLegend() {
     remove.hidden = !overlay;
     remove.disabled = running;
     if (!overlay) return;
-    const text = t();
-    el('somFlowpathLegendTitle').textContent = text.legend;
+    const tL = _tL();
+    el('somFlowpathLegendTitle').textContent = tL['flowpath-legend'] || '';
     el('somFlowpathClasses').innerHTML = LS_CLASSES.map(c =>
         `<span class="som-flowpath-class"><span class="som-flowpath-swatch" style="background:rgb(${c.color.join(',')})"></span>${c.label}</span>`
     ).join('');
     el('somFlowpathSummary').textContent = summary
-        ? `${text.slope}${text.sep}${formatNumber(summary.slope?.mean_percent, 1)} % · ${text.ls}${text.sep}${formatNumber(summary.ls?.mean, 2)}`
+        ? `${tL['flowpath-slope'] || ''}${tL['flowpath-sep'] || ''}${formatNumber(summary.slope?.mean_percent, 1)} % · ${tL['flowpath-ls'] || ''}${tL['flowpath-sep'] || ''}${formatNumber(summary.ls?.mean, 2)}`
         : '';
 }
 
 function renderText() {
-    const text = t();
-    el('somFlowpathTitle').textContent = text.title;
-    el('somFlowpathRun').textContent = text.run;
-    el('somFlowpathRemove').textContent = text.remove;
+    const tL = _tL();
+    el('somFlowpathTitle').textContent = tL['flowpath-title'] || '';
+    el('somFlowpathRun').textContent = tL['flowpath-run'] || '';
+    el('somFlowpathRemove').textContent = tL['flowpath-remove'] || '';
     renderStatus();
     renderLegend();
 }
 
+function renderRunButton() {
+    el('somFlowpathRun').disabled = !allowed || running;
+}
+
+export function setFlowpathAllowed(isAllowed) {
+    allowed = isAllowed;
+    renderRunButton();
+}
+
 export function resetFlowpathPanel() {
     panelToken += 1;
+    running = false;
+    if (overlay && leafletMap) leafletMap.removeLayer(overlay);
+    overlay = null;
     summary = null;
     statusState = null;
     renderStatus();
@@ -121,7 +107,7 @@ export function resetFlowpathPanel() {
 }
 
 export function removeFlowpathLayer() {
-    if (overlay) map.removeLayer(overlay);
+    if (overlay) leafletMap.removeLayer(overlay);
     overlay = null;
     summary = null;
     statusState = null;
@@ -130,54 +116,64 @@ export function removeFlowpathLayer() {
 }
 
 export async function runFlowpath() {
-    const btn = el('somFlowpathRun');
-    const feature = somContext.feature;
+    if (running) return;
+    const context = getContext();
+    const feature = context.feature;
     if (!feature || !feature.geometry) {
-        statusState = { errorKey: 'noField' };
-        renderStatus();
+        _setFlowStatus('flowpath-no-field', true);
+        return;
+    }
+    if (awaitsExactOutline(feature)) {
+        _setFlowStatus('flowpath-outline-pending', true);
         return;
     }
     if (feature.approximate) {
-        const fromAac = (somContext.collectionId || '').startsWith('aac_');
-        statusState = { errorKey: fromAac ? 'aacUnsupported' : 'approximate' };
-        renderStatus();
+        if ((context.collectionId || '').startsWith('aac_')) _setFlowStatus('flowpath-aac-unsupported', true);
+        else _setFlowStatus('flowpath-approximate', true);
         return;
     }
     const token = panelToken;
     const isCurrent = () => token === panelToken;
-    btn.disabled = true;
     running = true;
-    statusState = { key: 'loading' };
-    renderStatus();
+    renderRunButton();
+    _setFlowStatus('flowpath-loading');
     renderLegend();
     try {
-        const data = await runProcessJob('lidar-flowpath', { inputs: { location_type: 'polygon', polygon: feature.geometry } });
+        const data = await runJob('lidar-flowpath', { inputs: { location_type: 'polygon', polygon: feature.geometry } });
+        if (!isCurrent()) return;
         const href = data.assets && data.assets.ls && data.assets.ls.tilejson;
-        if (!href) throw new Error(t().noTiles);
+        if (!href) throw new Error(_tL()['flowpath-no-tiles']);
         const response = await fetch(sameOriginTileJsonUrl(href));
+        if (!isCurrent()) return;
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const tilejson = await response.json();
+        if (!isCurrent()) return;
         const tileUrl = tilejson.tiles && tilejson.tiles[0];
-        if (!tileUrl) throw new Error(t().noTiles);
+        if (!tileUrl) throw new Error(_tL()['flowpath-no-tiles']);
         const options = { zIndex: 650, opacity: 0.8, maxZoom: 22 };
         if (Array.isArray(data.bbox) && data.bbox.length === 4) {
             options.bounds = L.latLngBounds([data.bbox[1], data.bbox[0]], [data.bbox[3], data.bbox[2]]);
         }
-        if (overlay) map.removeLayer(overlay);
-        overlay = L.tileLayer(tileUrl, options).addTo(map);
-        summary = isCurrent() ? (data.summary || null) : null;
-        if (isCurrent()) statusState = null;
+        if (overlay) leafletMap.removeLayer(overlay);
+        overlay = L.tileLayer(tileUrl, options).addTo(leafletMap);
+        summary = data.summary || null;
+        statusState = null;
     } catch (e) {
-        if (isCurrent()) statusState = { error: e.message };
+        if (isCurrent()) _setFlowStatus('flowpath-error', true, e.message);
     } finally {
-        running = false;
-        btn.disabled = false;
+        if (isCurrent()) {
+            running = false;
+            renderRunButton();
+        }
         renderStatus();
         renderLegend();
     }
 }
 
-export function initFlowpathSection() {
+export function initFlowpathSection(mapInstance, jobRunner = runProcessJob, contextGetter = () => ({})) {
+    leafletMap = mapInstance;
+    runJob = jobRunner;
+    getContext = contextGetter;
     el('somFlowpathRun').addEventListener('click', runFlowpath);
     el('somFlowpathRemove').addEventListener('click', removeFlowpathLayer);
     window.addEventListener('sdss-lang-change', renderText);

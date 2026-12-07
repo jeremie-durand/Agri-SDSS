@@ -1,5 +1,5 @@
-import { map, layers, defaultView } from './state.js';
-import { formatZoom } from './utils.js';
+import { map, layers, defaultView, somContext } from './state.js';
+import { formatZoom, runProcessJob } from './utils.js';
 import './chat.js';
 import { loadBdppadCollections, deselectBdppadCollection, setBdppadActivateCallback } from './vector.js';
 import { initAacSection, deselectAac, setAacActivateCallback } from './aac.js';
@@ -88,7 +88,7 @@ setGrhqActivateCallback(() => { deselectBdppadCollection(); deselectAac(); });
 
 initAacSection();
 initGrhqSection();
-initFlowpathSection();
+initFlowpathSection(map, runProcessJob, () => somContext);
 loadBdppadCollections();
 updateCoords(map.getCenter());
 requestAnimationFrame(() => map.invalidateSize());

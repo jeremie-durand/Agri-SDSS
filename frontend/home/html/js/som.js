@@ -1,7 +1,7 @@
 import { map, somContext, somChartInstance, setSomChartInstance, vectorState, layers } from './state.js';
 import { bboxAreaHa, apiFetch, runProcessJob } from './utils.js';
 import { somRasterUrl } from './config.js';
-import { resetFlowpathPanel } from './flowpath.js';
+import { initHydrologyTab, showHydrologyTab, resetHydrologyPanel } from './hydrology.js';
 import { fetchGdd, gddYear, ImplausibleGddError, ringCentre } from './gdd.js';
 import { awaitsExactOutline, bdppadOutlineFor, parcelNdviItem, initVegetationTab, showVegetationTab, resetVegetationPanel } from './vegetation.js';
 
@@ -117,6 +117,7 @@ const SOM_TABS = {
     poc: { tab: 'somTabPoc', panel: 'somPanelPoc' },
     predict: { tab: 'somTabPredict', panel: 'somPanelPredict' },
     veg: { tab: 'somTabVeg', panel: 'somPanelVeg' },
+    hydro: { tab: 'somTabHydro', panel: 'somPanelHydro' },
 };
 
 function somSwitchTab(tab) {
@@ -410,7 +411,7 @@ export function openSomModal(collectionId, feature, layer) {
     somContext.collectionId = collectionId;
     somContext.feature = feature;
     somContext.layer = layer;
-    resetFlowpathPanel();
+    resetHydrologyPanel();
     resetVegetationPanel();
 
     var b = layer.getBounds ? layer.getBounds() : null;
@@ -486,6 +487,11 @@ export function openSomModal(collectionId, feature, layer) {
             return bdppadOutlineFor({ collectionId: collectionId, feature: feature, collectionIds: [],
                 year: null, fetchItems: _fetchBdppadItems, turfLib: turf });
         });
+        document.getElementById('somTabHydro').addEventListener('click', function() {
+            somSwitchTab('hydro');
+            showHydrologyTab();
+        });
+        initHydrologyTab(map, function() { return somContext; }, { runJob: runProcessJob });
         tabPoc._somTabWired = true;
         // Wire unit toggle once
         ['somUnitGkg', 'somUnitPct'].forEach(function(id) {
