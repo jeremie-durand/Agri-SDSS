@@ -2,7 +2,7 @@ build:
 	mkdir -p data/input data/duckdb/duckdb_extensions data/output/raster_cog
 	docker compose build || docker compose build
 
-test-all: test-i18n test-home test-gis-pipeline test-stac-api test-vector-api test-raster-api test-process-api test-repo-consistency test-chatbot
+test-all: test-i18n test-home test-gis-pipeline test-stac-api test-vector-api test-raster-api test-process-api test-repo-consistency test-scripts test-chatbot
 	docker compose up -d --force-recreate --wait vector-api raster-api process-api
 	docker compose restart home
 
@@ -23,6 +23,11 @@ test-repo-consistency:
 		process-api pytest scripts/test/test_database_pgdata_consistency.py -v -p no:cacheprovider
 	docker compose run --rm --no-deps -T -v $(CURDIR):/repo -w /repo \
 		process-api pytest chatbot/test/test_public_prefixes_consistency.py -v -rs -p no:cacheprovider
+
+test-scripts:
+	docker compose run --rm --no-deps -T -v $(CURDIR):/repo -w /repo \
+		process-api pytest scripts/test/test_release_notes.py -v \
+		-o pythonpath=scripts -p no:cacheprovider
 
 generate-args:
 	docker compose run --build --rm --no-deps \
@@ -103,7 +108,8 @@ test-caddy:
 
 .PHONY: build lint-dockerfiles lint-md lint-nginx scan-secrets test-caddy generate-args \
 	smoke-entrypoints smoke-stac-browser smoke-browser-pages smoke-catalogs check-materialized \
-	check-parquet-memory test-i18n test-home i18n-extract i18n-update i18n-compile i18n-check
+	check-parquet-memory test-i18n test-home test-scripts i18n-extract i18n-update i18n-compile \
+	i18n-check
 
 # Ignored rules, and why (hadolint exits non-zero on any warning, so each must be
 # listed explicitly rather than blanket-suppressed
