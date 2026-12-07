@@ -15,6 +15,8 @@ from shapely.geometry import Point
 from vector_api.duckdb_manager import DuckDBManager
 from vector_api.parquet_router import router as parquet_router
 
+from agri_i18n.middleware import LocaleASGIMiddleware
+
 _SESSION_START: float = time.time()
 
 
@@ -135,5 +137,26 @@ def parquet_app_client(temp_parquet_dir, sample_geoparquet):
         "vector_api.parquet_router.get_shared_manager", return_value=real_manager
     ):
         with TestClient(app) as client:
+            yield client
+    real_manager.close()
+
+
+@pytest.fixture
+def parquet_locale_client(
+    temp_parquet_dir: Path, sample_geoparquet: Path
+) -> Iterator[TestClient]:
+    """``parquet_app_client`` behind ``LocaleASGIMiddleware``, as the real app is.
+
+    Error tests use it to check the translated ``detail``: French without
+    ``Accept-Language``, English with ``Accept-Language: en``.
+    """
+    real_manager = DuckDBManager(data_dir=str(temp_parquet_dir))
+    app = FastAPI()
+    app.include_router(parquet_router)
+    app.add_middleware(LocaleASGIMiddleware)
+    with patch(
+        "vector_api.parquet_router.get_shared_manager", return_value=real_manager
+    ):
+        with TestClient(app, raise_server_exceptions=False) as client:
             yield client
     real_manager.close()

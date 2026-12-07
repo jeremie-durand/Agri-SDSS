@@ -70,6 +70,12 @@ What needs a rebuild:
   exact `location = /stac-api/search` that also allows `POST`. Do not loosen
   it; add an exact-match location for any new read-only `POST`. See
   [stac-api/CLAUDE.md](../../stac-api/CLAUDE.md#security).
+- `/vector-api/parquet/collections/{id}/invalidate` answers 403 through a
+  regex location, which nginx prefers to the `/vector-api/` prefix: only gis-pipeline and
+  `scripts/build_duckdb_spatial_index.py` call it, on the internal URL. The
+  rest of `/vector-api/`, `POST /vector-api/pedo-properties` included, stays
+  public. `make smoke-browser-pages` probes both 403 rules, and that
+  `POST /vector-api/pedo-properties` still reaches vector-api (422).
 - The chatbot backend is proxied only for `/api/*`, `/sdss/*` and a few root
   JSON documents. `chatbot/overrides/frontend/nginx.conf` mirrors these blocks
   and their timeouts, so change both together.

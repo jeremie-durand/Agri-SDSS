@@ -8,6 +8,7 @@ import asyncio
 import json
 import os
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -15,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.middleware.cors import CORSMiddleware
 from tipg.main import app as tipg_app
-from vector_api.app import MountRootPathMiddleware, app
+from vector_api.app import MountRootPathMiddleware, app, lifespan
 
 PARQUET_OPENAPI_SNAPSHOT: Path = Path(__file__).parent / "data" / "parquet_openapi.json"
 PARQUET_SPEC_PATHS: set[str] = {
@@ -153,6 +154,20 @@ def test_parquet_openapi_spec_matches_snapshot(app_client: TestClient) -> None:
 
 
 @pytest.mark.unit
+def test_parquet_swagger_page_loads_the_prefixed_parquet_spec(
+    app_client: TestClient,
+) -> None:
+    """/parquet/api.html is Swagger UI over the Parquet spec, under the prefix."""
+    with patch("vector_api.app.EXTERNAL_ROOT", "/vector-api"):
+        resp = app_client.get("/parquet/api.html")
+
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/html")
+    assert "swagger-ui" in resp.text.lower()
+    assert "url: '/vector-api/parquet/openapi.json'" in resp.text
+
+
+@pytest.mark.unit
 def test_docs_page_loads_the_spec_under_the_external_prefix(app_client):
     """/docs must fetch /vector-api/openapi.json; /openapi.json 404s behind home."""
     with patch("vector_api.app.EXTERNAL_ROOT", "/vector-api"):
@@ -256,6 +271,80 @@ def test_lifespan_shutdown_after_warmup_finished():
             assert client.get("/").status_code == 200
 
     warmup.assert_awaited_once()
+
+
+@pytest.fixture
+def tipg_db() -> Iterator[dict[str, AsyncMock]]:
+    """Patched TiPg DB calls and warm-up, with no delay between start-up attempts."""
+    mocks: dict[str, AsyncMock] = {
+        "connect": AsyncMock(),
+        "register": AsyncMock(),
+        "close": AsyncMock(),
+        "warmup": AsyncMock(),
+    }
+    with (
+        patch("vector_api.app.connect_to_db", mocks["connect"]),
+        patch("vector_api.app.register_collection_catalog", mocks["register"]),
+        patch("vector_api.app.close_db_connection", mocks["close"]),
+        patch("vector_api.app.warm_schema_cache", mocks["warmup"]),
+        patch("vector_api.app._DB_INIT_RETRY_DELAY_SECONDS", 0),
+    ):
+        yield mocks
+
+
+async def _start_and_stop() -> None:
+    async with lifespan(app):
+        pass
+
+
+@pytest.mark.mocked
+def test_lifespan_retries_until_the_catalog_registers(
+    tipg_db: dict[str, AsyncMock],
+) -> None:
+    """Two failed attempts, each followed by a close, then a successful third."""
+    tipg_db["register"].side_effect = [OSError("db down"), OSError("db down"), None]
+
+    async def start_then_stop() -> tuple[int, int]:
+        async with lifespan(app):
+            closes_at_start_up = tipg_db["close"].await_count
+        return closes_at_start_up, tipg_db["close"].await_count
+
+    closes_at_start_up, closes_after_shutdown = asyncio.run(start_then_stop())
+
+    assert tipg_db["connect"].await_count == 3
+    assert tipg_db["register"].await_count == 3
+    assert closes_at_start_up == 2
+    assert closes_after_shutdown == 3
+    tipg_db["warmup"].assert_called_once()
+
+
+@pytest.mark.mocked
+def test_lifespan_gives_up_after_the_last_attempt(
+    tipg_db: dict[str, AsyncMock],
+) -> None:
+    """The fifth failure is re-raised, and the warm-up never starts."""
+    tipg_db["register"].side_effect = [OSError(f"attempt {n}") for n in range(1, 6)]
+
+    with pytest.raises(OSError, match="attempt 5"):
+        asyncio.run(_start_and_stop())
+
+    assert tipg_db["connect"].await_count == 5
+    assert tipg_db["close"].await_count == 5
+    tipg_db["warmup"].assert_not_called()
+
+
+@pytest.mark.mocked
+def test_lifespan_retries_when_closing_a_failed_attempt_raises(
+    tipg_db: dict[str, AsyncMock],
+) -> None:
+    """A close that fails after a failed attempt does not stop the next one."""
+    tipg_db["connect"].side_effect = [OSError("db down"), None]
+    tipg_db["close"].side_effect = [RuntimeError("no pool"), None]
+
+    asyncio.run(_start_and_stop())
+
+    assert tipg_db["connect"].await_count == 2
+    tipg_db["warmup"].assert_called_once()
 
 
 # --- MountRootPathMiddleware ---

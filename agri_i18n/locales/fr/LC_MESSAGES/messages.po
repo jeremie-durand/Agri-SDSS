@@ -10,7 +10,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  Agri-SDSS\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-04 21:37+0000\n"
+"POT-Creation-Date: 2026-12-07 16:54+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: fr\n"
@@ -844,18 +844,35 @@ msgstr ""
 "Entité trop volumineuse pour être servie dans la collection {collection} "
 ": {vertices} sommets, la limite est de {limit}."
 
-#: vector-api/src/parquet_router.py:338 vector-api/src/parquet_router.py:400
-#: vector-api/src/parquet_router.py:544 vector-api/src/parquet_router.py:617
-#: vector-api/src/parquet_router.py:692
+#: vector-api/src/parquet_router.py:340 vector-api/src/parquet_router.py:402
+#: vector-api/src/parquet_router.py:559 vector-api/src/parquet_router.py:633
+#: vector-api/src/parquet_router.py:708
 msgid "Internal server error"
 msgstr "Erreur interne du serveur"
 
-#: vector-api/src/parquet_router.py:474
-#, python-brace-format
-msgid "Invalid bbox format. Expected minx,miny,maxx,maxy: {error}"
-msgstr "Format bbox invalide. Attendu minx,miny,maxx,maxy : {error}"
+#: vector-api/src/parquet_router.py:464
+msgid "Invalid bbox: expected four comma-separated numbers minx,miny,maxx,maxy."
+msgstr ""
+"bbox invalide : quatre nombres séparés par des virgules sont attendus, "
+"minx,miny,maxx,maxy."
 
-#: vector-api/src/parquet_router.py:585
+#: vector-api/src/parquet_router.py:471
+msgid "Invalid bbox: longitudes must be between -180 and 180."
+msgstr "bbox invalide : les longitudes doivent être comprises entre -180 et 180."
+
+#: vector-api/src/parquet_router.py:474
+msgid "Invalid bbox: latitudes must be between -90 and 90."
+msgstr "bbox invalide : les latitudes doivent être comprises entre -90 et 90."
+
+#: vector-api/src/parquet_router.py:476
+msgid "Invalid bbox: minx must be less than maxx."
+msgstr "bbox invalide : minx doit être inférieur à maxx."
+
+#: vector-api/src/parquet_router.py:478
+msgid "Invalid bbox: miny must be less than maxy."
+msgstr "bbox invalide : miny doit être inférieur à maxy."
+
+#: vector-api/src/parquet_router.py:601
 #, python-brace-format
 msgid "Item not found: {item} in collection {collection}"
 msgstr "Entité introuvable : {item} dans la collection {collection}"

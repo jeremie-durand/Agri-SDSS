@@ -61,3 +61,5 @@ RUN --mount=type=bind,source=vector-api/requirements-vector-api-test.txt,target=
 USER 1000:1000
 COPY --chown=1000:1000 vector-api/test /app/vector_api/test
 COPY --chown=1000:1000 vector-api/pytest.ini /app/pytest.ini
+COPY --chown=1000:1000 vector-api/mypy.ini /app/mypy.ini
+COPY --chown=1000:1000 vector-api/.coveragerc /app/.coveragerc

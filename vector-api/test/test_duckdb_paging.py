@@ -360,6 +360,32 @@ def test_rows_within_budget_keeps_the_leading_rows_that_fit(
     assert DuckDBManager._rows_within_budget(vertex_counts, 100) == kept
 
 
+def test_vertices_sql_refuses_a_missing_geometry() -> None:
+    with pytest.raises(ValueError, match="geometry column"):
+        DuckDBManager._vertices_sql(None)
+
+
+def test_position_paged_sizing_query_refuses_a_missing_geometry() -> None:
+    with pytest.raises(ValueError, match="geometry column"):
+        DuckDBManager._position_paged_select_sql(
+            from_sql="t",
+            position_column="__pos__",
+            excluded_columns=[],
+            escaped_id_col='"gid"',
+            escaped_geom_col=None,
+            where_sql="",
+            limit=1,
+            offset=0,
+            vertices_only=True,
+        )
+
+
+def test_count_from_reads_the_count_and_refuses_a_missing_row() -> None:
+    assert DuckDBManager._count_from((7,), "SELECT COUNT(*) FROM t") == 7
+    with pytest.raises(RuntimeError, match="SELECT COUNT"):
+        DuckDBManager._count_from(None, "SELECT COUNT(*) FROM t")
+
+
 def test_first_row_over_the_budget_is_refused(tmp_path: Path) -> None:
     manager = DuckDBManager(data_dir=str(tmp_path), max_page_vertices=100)
     try:

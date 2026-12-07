@@ -333,6 +333,8 @@ def _collections_body(request: Request) -> dict[str, Any]:
             "numberMatched": len(collections),
             "numberReturned": len(collections),
         }
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("Error listing collections: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail=_("Internal server error"))
@@ -441,6 +443,40 @@ async def get_items(
     )
 
 
+def _invalid_bbox(detail: str) -> HTTPException:
+    return HTTPException(status_code=400, detail=detail)
+
+
+def _parse_bbox(bbox: str) -> tuple[float, float, float, float]:
+    """Parse ``minx,miny,maxx,maxy`` into four WGS84 floats.
+
+    Raises:
+        HTTPException: 400 with a translated detail naming the first rule the
+            value breaks. NaN and infinities fail the range checks.
+    """
+    try:
+        parts = [float(x.strip()) for x in bbox.split(",")]
+    except ValueError:
+        parts = []
+    if len(parts) != 4:
+        raise _invalid_bbox(
+            _(
+                "Invalid bbox: expected four comma-separated numbers "
+                "minx,miny,maxx,maxy."
+            )
+        )
+    min_lon, min_lat, max_lon, max_lat = parts
+    if not (-180 <= min_lon <= 180 and -180 <= max_lon <= 180):
+        raise _invalid_bbox(_("Invalid bbox: longitudes must be between -180 and 180."))
+    if not (-90 <= min_lat <= 90 and -90 <= max_lat <= 90):
+        raise _invalid_bbox(_("Invalid bbox: latitudes must be between -90 and 90."))
+    if min_lon >= max_lon:
+        raise _invalid_bbox(_("Invalid bbox: minx must be less than maxx."))
+    if min_lat >= max_lat:
+        raise _invalid_bbox(_("Invalid bbox: miny must be less than maxy."))
+    return (min_lon, min_lat, max_lon, max_lat)
+
+
 def _items_body(
     request: Request,
     collection_id: str,
@@ -450,30 +486,7 @@ def _items_body(
 ) -> dict[str, Any]:
     """Build the GET .../items response body."""
     try:
-        # Parse bbox if provided
-        bbox_tuple = None
-        if bbox:
-            try:
-                parts = [float(x.strip()) for x in bbox.split(",")]
-                if len(parts) != 4:
-                    raise ValueError("bbox must have 4 values")
-                min_lon, min_lat, max_lon, max_lat = parts
-                if not (-180 <= min_lon <= 180 and -180 <= max_lon <= 180):
-                    raise ValueError("Longitude must be between -180 and 180")
-                if not (-90 <= min_lat <= 90 and -90 <= max_lat <= 90):
-                    raise ValueError("Latitude must be between -90 and 90")
-                if min_lon >= max_lon:
-                    raise ValueError("min_lon must be less than max_lon")
-                if min_lat >= max_lat:
-                    raise ValueError("min_lat must be less than max_lat")
-                bbox_tuple = tuple(parts)
-            except (ValueError, AttributeError) as e:
-                raise HTTPException(
-                    status_code=400,
-                    detail=_(
-                        "Invalid bbox format. Expected minx,miny,maxx,maxy: " "{error}"
-                    ).format(error=e),
-                )
+        bbox_tuple = _parse_bbox(bbox) if bbox else None
 
         # Validate collection exists before opening DB connection
         validate_collection_exists(collection_id)
@@ -569,6 +582,7 @@ def _item_body(request: Request, collection_id: str, item_id: str) -> dict[str, 
     """Build the GET .../items/{itemId} response body."""
     try:
         # Try to convert item_id to int if it looks numeric
+        parsed_id: int | str
         try:
             parsed_id = int(item_id)
         except ValueError:

@@ -57,9 +57,14 @@ def materialize_collection(
             f"CREATE INDEX idx_{MATERIALIZED_TABLE_NAME}_geom "
             f"ON {MATERIALIZED_TABLE_NAME} USING RTREE({escaped_geom})"
         )
-        row_count = conn.execute(
+        count_row = conn.execute(
             f"SELECT COUNT(*) FROM {MATERIALIZED_TABLE_NAME}"
-        ).fetchone()[0]
+        ).fetchone()
+        if count_row is None:
+            raise RuntimeError(
+                f"Row count of {MATERIALIZED_TABLE_NAME} in {db_path} returned no row"
+            )
+        row_count = count_row[0]
         logger.info(
             f"Materialized {row_count} rows from {parquet_path} into "
             f"{db_path} ({MATERIALIZED_TABLE_NAME}, RTree-indexed on "

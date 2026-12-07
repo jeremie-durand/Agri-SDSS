@@ -154,6 +154,11 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
     }
+    # Internal only: gis-pipeline and build_duckdb_spatial_index.py call it on
+    # http://vector-api:8083. Regex locations win over the /vector-api/ prefix.
+    location ~ ^/vector-api/parquet/collections/[^/]+/invalidate/?$ {
+        return 403;
+    }
     location /vector-api/ {
         proxy_pass http://vector-api:8080/;
         proxy_set_header Host $host;

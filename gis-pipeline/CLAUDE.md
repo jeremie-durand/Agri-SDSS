@@ -199,8 +199,11 @@ Keep these invariants when changing processing code.
 ## Cross-Service Coupling
 
 - `modules/db/materialize.py` is a copy of `vector-api/src/materialize.py` (the
-  two images share no package). Keep the SQL identical across both. There is
-  no consistency test yet, so check the other copy by hand when editing.
+  two images share no package). `materialize_collection` and
+  `MATERIALIZED_TABLE_NAME` must stay identical in both, except for docstrings
+  and logging; `make test-repo-consistency`
+  (`vector-api/test/test_materialize_copy_consistency.py`) fails otherwise, so
+  edit both copies together.
 - After writing `<table>.parquet`, the trigger builds `<table>.duckdb.new`,
   renames it over `<table>.duckdb`, then POSTs
   `{VECTOR_API_URL}/parquet/collections/{table}/invalidate`. Build-then-rename
