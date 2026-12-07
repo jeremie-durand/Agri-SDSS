@@ -154,6 +154,20 @@ def test_parquet_openapi_spec_matches_snapshot(app_client: TestClient) -> None:
 
 
 @pytest.mark.unit
+def test_parquet_swagger_page_loads_the_prefixed_parquet_spec(
+    app_client: TestClient,
+) -> None:
+    """/parquet/api.html is Swagger UI over the Parquet spec, under the prefix."""
+    with patch("vector_api.app.EXTERNAL_ROOT", "/vector-api"):
+        resp = app_client.get("/parquet/api.html")
+
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/html")
+    assert "swagger-ui" in resp.text.lower()
+    assert "url: '/vector-api/parquet/openapi.json'" in resp.text
+
+
+@pytest.mark.unit
 def test_docs_page_loads_the_spec_under_the_external_prefix(app_client):
     """/docs must fetch /vector-api/openapi.json; /openapi.json 404s behind home."""
     with patch("vector_api.app.EXTERNAL_ROOT", "/vector-api"):
