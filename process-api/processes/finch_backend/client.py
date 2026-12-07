@@ -1,9 +1,10 @@
-"""Finch WPS 1.0 client: async POST XML Execute, status polling, CSV download.
+"""Finch WPS 1.0 client: synchronous POST XML Execute and CSV download.
 
-Only this module knows the WPS protocol. It submits one step at a time with
-``storeExecuteResponse`` and ``status`` set, polls the ``statusLocation`` until
-the step ends, and maps every remote failure onto a translated
-``ProcessorExecuteError``.
+Only this module knows the WPS protocol. It sends one step at a time as a
+synchronous ``Execute``, reads the step's outputs from the answer, and maps
+every remote failure onto a translated ``ProcessorExecuteError``. Finch's
+async mode (``storeExecuteResponse`` + ``status``) stalls at "0% Done", so it
+is never used and no ``statusLocation`` is ever followed.
 """
 
 from __future__ import annotations
@@ -11,13 +12,11 @@ from __future__ import annotations
 import io
 import json
 import logging
-import os
 import time
 import xml.etree.ElementTree as ET
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -62,10 +61,9 @@ FinchInputs = Mapping[str, FinchValue | Sequence[FinchValue]]
 
 @dataclass(frozen=True)
 class FinchStepResult:
-    """A finished Finch step: its process id, status document and outputs."""
+    """A finished Finch step: its process id and output references."""
 
     process: str
-    status_url: str
     outputs: dict[str, str]
 
 
@@ -79,10 +77,6 @@ class _DeadlinePassed(Exception):
 
 class _ServiceBusy(Exception):
     """Finch refused the step because its slots are full."""
-
-
-class _ServiceNotStarting(Exception):
-    """Finch kept the step queued (``ProcessAccepted``) past the accept limit."""
 
 
 def _failure_error() -> ProcessorExecuteError:
@@ -112,16 +106,6 @@ def _busy_error() -> ProcessorExecuteError:
     )
 
 
-def _not_starting_error() -> ProcessorExecuteError:
-    return ProcessorExecuteError(
-        _(
-            "The PAVICS remote computation service (Finch), run by Ouranos, is "
-            "not starting computations at the moment. The problem is on the "
-            "Ouranos side, not in Agri-SDSS. Please try again later."
-        )
-    )
-
-
 def _local(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
@@ -131,7 +115,7 @@ def _q(namespace: str, name: str) -> str:
 
 
 def build_execute_xml(process: str, inputs: FinchInputs) -> bytes:
-    """Return the WPS 1.0 ``Execute`` body asking for an async, stored response."""
+    """Return the WPS 1.0 ``Execute`` body asking for a synchronous response."""
     root = ET.Element(_q(WPS_NS, "Execute"), {"service": "WPS", "version": "1.0.0"})
     ET.SubElement(root, _q(OWS_NS, "Identifier")).text = process
     data_inputs = ET.SubElement(root, _q(WPS_NS, "DataInputs"))
@@ -156,11 +140,7 @@ def build_execute_xml(process: str, inputs: FinchInputs) -> bytes:
             else:
                 ET.SubElement(data, _q(WPS_NS, "LiteralData")).text = str(item)
     form = ET.SubElement(root, _q(WPS_NS, "ResponseForm"))
-    document = ET.SubElement(
-        form,
-        _q(WPS_NS, "ResponseDocument"),
-        {"storeExecuteResponse": "true", "status": "true"},
-    )
+    document = ET.SubElement(form, _q(WPS_NS, "ResponseDocument"))
     output = ET.SubElement(document, _q(WPS_NS, "Output"), {"asReference": "true"})
     ET.SubElement(output, _q(OWS_NS, "Identifier")).text = "output"
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
@@ -190,14 +170,13 @@ def _is_busy(texts: list[str]) -> bool:
 @dataclass(frozen=True)
 class _Status:
     state: str
-    status_url: str
     outputs: dict[str, str]
     errors: list[str]
 
 
 def _parse_status(root: ET.Element) -> _Status:
     if _local(root.tag) == "ExceptionReport":
-        return _Status("ExceptionReport", "", {}, _exception_texts(root))
+        return _Status("ExceptionReport", {}, _exception_texts(root))
     if root.tag != _q(WPS_NS, "ExecuteResponse"):
         raise _RemoteFailure(f"unexpected WPS document root {root.tag}")
     status = root.find(_q(WPS_NS, "Status"))
@@ -215,12 +194,7 @@ def _parse_status(root: ET.Element) -> _Status:
         href = reference.get("href") or reference.get(_q(XLINK_NS, "href"))
         if identifier and href:
             outputs[identifier] = href
-    return _Status(
-        _local(state_element.tag),
-        root.get("statusLocation", ""),
-        outputs,
-        _exception_texts(state_element),
-    )
+    return _Status(_local(state_element.tag), outputs, _exception_texts(state_element))
 
 
 class FinchClient:
@@ -231,15 +205,10 @@ class FinchClient:
         config: FinchConfig | None = None,
         session: requests.Session | None = None,
         clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], None] = time.sleep,
-        wall_clock: Callable[[], float] = time.time,
     ) -> None:
         self.config = config or FinchConfig()
         self.session = session or requests.Session()
         self._clock = clock
-        self._sleep = sleep
-        self._wall_clock = wall_clock
-        self._outage_marker = Path(self.config.FINCH_OUTAGE_MARKER)
         self._origin = self._url_origin(self.config.FINCH_URL)
 
     @property
@@ -254,101 +223,52 @@ class FinchClient:
     def run_step(
         self, process: str, inputs: FinchInputs, deadline: float
     ) -> FinchStepResult:
-        """Submit one Finch process and poll it until it ends or ``deadline``.
+        """Run one Finch process synchronously and return its outputs.
+
+        The answer is awaited until ``deadline``; Finch sends nothing before
+        the step ends.
 
         Raises:
-            ProcessorExecuteError: translated failure, busy, not-starting or
-                timeout message.
+            ProcessorExecuteError: translated failure, busy or timeout message.
         """
-        if self._outage_recorded():
-            logger.warning(
-                "Finch step %s not sent: outage recorded in %s less than %s s ago",
-                process,
-                self._outage_marker,
-                self.config.FINCH_OUTAGE_COOLDOWN_SECONDS,
-            )
-            raise _not_starting_error()
-        status_url = ""
-        left_queue = False
         try:
-            submitted = self._clock()
-            status = self._fetch_status(
-                "POST",
-                self.url,
-                deadline,
-                data=build_execute_xml(process, inputs),
-                headers={"Content-Type": "text/xml"},
-            )
-            status_url = status.status_url
-            while True:
-                if not left_queue and status.state in (
-                    "ProcessStarted",
-                    "ProcessPaused",
-                    "ProcessSucceeded",
-                ):
-                    left_queue = True
-                    self._clear_outage()
-                if status.state not in (
-                    "ProcessAccepted",
-                    "ProcessStarted",
-                    "ProcessPaused",
-                ):
-                    break
-                if not status_url:
-                    raise _RemoteFailure("running step without a statusLocation")
-                now = self._clock()
-                if now >= deadline:
-                    raise _DeadlinePassed(f"still {status.state}")
-                if (
-                    status.state == "ProcessAccepted"
-                    and now - submitted >= self.config.FINCH_ACCEPT_TIMEOUT_SECONDS
-                ):
-                    raise _ServiceNotStarting(f"still ProcessAccepted: {status_url}")
-                self._sleep(min(self.config.FINCH_POLL_SECONDS, deadline - now))
-                status = self._fetch_status("GET", status_url, deadline)
+            status = self._execute(process, inputs, deadline)
             if status.state == "ProcessSucceeded":
                 if "output" not in status.outputs:
                     raise _RemoteFailure("succeeded without an 'output' reference")
                 for href in status.outputs.values():
                     self._check_origin(href)
-                return FinchStepResult(process, status_url, status.outputs)
+                return FinchStepResult(process, status.outputs)
             if status.state == "ExceptionReport" and _is_busy(status.errors):
                 raise _ServiceBusy("; ".join(status.errors))
+            if status.state in ("ProcessAccepted", "ProcessStarted", "ProcessPaused"):
+                raise _RemoteFailure(f"async {status.state} answer to a sync Execute")
             raise _RemoteFailure(f"{status.state}: {'; '.join(status.errors)}")
         except _DeadlinePassed as exc:
             logger.warning(
                 "Finch step %s past the chain deadline (%s): %s",
                 process,
-                status_url or self.url,
+                self.url,
                 exc,
             )
             raise _timeout_error() from exc
         except _ServiceBusy as exc:
             logger.warning("Finch busy on step %s: %s", process, exc)
             raise _busy_error() from exc
-        except _ServiceNotStarting as exc:
-            logger.warning("Finch not starting step %s: %s", process, exc)
-            self._record_outage()
-            raise _not_starting_error() from exc
         except _RemoteFailure as exc:
-            logger.warning(
-                "Finch step %s failed (%s): %s", process, status_url or self.url, exc
-            )
+            logger.warning("Finch step %s failed (%s): %s", process, self.url, exc)
             raise _failure_error() from exc
         except requests.RequestException as exc:
             if self._clock() >= deadline:
                 logger.warning(
                     "Finch step %s cut off by the chain deadline (%s): %s",
                     process,
-                    status_url or self.url,
+                    self.url,
                     exc,
                 )
                 raise _timeout_error() from exc
             logger.warning(
-                "Finch unreachable on step %s (%s): %s",
-                process,
-                status_url or self.url,
-                exc,
+                "Finch unreachable on step %s (%s): %s", process, self.url, exc
             )
             raise _failure_error() from exc
 
@@ -385,15 +305,22 @@ class FinchClient:
             raise _failure_error() from exc
 
     def _request(
-        self, method: str, url: str, deadline: float, **kwargs: Any
+        self,
+        method: str,
+        url: str,
+        deadline: float,
+        wait_until_deadline: bool = False,
+        **kwargs: Any,
     ) -> requests.Response:
         remaining = deadline - self._clock()
         if remaining <= 0:
             raise _DeadlinePassed(f"before {method} {url}")
+        connect = min(self.config.FINCH_REQUEST_TIMEOUT_SECONDS, remaining)
+        read = remaining if wait_until_deadline else connect
         response = self.session.request(
             method,
             url,
-            timeout=min(self.config.FINCH_REQUEST_TIMEOUT_SECONDS, remaining),
+            timeout=(connect, read),
             stream=True,
             allow_redirects=False,
             **kwargs,
@@ -403,10 +330,15 @@ class FinchClient:
             raise _RemoteFailure(f"HTTP {response.status_code} redirect from {url}")
         return response
 
-    def _fetch_status(
-        self, method: str, url: str, deadline: float, **kwargs: Any
-    ) -> _Status:
-        with self._request(method, url, deadline, **kwargs) as response:
+    def _execute(self, process: str, inputs: FinchInputs, deadline: float) -> _Status:
+        with self._request(
+            "POST",
+            self.url,
+            deadline,
+            wait_until_deadline=True,
+            data=build_execute_xml(process, inputs),
+            headers={"Content-Type": "text/xml"},
+        ) as response:
             content = self._read_capped(response, MAX_XML_BYTES, deadline)
         try:
             root = ET.fromstring(content)
@@ -415,8 +347,6 @@ class FinchClient:
                 f"HTTP {response.status_code}, unparsable WPS response: {exc}"
             ) from exc
         status = _parse_status(root)
-        if status.status_url:
-            self._check_origin(status.status_url)
         if status.state != "ExceptionReport" and not response.ok:
             raise _RemoteFailure(f"HTTP {response.status_code} with a {status.state}")
         return status
@@ -434,39 +364,6 @@ class FinchClient:
                 raise _DeadlinePassed("while reading a Finch response")
             chunks.append(chunk)
         return b"".join(chunks)
-
-    def _outage_recorded(self) -> bool:
-        try:
-            recorded_at = os.stat(self._outage_marker).st_mtime
-        except FileNotFoundError:
-            return False
-        except OSError as exc:
-            logger.warning(
-                "Cannot read the Finch outage marker %s: %s", self._outage_marker, exc
-            )
-            return False
-        age = self._wall_clock() - recorded_at
-        return age < self.config.FINCH_OUTAGE_COOLDOWN_SECONDS
-
-    def _record_outage(self) -> None:
-        now = self._wall_clock()
-        try:
-            self._outage_marker.touch()
-            os.utime(self._outage_marker, (now, now))
-        except OSError as exc:
-            logger.warning(
-                "Cannot write the Finch outage marker %s: %s", self._outage_marker, exc
-            )
-
-    def _clear_outage(self) -> None:
-        try:
-            self._outage_marker.unlink(missing_ok=True)
-        except OSError as exc:
-            logger.warning(
-                "Cannot remove the Finch outage marker %s: %s",
-                self._outage_marker,
-                exc,
-            )
 
     @staticmethod
     def _url_origin(url: str) -> tuple[str, str]:

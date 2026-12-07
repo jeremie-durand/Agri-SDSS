@@ -5,10 +5,9 @@ Markers:
   @pytest.mark.unit    — pure Python logic, no I/O
   @pytest.mark.mocked  — Finch patched with ``responses``, nothing contacted
 
-The accepted and started documents were recorded from PAVICS Finch on
-2026-11-30 and 2026-12-02; the ``synthetic_*`` ones are hand-built in the
-PyWPS 4 format while Finch ran no job (design "Recheck and hand-built
-fixtures").
+``succeeded.xml`` is a synchronous ``subset_gridpoint`` answer recorded from
+PAVICS Finch on 2026-12-04; the ``synthetic_*`` ones are hand-built in the
+PyWPS 4 format for the cases that cannot be produced on demand.
 """
 
 from __future__ import annotations
@@ -16,7 +15,6 @@ from __future__ import annotations
 import io
 import json
 import logging
-import os
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -39,6 +37,10 @@ import agri_i18n
 
 FIXTURES: Path = Path(__file__).parent / "fixtures" / "finch"
 FINCH_URL: str = "https://pavics.ouranos.ca/twitcher/ows/proxy/finch"
+SUBSET_URL: str = (
+    "https://pavics.ouranos.ca/wpsoutputs/finch/"
+    "f467d894-f02a-11f1-8c12-0242ac120004/day_era5_land_nam_sub.ncml"
+)
 STATUS_URL: str = (
     "https://pavics.ouranos.ca/wpsoutputs/finch/"
     "7904763a-ee8b-11f1-a7dd-0242ac120004.xml"
@@ -62,15 +64,13 @@ BUSY_FR: str = (
     "Le service de calcul distant de PAVICS (Finch) est occupé. "
     "Veuillez réessayer plus tard."
 )
-NOT_STARTING_FR: str = (
-    "Le service de calcul distant de PAVICS (Finch), exploité par Ouranos, ne "
-    "démarre aucun calcul pour le moment. Le problème se situe du côté "
-    "d’Ouranos, et non d’Agri-SDSS. Veuillez réessayer plus tard."
-)
-WALL_NOW: float = 1_800_000_000.0
 TIMEOUT_FR: str = (
     "Le service de calcul distant de PAVICS (Finch) n’a pas terminé à temps. "
     "Veuillez réessayer plus tard."
+)
+SUCCEEDED_STATE: str = (
+    "<wps:ProcessSucceeded>PyWPS Process growing_degree_days finished"
+    "</wps:ProcessSucceeded>"
 )
 
 
@@ -78,19 +78,25 @@ def _fixture(name: str) -> str:
     return (FIXTURES / name).read_text()
 
 
+def _async_answer(state: str) -> str:
+    """A synthetic answer in an async state, with a ``statusLocation``."""
+    return (
+        _fixture("synthetic_succeeded.xml")
+        .replace(SUCCEEDED_STATE, f"<wps:{state}>0% Done</wps:{state}>")
+        .replace(
+            ' version="1.0.0"', f' version="1.0.0" statusLocation="{STATUS_URL}"', 1
+        )
+    )
+
+
 class FakeClock:
-    """Monotonic clock that only moves when the client sleeps."""
+    """Monotonic clock that only moves when a test moves it."""
 
     def __init__(self) -> None:
         self.now: float = 0.0
-        self.sleeps: list[float] = []
 
     def __call__(self) -> float:
         return self.now
-
-    def sleep(self, seconds: float) -> None:
-        self.sleeps.append(seconds)
-        self.now += seconds
 
 
 @pytest.fixture
@@ -99,30 +105,13 @@ def clock() -> FakeClock:
 
 
 @pytest.fixture
-def marker(tmp_path: Path) -> Path:
-    return tmp_path / ".finch-outage"
-
-
-@pytest.fixture
-def client(clock: FakeClock, marker: Path) -> FinchClient:
+def client(clock: FakeClock) -> FinchClient:
     config = FinchConfig(
         FINCH_URL=FINCH_URL,
-        FINCH_POLL_SECONDS=3,
         FINCH_TIMEOUT_SECONDS=540,
         FINCH_REQUEST_TIMEOUT_SECONDS=30,
-        FINCH_ACCEPT_TIMEOUT_SECONDS=60,
-        FINCH_OUTAGE_MARKER=str(marker),
-        FINCH_OUTAGE_COOLDOWN_SECONDS=300,
     )
-    return FinchClient(
-        config, clock=clock, sleep=clock.sleep, wall_clock=lambda: WALL_NOW
-    )
-
-
-def _write_marker(marker: Path, age_seconds: float) -> None:
-    marker.touch()
-    recorded_at = WALL_NOW - age_seconds
-    os.utime(marker, (recorded_at, recorded_at))
+    return FinchClient(config, clock=clock)
 
 
 def _run(client: FinchClient, deadline: float = 540) -> FinchStepResult:
@@ -147,7 +136,7 @@ def _csv_zip(csv_text: str | bytes) -> bytes:
 
 
 @pytest.mark.unit
-def test_execute_xml_carries_inputs_and_async_response_form() -> None:
+def test_execute_xml_carries_inputs_and_sync_response_form() -> None:
     shape = {"type": "FeatureCollection", "features": []}
     body = build_execute_xml(
         "average_polygon",
@@ -180,9 +169,11 @@ def test_execute_xml_carries_inputs_and_async_response_form() -> None:
     literals = [node.findtext(f"{WPS}Data/{WPS}LiteralData") for _, node in inputs[2:]]
     assert literals == ["tasmin", "tasmax", "2020-01-01"]
     document = root.find(f"{WPS}ResponseForm/{WPS}ResponseDocument")
-    assert document.get("storeExecuteResponse") == "true"
-    assert document.get("status") == "true"
-    assert document.find(f"{WPS}Output").get("asReference") == "true"
+    assert document.get("storeExecuteResponse") is None
+    assert document.get("status") is None
+    output = document.find(f"{WPS}Output")
+    assert output.get("asReference") == "true"
+    assert output.findtext(f"{OWS}Identifier") == "output"
 
 
 # ---------------------------------------------------------------------------
@@ -192,36 +183,39 @@ def test_execute_xml_carries_inputs_and_async_response_form() -> None:
 
 @pytest.mark.mocked
 @responses.activate
-def test_step_succeeds_after_polling(client: FinchClient, clock: FakeClock) -> None:
-    responses.post(FINCH_URL, body=_fixture("accepted.xml"))
-    responses.get(STATUS_URL, body=_fixture("started.xml"))
-    responses.get(STATUS_URL, body=_fixture("synthetic_succeeded.xml"))
+def test_step_outputs_come_from_the_single_sync_answer(client: FinchClient) -> None:
+    responses.post(FINCH_URL, body=_fixture("succeeded.xml"))
 
     result = _run(client)
 
-    assert result.process == "subset_gridpoint"
-    assert result.status_url == STATUS_URL
-    assert result.outputs == {"output": ZIP_URL, "output_log": LOG_URL}
+    assert result == FinchStepResult("subset_gridpoint", {"output": SUBSET_URL})
+    assert len(responses.calls) == 1
     submit = responses.calls[0].request
     assert submit.url == FINCH_URL
     assert submit.headers["Content-Type"] == "text/xml"
     assert ET.fromstring(submit.body).findtext(f"{OWS}Identifier") == (
         "subset_gridpoint"
     )
-    assert clock.sleeps == [3, 3]
+
+
+@pytest.mark.mocked
+@responses.activate
+def test_every_output_reference_is_kept(client: FinchClient) -> None:
+    responses.post(FINCH_URL, body=_fixture("synthetic_succeeded.xml"))
+
+    assert _run(client).outputs == {"output": ZIP_URL, "output_log": LOG_URL}
 
 
 @pytest.mark.mocked
 @responses.activate
 def test_no_authorization_header_is_ever_sent(client: FinchClient) -> None:
-    responses.post(FINCH_URL, body=_fixture("accepted.xml"))
-    responses.get(STATUS_URL, body=_fixture("synthetic_succeeded.xml"))
+    responses.post(FINCH_URL, body=_fixture("synthetic_succeeded.xml"))
     responses.get(ZIP_URL, body=_csv_zip("time,gdd\n"))
 
     result = _run(client)
     client.download_csv(result.outputs["output"], 540)
 
-    assert len(responses.calls) == 3
+    assert len(responses.calls) == 2
     for call in responses.calls:
         assert "Authorization" not in call.request.headers
 
@@ -232,26 +226,86 @@ def test_output_reference_read_from_xlink_href(client: FinchClient) -> None:
     succeeded = _fixture("synthetic_succeeded.xml").replace(
         "<wps:Reference href=", "<wps:Reference xlink:href="
     )
-    responses.post(FINCH_URL, body=_fixture("accepted.xml"))
-    responses.get(STATUS_URL, body=succeeded)
+    responses.post(FINCH_URL, body=succeeded)
 
     assert _run(client).outputs["output"] == ZIP_URL
 
 
 @pytest.mark.mocked
 @responses.activate
-def test_failed_step_raises_translated_error_and_logs_status_url(
+def test_success_without_output_reference_raises_failure(client: FinchClient) -> None:
+    succeeded = _fixture("synthetic_succeeded.xml").replace(
+        "<ows:Identifier>output</ows:Identifier>",
+        "<ows:Identifier>ref</ows:Identifier>",
+    )
+    responses.post(FINCH_URL, body=succeeded)
+
+    with pytest.raises(ProcessorExecuteError) as exc:
+        _run(client)
+
+    assert str(exc.value) == FAILED_FR
+
+
+@pytest.mark.mocked
+@responses.activate
+def test_output_reference_outside_finch_origin_raises_failure(
+    client: FinchClient,
+) -> None:
+    foreign = _fixture("succeeded.xml").replace(
+        "https://pavics.ouranos.ca/wpsoutputs", "http://169.254.169.254/latest"
+    )
+    responses.post(FINCH_URL, body=foreign)
+
+    with pytest.raises(ProcessorExecuteError) as exc:
+        _run(client)
+
+    assert str(exc.value) == FAILED_FR
+
+
+@pytest.mark.mocked
+@responses.activate
+def test_failed_step_raises_translated_error_and_logs_process_and_url(
     client: FinchClient, caplog: pytest.LogCaptureFixture
 ) -> None:
-    responses.post(FINCH_URL, body=_fixture("accepted.xml"))
-    responses.get(STATUS_URL, body=_fixture("synthetic_failed.xml"))
+    responses.post(FINCH_URL, body=_fixture("synthetic_failed.xml"))
 
     with caplog.at_level(logging.WARNING), pytest.raises(ProcessorExecuteError) as exc:
         _run(client)
 
     assert str(exc.value) == FAILED_FR
-    assert STATUS_URL in caplog.text
+    assert "Finch step subset_gridpoint failed" in caplog.text
+    assert FINCH_URL in caplog.text
     assert "Variable tas not found in dataset" in caplog.text
+
+
+@pytest.mark.mocked
+@responses.activate
+@pytest.mark.parametrize(
+    "state", ["ProcessAccepted", "ProcessStarted", "ProcessPaused"]
+)
+def test_async_answer_fails_and_its_status_location_is_never_followed(
+    client: FinchClient, caplog: pytest.LogCaptureFixture, state: str
+) -> None:
+    responses.post(FINCH_URL, body=_async_answer(state))
+
+    with caplog.at_level(logging.WARNING), pytest.raises(ProcessorExecuteError) as exc:
+        _run(client)
+
+    assert str(exc.value) == FAILED_FR
+    assert len(responses.calls) == 1
+    assert f"async {state} answer to a sync Execute" in caplog.text
+
+
+@pytest.mark.mocked
+@responses.activate
+def test_status_location_on_a_success_is_never_followed(client: FinchClient) -> None:
+    succeeded = _fixture("succeeded.xml").replace(
+        'statusLocation=""', 'statusLocation="http://169.254.169.254/latest/x.xml"'
+    )
+    responses.post(FINCH_URL, body=succeeded)
+
+    assert _run(client).outputs == {"output": SUBSET_URL}
+    assert len(responses.calls) == 1
 
 
 @pytest.mark.mocked
@@ -289,120 +343,16 @@ def test_busy_report_raises_busy_error(
 
 @pytest.mark.mocked
 @responses.activate
-def test_step_queued_past_accept_limit_reports_an_ouranos_outage(
-    client: FinchClient,
-    clock: FakeClock,
-    marker: Path,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    responses.post(FINCH_URL, body=_fixture("accepted.xml"))
-    responses.get(STATUS_URL, body=_fixture("accepted.xml"))
-
-    with caplog.at_level(logging.WARNING), pytest.raises(ProcessorExecuteError) as exc:
-        _run(client)
-
-    assert str(exc.value) == NOT_STARTING_FR
-    assert clock.now == 60
-    assert marker.stat().st_mtime == WALL_NOW
-    assert STATUS_URL in caplog.text
-
-
-@pytest.mark.mocked
-@responses.activate
-def test_recent_outage_fails_without_contacting_finch(
-    client: FinchClient, marker: Path
-) -> None:
-    _write_marker(marker, age_seconds=299)
-
-    with pytest.raises(ProcessorExecuteError) as exc:
-        _run(client)
-
-    assert str(exc.value) == NOT_STARTING_FR
-    assert len(responses.calls) == 0
-    assert marker.stat().st_mtime == WALL_NOW - 299
-
-
-@pytest.mark.mocked
-@responses.activate
-def test_expired_outage_sends_the_step_to_finch(
-    client: FinchClient, marker: Path
-) -> None:
-    _write_marker(marker, age_seconds=300)
-    responses.post(FINCH_URL, body=_fixture("accepted.xml"))
-    responses.get(STATUS_URL, body=_fixture("synthetic_succeeded.xml"))
-
-    result = _run(client)
-
-    assert result.status_url == STATUS_URL
-    assert responses.calls[0].request.url == FINCH_URL
-    assert not marker.exists()
-
-
-@pytest.mark.mocked
-@responses.activate
-def test_started_step_clears_the_outage(client: FinchClient, marker: Path) -> None:
-    _write_marker(marker, age_seconds=400)
-    started = _fixture("started.xml").replace(
-        "25506b94-ecd7-11f1-a7dd-0242ac120004", "7904763a-ee8b-11f1-a7dd-0242ac120004"
-    )
-    responses.post(FINCH_URL, body=_fixture("accepted.xml"))
-    responses.get(STATUS_URL, body=started)
+def test_request_after_a_busy_error_still_reaches_finch(client: FinchClient) -> None:
+    responses.post(FINCH_URL, body=_fixture("synthetic_busy.xml"), status=400)
+    responses.post(FINCH_URL, body=_fixture("succeeded.xml"))
 
     with pytest.raises(ProcessorExecuteError):
-        _run(client, deadline=10)
-
-    assert not marker.exists()
-
-
-@pytest.mark.mocked
-@responses.activate
-def test_busy_report_records_no_outage(client: FinchClient, marker: Path) -> None:
-    responses.post(FINCH_URL, body=_fixture("synthetic_busy.xml"), status=400)
-
-    with pytest.raises(ProcessorExecuteError) as exc:
         _run(client)
+    result = _run(client)
 
-    assert str(exc.value) == BUSY_FR
-    assert not marker.exists()
-
-
-@pytest.mark.mocked
-@responses.activate
-def test_unwritable_marker_still_reports_the_outage(
-    clock: FakeClock, tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    config = FinchConfig(
-        FINCH_URL=FINCH_URL,
-        FINCH_OUTAGE_MARKER=str(tmp_path / "missing-dir" / ".finch-outage"),
-    )
-    client = FinchClient(config, clock=clock, sleep=clock.sleep)
-    responses.post(FINCH_URL, body=_fixture("accepted.xml"))
-    responses.get(STATUS_URL, body=_fixture("accepted.xml"))
-
-    with caplog.at_level(logging.WARNING), pytest.raises(ProcessorExecuteError) as exc:
-        _run(client)
-
-    assert str(exc.value) == NOT_STARTING_FR
-    assert "Cannot write the Finch outage marker" in caplog.text
-
-
-@pytest.mark.mocked
-@responses.activate
-def test_step_stuck_started_runs_until_the_chain_deadline(
-    client: FinchClient, clock: FakeClock, caplog: pytest.LogCaptureFixture
-) -> None:
-    started = _fixture("started.xml").replace(
-        "25506b94-ecd7-11f1-a7dd-0242ac120004", "7904763a-ee8b-11f1-a7dd-0242ac120004"
-    )
-    responses.post(FINCH_URL, body=started)
-    responses.get(STATUS_URL, body=started)
-
-    with caplog.at_level(logging.WARNING), pytest.raises(ProcessorExecuteError) as exc:
-        _run(client, deadline=100)
-
-    assert str(exc.value) == TIMEOUT_FR
-    assert clock.now == 100
-    assert STATUS_URL in caplog.text
+    assert result.outputs == {"output": SUBSET_URL}
+    assert len(responses.calls) == 2
 
 
 @pytest.mark.mocked
@@ -429,13 +379,10 @@ def test_http_error_without_wps_document_raises_failure(client: FinchClient) -> 
 
 @pytest.mark.mocked
 @responses.activate
-def test_status_location_outside_finch_origin_is_not_followed(
+def test_execute_response_with_http_error_status_raises_failure(
     client: FinchClient,
 ) -> None:
-    foreign = _fixture("accepted.xml").replace(
-        "https://pavics.ouranos.ca/wpsoutputs", "http://169.254.169.254/latest"
-    )
-    responses.post(FINCH_URL, body=foreign)
+    responses.post(FINCH_URL, body=_fixture("succeeded.xml"), status=500)
 
     with pytest.raises(ProcessorExecuteError) as exc:
         _run(client)
@@ -446,43 +393,83 @@ def test_status_location_outside_finch_origin_is_not_followed(
 
 @pytest.mark.mocked
 @responses.activate
-def test_oversized_status_document_raises_failure(
+def test_oversized_answer_raises_failure(
     client: FinchClient,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     monkeypatch.setattr(client_module, "MAX_XML_BYTES", 100)
-    responses.post(FINCH_URL, body=_fixture("accepted.xml"))
+    responses.post(FINCH_URL, body=_fixture("succeeded.xml"))
 
     with caplog.at_level(logging.WARNING), pytest.raises(ProcessorExecuteError) as exc:
         _run(client)
 
     assert str(exc.value) == FAILED_FR
-    assert len(responses.calls) == 1
     assert "larger than 100 bytes" in caplog.text
 
 
 @pytest.mark.mocked
 @responses.activate
-def test_request_timeout_at_the_deadline_raises_timeout(
+def test_redirect_on_execute_is_not_followed(client: FinchClient) -> None:
+    responses.post(
+        FINCH_URL,
+        status=302,
+        headers={"Location": "http://169.254.169.254/latest/meta-data"},
+    )
+
+    with pytest.raises(ProcessorExecuteError) as exc:
+        _run(client)
+
+    assert str(exc.value) == FAILED_FR
+    assert len(responses.calls) == 1
+
+
+@pytest.mark.mocked
+@responses.activate
+def test_step_waits_for_its_answer_until_the_chain_deadline(
     client: FinchClient, clock: FakeClock
+) -> None:
+    clock.now = 100
+    responses.post(FINCH_URL, body=_fixture("succeeded.xml"))
+
+    _run(client, deadline=540)
+
+    assert responses.calls[0].request.req_kwargs["timeout"] == (30, 440)
+
+
+@pytest.mark.mocked
+@responses.activate
+def test_step_connect_timeout_never_exceeds_the_remaining_budget(
+    client: FinchClient,
+) -> None:
+    responses.post(FINCH_URL, body=_fixture("succeeded.xml"))
+
+    _run(client, deadline=10)
+
+    assert responses.calls[0].request.req_kwargs["timeout"] == (10, 10)
+
+
+@pytest.mark.mocked
+@responses.activate
+def test_read_timeout_at_the_deadline_raises_timeout(
+    client: FinchClient, clock: FakeClock, caplog: pytest.LogCaptureFixture
 ) -> None:
     def cut_off(request: requests.PreparedRequest) -> tuple[int, dict, Exception]:
         clock.now = 10
         return 200, {}, requests.ReadTimeout("read timed out")
 
-    responses.post(FINCH_URL, body=_fixture("accepted.xml"))
-    responses.add_callback(responses.GET, STATUS_URL, callback=cut_off)
+    responses.add_callback(responses.POST, FINCH_URL, callback=cut_off)
 
-    with pytest.raises(ProcessorExecuteError) as exc:
+    with caplog.at_level(logging.WARNING), pytest.raises(ProcessorExecuteError) as exc:
         _run(client, deadline=10)
 
     assert str(exc.value) == TIMEOUT_FR
+    assert "Finch step subset_gridpoint cut off by the chain deadline" in caplog.text
 
 
 @pytest.mark.mocked
 @responses.activate
-def test_request_timeout_before_the_deadline_raises_failure(
+def test_read_timeout_before_the_deadline_raises_failure(
     client: FinchClient,
 ) -> None:
     responses.post(FINCH_URL, body=requests.ReadTimeout("read timed out"))
@@ -495,57 +482,29 @@ def test_request_timeout_before_the_deadline_raises_failure(
 
 @pytest.mark.mocked
 @responses.activate
+def test_answer_stream_error_at_the_deadline_raises_timeout(
+    client: FinchClient, clock: FakeClock
+) -> None:
+    def cut_off(request: requests.PreparedRequest) -> tuple[int, dict, Exception]:
+        clock.now = 540
+        return 200, {}, requests.ConnectionError("read timed out while streaming")
+
+    responses.add_callback(responses.POST, FINCH_URL, callback=cut_off)
+
+    with pytest.raises(ProcessorExecuteError) as exc:
+        _run(client)
+
+    assert str(exc.value) == TIMEOUT_FR
+
+
+@pytest.mark.mocked
+@responses.activate
 def test_expired_deadline_submits_nothing(client: FinchClient) -> None:
     with pytest.raises(ProcessorExecuteError) as exc:
         _run(client, deadline=0)
 
     assert str(exc.value) == TIMEOUT_FR
     assert len(responses.calls) == 0
-
-
-@pytest.mark.mocked
-@responses.activate
-def test_request_timeout_never_exceeds_the_remaining_budget(
-    client: FinchClient,
-) -> None:
-    responses.post(FINCH_URL, body=_fixture("accepted.xml"))
-    responses.get(STATUS_URL, body=_fixture("synthetic_succeeded.xml"))
-
-    _run(client, deadline=10)
-
-    assert responses.calls[0].request.req_kwargs["timeout"] == 10
-    assert responses.calls[1].request.req_kwargs["timeout"] == 7
-
-
-@pytest.mark.mocked
-@responses.activate
-def test_redirect_on_status_document_is_not_followed(client: FinchClient) -> None:
-    responses.post(FINCH_URL, body=_fixture("accepted.xml"))
-    responses.get(
-        STATUS_URL,
-        status=302,
-        headers={"Location": "http://169.254.169.254/latest/meta-data"},
-    )
-
-    with pytest.raises(ProcessorExecuteError) as exc:
-        _run(client)
-
-    assert str(exc.value) == FAILED_FR
-    assert len(responses.calls) == 2
-
-
-@pytest.mark.mocked
-@responses.activate
-def test_execute_response_with_http_error_status_raises_failure(
-    client: FinchClient,
-) -> None:
-    responses.post(FINCH_URL, body=_fixture("accepted.xml"), status=500)
-
-    with pytest.raises(ProcessorExecuteError) as exc:
-        _run(client)
-
-    assert str(exc.value) == FAILED_FR
-    assert len(responses.calls) == 1
 
 
 @pytest.mark.mocked
@@ -726,33 +685,27 @@ def test_stream_error_at_the_deadline_raises_timeout(
 
 @pytest.mark.mocked
 @responses.activate
-def test_success_without_output_reference_raises_failure(client: FinchClient) -> None:
-    succeeded = _fixture("synthetic_succeeded.xml").replace(
-        "<ows:Identifier>output</ows:Identifier>",
-        "<ows:Identifier>ref</ows:Identifier>",
-    )
-    responses.post(FINCH_URL, body=_fixture("accepted.xml"))
-    responses.get(STATUS_URL, body=succeeded)
+def test_download_csv_keeps_the_request_timeout(client: FinchClient) -> None:
+    responses.get(ZIP_URL, body=_csv_zip("time,gdd\n"))
 
-    with pytest.raises(ProcessorExecuteError) as exc:
-        _run(client)
+    client.download_csv(ZIP_URL, 540)
 
-    assert str(exc.value) == FAILED_FR
+    assert responses.calls[0].request.req_kwargs["timeout"] == (30, 30)
 
 
 @pytest.mark.mocked
 @responses.activate
-def test_status_stream_error_at_the_deadline_raises_timeout(
-    client: FinchClient, clock: FakeClock
+def test_deadline_passing_while_reading_the_answer_raises_timeout(
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    def cut_off(request: requests.PreparedRequest) -> tuple[int, dict, Exception]:
-        clock.now = 540
-        return 200, {}, requests.ConnectionError("read timed out while streaming")
+    readings = iter([0.0, 6.0])
+    client = FinchClient(
+        FinchConfig(FINCH_URL=FINCH_URL), clock=lambda: next(readings, 6.0)
+    )
+    responses.post(FINCH_URL, body=_fixture("succeeded.xml"))
 
-    responses.post(FINCH_URL, body=_fixture("accepted.xml"))
-    responses.add_callback(responses.GET, STATUS_URL, callback=cut_off)
-
-    with pytest.raises(ProcessorExecuteError) as exc:
-        _run(client)
+    with caplog.at_level(logging.WARNING), pytest.raises(ProcessorExecuteError) as exc:
+        _run(client, deadline=5)
 
     assert str(exc.value) == TIMEOUT_FR
+    assert "Finch step subset_gridpoint past the chain deadline" in caplog.text

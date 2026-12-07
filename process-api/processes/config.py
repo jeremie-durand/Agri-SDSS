@@ -121,9 +121,5 @@ class FinchConfig(BaseSettings):
         default="https://pavics.ouranos.ca/twitcher/ows/proxy/finch",
         pattern=r"^https?://[^/\s]+(/\S*)?$",
     )
-    FINCH_POLL_SECONDS: float = Field(default=3, gt=0)
     FINCH_TIMEOUT_SECONDS: float = Field(default=540, gt=0)
     FINCH_REQUEST_TIMEOUT_SECONDS: float = Field(default=30, gt=0)
-    FINCH_ACCEPT_TIMEOUT_SECONDS: float = Field(default=60, gt=0)
-    FINCH_OUTAGE_MARKER: str = "/data/.finch-outage"
-    FINCH_OUTAGE_COOLDOWN_SECONDS: float = Field(default=300, ge=0)

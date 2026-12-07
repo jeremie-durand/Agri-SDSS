@@ -119,10 +119,21 @@ them against Finch's output.
 ## Chain
 
 process-api orchestrates the chain (`processes/finch_backend/chain.py`); each
-step is a WPS 1.0 POST XML `Execute` with `storeExecuteResponse=true` and
-`status=true`, polled through its `statusLocation`
-(`processes/finch_backend/client.py`). The output reference of a step is the
-input of the next.
+step is one synchronous WPS 1.0 POST XML `Execute`
+(`processes/finch_backend/client.py`) that asks for the `output` by reference,
+and its outputs are read from the answer. The output reference of a step is
+the input of the next.
+
+Finch's async mode is never used: with `storeExecuteResponse` and `status`
+set, the indicator step stays at `ProcessStarted` "0% Done" until the
+deadline, while the same step sent synchronously answers in seconds (#466).
+Finch sends nothing until a step ends, so the request waits for the answer
+until the chain deadline; only the connection is bounded by
+`FINCH_REQUEST_TIMEOUT_SECONDS`. The deadline bounds each read, not the whole
+answer: if PAVICS sent the headers and then stalled the body, the wait could
+pass the deadline and end only at the gunicorn (600 s) or job timeout. This
+has not been seen; Finch sends its short XML answer at once. An answer still in an async state is a
+failure, and its `statusLocation` is never followed.
 
 1. **Reduce**, once per variable the indicator needs, restricted to that
    `variable` and to `start_date`/`end_date`:
@@ -139,9 +150,9 @@ input of the next.
    period only partly covered by the request (for example April–October) is
    computed on the requested days instead of returning NaN.
 
-The indicator returns a zip holding `out-1.csv` and `out-1.metadata.txt`
-(dataset global attributes and xclim history). process-api downloads it as
-soon as the step succeeds, reads the CSV in the zip with pandas and keeps the
+The indicator returns a zip holding a CSV and its `.metadata.txt` (dataset
+global attributes and xclim history), named `out.csv` in a synchronous run.
+process-api downloads it as soon as the step succeeds, reads the CSV in the zip with pandas and keeps the
 `time` column and the indicator value column, one row per period.
 
 **Only points and bounding boxes are sent to PAVICS.** A field outline
@@ -175,14 +186,15 @@ holds:
 {
   "finch_url": "https://pavics.ouranos.ca/twitcher/ows/proxy/finch",
   "steps": [
-    {"process": "subset_gridpoint", "status_url": "https://pavics.ouranos.ca/wpsoutputs/finch/<uuid>.xml", "outputs": {"output": "…"}},
-    {"process": "growing_degree_days", "status_url": "…", "outputs": {"output": "…/out-1.zip"}}
+    {"process": "subset_gridpoint", "outputs": {"output": "https://pavics.ouranos.ca/wpsoutputs/finch/<uuid>/day_era5_land_nam_sub.ncml"}},
+    {"process": "growing_degree_days", "outputs": {"output": "…/out.zip", "output_log": "…/log.txt"}}
   ]
 }
 ```
 
-Steps are listed in execution order. Finch removes status documents and
-outputs from PAVICS `wpsoutputs` within about two days, so these URLs are a
+Steps are listed in execution order. A synchronous answer has no status
+document, so each step keeps only its outputs. Finch removes outputs from
+PAVICS `wpsoutputs` within about two days, so these URLs are a
 record that may expire, not lasting links. W3C PROV records exist only on
 PAVICS Weaver and are not provided.
 
@@ -197,26 +209,20 @@ requests, because each async job runs in a new child process of
 ## Errors
 
 Finch failures are returned as translated `ProcessorExecuteError`s (French by
-default); the step's status URL is logged in English.
+default); the log, in English, names the step's Finch process and the Finch
+URL.
 
 | Situation | Message (English msgid) |
 | --- | --- |
-| Unreachable host, HTTP error, `ProcessFailed`, WPS exception report, an unreadable or oversized zip or one without a CSV | The PAVICS remote computation service (Finch) failed. Please try again later. |
-| The chain exceeds `FINCH_TIMEOUT_SECONDS`, including a step stuck in `ProcessStarted` | The PAVICS remote computation service (Finch) did not finish in time. Please try again later. |
+| Unreachable host, HTTP error, `ProcessFailed`, an answer in an async state, WPS exception report, an unreadable or oversized zip or one without a CSV | The PAVICS remote computation service (Finch) failed. Please try again later. |
+| The chain exceeds `FINCH_TIMEOUT_SECONDS`, including a step whose answer has not arrived | The PAVICS remote computation service (Finch) did not finish in time. Please try again later. |
 | `ServerBusy` ("Maximum number of parallel running processes reached") | The PAVICS remote computation service (Finch) is busy. Please try again later. |
-| A step still `ProcessAccepted` after `FINCH_ACCEPT_TIMEOUT_SECONDS`, or any request within `FINCH_OUTAGE_COOLDOWN_SECONDS` after that | The PAVICS remote computation service (Finch), run by Ouranos, is not starting computations at the moment. The problem is on the Ouranos side, not in Agri-SDSS. Please try again later. |
 | CSV without a single value column or without `time` | The PAVICS indicator result could not be read. |
 
-A step that stays queued means Finch is not starting jobs at all, not just
-busy. The client then writes the outage marker; while it is younger than
-`FINCH_OUTAGE_COOLDOWN_SECONDS`, every request fails at once with the
-Ouranos-side message and sends nothing to Finch, so no more jobs pile up in
-its queue. The marker is a file because each async job runs in a new child
-process of `process-worker`. A step that starts or succeeds deletes it.
-Marker read or write errors are logged and never block a request.
+Every request goes to Finch: no earlier failure is remembered.
 
 A step stopped by the deadline keeps running on Finch: WPS 1.0 offers no
-dismiss. Status and exception XML is size-capped before parsing with the
+dismiss. The execute answer is size-capped before parsing with the
 stdlib `xml.etree.ElementTree`; the zip is size-capped too.
 
 ---
@@ -230,7 +236,7 @@ stdlib `xml.etree.ElementTree`; the zip is size-capped too.
 | Datasets | `era5_land`, `rdrs_v2_1`, `cmip6_espo_g6_r2` | the same, plus `casr_v3_2` and `nrcanmet_v2022` |
 | Area reduction | 2D lat/lon mask of the location | grid point, or the average over the bounding box |
 | Duration | seconds | tens of seconds to minutes |
-| Provenance | — | Finch steps, status documents and outputs |
+| Provenance | — | Finch steps and their outputs |
 
 Values can differ between the two processes even for the same indicator
 (daily mean, missing-value rules, xclim definitions). This is expected, not
@@ -260,12 +266,8 @@ upstream report is tracked in #249.
 | Variable | Default | Role |
 | --- | --- | --- |
 | `FINCH_URL` | `https://pavics.ouranos.ca/twitcher/ows/proxy/finch` | Finch WPS 1.0 endpoint |
-| `FINCH_POLL_SECONDS` | `3` | interval between two reads of a step's status document |
 | `FINCH_TIMEOUT_SECONDS` | `540` | whole chain; stays under the 600 s gunicorn timeout of sync runs |
-| `FINCH_REQUEST_TIMEOUT_SECONDS` | `30` | one HTTP call (a submit alone took up to 17 s) |
-| `FINCH_ACCEPT_TIMEOUT_SECONDS` | `60` | longest a step may stay `ProcessAccepted` before the Ouranos-side outage error |
-| `FINCH_OUTAGE_MARKER` | `/data/.finch-outage` | outage marker file, on the volume process-api and process-worker share |
-| `FINCH_OUTAGE_COOLDOWN_SECONDS` | `300` | how long after an outage requests fail at once without contacting Finch; `0` turns it off |
+| `FINCH_REQUEST_TIMEOUT_SECONDS` | `30` | connect timeout of a step, and limit of a CSV download (connect and read) |
 
 No credentials and no `Authorization` header are sent. Apply a change with
 `docker compose up -d --build process-api process-worker`, then
