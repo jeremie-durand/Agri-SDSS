@@ -36,7 +36,8 @@ Record what you find on the way in `openspec/changes/<name>/findings.md`, as soo
 as you find it, so that an interrupted run keeps it. The file has two lists:
 
 - **Open review findings**: reviewer findings about the code of this change that
-  were not fixed (a `nit`, or what is left after the third review).
+  were not fixed during the groups (a `nit`, or what is left after the third
+  review). The wrap-up fixes them before the pull request (step 4.1).
 - **Out of scope**: a bug, a weak test or a reviewer finding in code this change
   does not touch.
 
@@ -56,7 +57,9 @@ as you find it, so that an interrupted run keeps it. The file has two lists:
    it belongs to the last group that has ticked tasks and no commit yet
    (`git log --oneline develop..HEAD` shows the groups already committed).
    Finish that group's unchecked tasks, then re-enter the cycle at 2.2 for it.
-   If the changes do not match that group, stop and show them.
+   When every group is committed, a dirty tree is the fix of the open review
+   findings: resume at step 4.1. If the changes match neither, stop and show
+   them.
 
 ## 2. Task-group cycle
 
@@ -102,8 +105,9 @@ gitignored and so absent from the diff.
   a `blocking` or `should-fix` fix when another review follows, which then
   covers it, or when it corrects a wrong statement in Markdown documentation,
   which needs no review. Record every other `nit`, and anything left after the
-  third review, under **Open review findings**. Record a finding about code
-  outside the change under **Out of scope**.
+  third review, under **Open review findings**: step 4.1 fixes them before the
+  pull request. Record a finding about code outside the change under
+  **Out of scope**.
 - A diff that touches only Markdown documentation skips the review.
 
 ### 2.4 Commit
@@ -138,29 +142,53 @@ Stop and ask, without committing the current group, when:
 
 When every task is ticked, read `findings.md`, then:
 
-1. **Pull request text.** Take the issue number from the `Issue:` line of
+1. **Fix the open review findings.** The pull request goes out without known
+   nits. Fix every **Open review findings** entry about the code of this change,
+   then:
+   - Ask the developer first about an entry whose fix needs work the proposal
+     does not describe, or that has two reasonable fixes. Leave it open if they
+     say so.
+   - Run 2.2, then one `agri-reviewer` pass on the fix diff, briefed with the
+     entries being fixed. Fix its `blocking` and `should-fix` findings about the
+     fix and review once more, two reviews at most. A `nit` from these reviews
+     is not fixed: it stays open for the pull request.
+   - Commit as in 2.4, for example `fix: address the open review findings`, and
+     remove the fixed entries from `findings.md`.
+   - Skip this step when the list is empty.
+2. **Pull request text.** Take the issue number from the `Issue:` line of
    `proposal.md` and list the commits with `git log --oneline develop..HEAD`.
-   Print a title and a description in one fenced Markdown block, ready to paste:
+   Write the description to `/tmp/agri-sdss-pr-<number>.md` with the Write
+   tool, then print the title as inline code and that file path. Do not print
+   the description in a fenced block: the terminal wraps long lines and nested
+   fences break the paste, so the developer copies the file instead
+   (`cat /tmp/agri-sdss-pr-<number>.md`, or `gh pr create --body-file`).
    - Title: `<prefix>(<service>): <summary>`, under 70 characters, for
      example `fix(vector-api): refresh the Parquet schema cache on /invalidate`.
      `<service>` is the directory name of the service the change is mostly
      about, as in the root `CLAUDE.md` service table (`vector-api`,
      `process-api`, `gis-pipeline`, …). Use `deps` for a dependency-only
-     change. Commit messages keep the plain `<prefix>: <summary>` form.
+     change, and `ci` for repository tooling outside every service directory
+     (`scripts/`, the `Makefile`, `.github/`), as in
+     `chore(ci): add release notes grouped by service and change type`.
+     Commit messages keep the plain `<prefix>: <summary>` form.
    - Description: `Closes #<number>`, then **Summary** (cause and fix in a few
      sentences), **Changes** (one bullet per commit), **Tests** (commands run
      and their result), **Deployment** (services to rebuild, settings to add)
-     and **Open review findings** (that list, for the developer to decide),
-     leaving out a section that would be empty. End with the line
+     and **Open review findings** (what is still open after step 1, for the
+     developer to decide), leaving out a section that would be empty. Write
+     each paragraph and bullet on one line, without hard wraps: GitHub keeps
+     line breaks in PR descriptions. End with the line
      `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
-2. **Out-of-scope findings.** Print each **Out of scope** entry as its own
-   fenced block in GitHub issue form: a title, suggested labels taken from the
-   repository's existing ones, and a body with **Context** (found while working
-   on `#<number>`), **Observed**, **Expected** and **Suggested fix**, with
-   `file:line` references. Say so when the list is empty.
-3. **Archive.** Invoke the `openspec-archive-change` skill for the change, and
+3. **Out-of-scope findings.** Write each **Out of scope** entry in GitHub issue
+   form to its own file, `/tmp/agri-sdss-issue-<number>-<n>.md` (`<n>` counts
+   from 1): a body with **Context** (found while working on `#<number>`),
+   **Observed**, **Expected** and **Suggested fix**, with `file:line`
+   references, unwrapped as above. Print each title, its suggested labels
+   taken from the repository's existing ones, and its file path. Say so when
+   the list is empty.
+4. **Archive.** Invoke the `openspec-archive-change` skill for the change, and
    sync its delta specs to the main specs when the skill asks.
-4. **Hand over.** Give the developer the push command
+5. **Hand over.** Give the developer the push command
    (`git push -u <remote> <branch>`) and the pull request link
    (`https://github.com/<owner>/<repo>/compare/develop...<branch>?expand=1`).
    Pushing and opening the pull request are the developer's.
