@@ -190,6 +190,8 @@ DOM with a stubbed `L` and map and an injected process caller: nothing is
 sent before the tab is shown, then `water-distance`, `msc-observations` and
 `pedo-coverage` once per parcel across tab switches, nothing for an
 approximate parcel and loading once the exact outline arrives on the open tab,
+the default requests post to `/process-api/processes/<id>/execution` and read
+`public.grhq_water_union` items with the padded `bbox`,
 a distance draws one dashed line and two markers while `null` draws none and
 says so, late answers for a previous parcel change no text or layer, the GRHQ
 water request uses `waterBox` (parcel and nearest point padded by 300 m) and
@@ -206,18 +208,20 @@ changes nothing, stations are ranked by distance in metres, and the language
 toggle redraws all three sections without a request; an AAC cell or click box
 sends nothing, disables the flow button and shows its message, an outline
 still loading leaves the button usable, the run waits for the exact outline
-and the open tab updates when its `sdss-parcel-outline` listener is called
-(the event `vector.js` fires is not checked), showing the tab again during a
-run keeps the button disabled, a flow run that ends after a parcel change adds no overlay and
-leaves the next parcel's button alone, a reset removes the previous
-parcel's flow overlay; a run shows flow concentration first, switching layer
+and the open tab updates when its `sdss-parcel-outline` listener is called,
+`vector.js` fires that event in the outline lookup's `.finally` (source text),
+showing the tab again during a run keeps the button disabled, a flow run that
+ends after a parcel change adds no overlay and leaves the next parcel's button
+alone, a reset during a run leaves the button usable and removes the previous
+parcel's flow overlay; a run shows flow concentration first with the mean
+slope and LS, keeps the loading status until its tiles arrive, switching layer
 or removing leaves one overlay or none and fetches only that layer's
-tilejson, a late layer answer is dropped, a failing layer tilejson leaves
-no overlay and keeps the selector, the threshold slider updates its label and
-legend and rewrites the tile colormap once, with no tilejson or process
-request, a threshold moved while the first layer loads applies to it, the
-language toggle
-redraws the legend without a request, `scaThresholdColormap` makes cells below
+tilejson, the relief contours scale the elevation by 20, a late layer answer
+is dropped, a failing layer tilejson leaves no overlay, keeps the selector and
+can be chosen again, the threshold slider updates its
+label and legend and rewrites the tile colormap once, with no tilejson or
+process request, a threshold moved while the first layer loads applies to it,
+the language toggle redraws the legend without a request, `scaThresholdColormap` makes cells below
 the threshold transparent and `thresholdLabel` reads 3.0 as "1 000 m" or
 "1,000 m"), `parcel-match.test.mjs`
 (`findParcelAtPoint` returns the parcel containing the click or `null`, never

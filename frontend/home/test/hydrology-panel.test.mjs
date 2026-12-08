@@ -75,6 +75,7 @@ let jobResults;
 let context;
 let fetchCalls;
 let postCalls;
+let testMap;
 let charts;
 let waterCalls;
 
@@ -200,6 +201,7 @@ beforeEach(() => {
     addLayer: (layer) => mapLayers.add(layer),
     removeLayer: (layer) => mapLayers.delete(layer),
   };
+  testMap = map;
   initFlowpathSection(map, runJob, () => context, { debounceMs: 0 });
   initHydrologyTab(map, () => context, {
     postProcess,
@@ -392,6 +394,9 @@ test("a run shows flow concentration first, with the threshold slider", async ()
   assert.equal(el("somFlowpathLayers").hidden, false);
   assert.equal(el("somFlowpathThresholdRow").hidden, false);
   assert.equal(el("somFlowpathLegendTitle").textContent, "flowpath-legend-sca");
+  const flowSummary = el("somFlowpathSummary").textContent;
+  assert.match(flowSummary, /flowpath-slope.*3\.0 %/);
+  assert.match(flowSummary, /flowpath-ls.*1\.00/);
 });
 
 test("switching layer swaps the overlay and fetches only that layer's tilejson", async () => {
@@ -529,6 +534,57 @@ test("a layer whose tilejson fails leaves no overlay and keeps the layer choice"
   assert.equal(mapLayers.size, 0);
   assert.equal(el("somFlowpathStatus").textContent.includes("flowpath-error"), true);
   assert.equal(el("somFlowpathLayers").hidden, false);
+  assert.equal(el("somFlowpathLayer").value, "");
+});
+
+test("a layer whose tilejson failed can be chosen again", async () => {
+  await runToResult();
+  const working = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    fetchCalls.push(url);
+    return { ok: false, status: 502 };
+  };
+  el("somFlowpathLayer").dispatch("change", "slope");
+  await flush();
+  globalThis.fetch = working;
+  el("somFlowpathLayer").dispatch("change", "slope");
+  await flush();
+  assert.equal(tileParams(onlyLayer().url).get("url"), "slope.tif");
+  assert.equal(el("somFlowpathStatus").textContent, "");
+  assert.equal(el("somFlowpathLayer").value, "slope");
+});
+
+test("the loading status stays while the first layer's tilejson loads", async () => {
+  const slow = deferred();
+  const working = globalThis.fetch;
+  globalThis.fetch = (url) => {
+    fetchCalls.push(url);
+    return slow.promise.then(() => working(url));
+  };
+  showHydrologyTab();
+  el("somFlowpathRun").dispatch("click");
+  jobResults[0].resolve(FLOW_RESULT);
+  await flush();
+  assert.equal(el("somFlowpathStatus").textContent, "flowpath-loading");
+  slow.resolve();
+  await flush();
+  globalThis.fetch = working;
+  assert.equal(el("somFlowpathStatus").textContent, "");
+});
+
+test("a reset during a flow run leaves the next parcel's button usable", () => {
+  showHydrologyTab();
+  el("somFlowpathRun").dispatch("click");
+  assert.equal(el("somFlowpathRun").disabled, true);
+  resetHydrologyPanel();
+  assert.equal(el("somFlowpathRun").disabled, false);
+});
+
+test("vector.js fires the outline event the hydrology tab listens to once the lookup settles", () => {
+  const vector = readFileSync(new URL("../html/js/vector.js", import.meta.url), "utf8");
+  const hydrology = readFileSync(new URL("../html/js/hydrology.js", import.meta.url), "utf8");
+  assert.match(vector, /\.finally\(function\s*\(\)\s*\{\s*window\.dispatchEvent\(new CustomEvent\('sdss-parcel-outline'\)\)/);
+  assert.match(hydrology, /addEventListener\('sdss-parcel-outline'/);
 });
 
 const WATER_ANSWER = { distance_m: 350, parcel_point: [-71.995, 46.005], nearest_point: [-71.99, 46.008] };
@@ -915,4 +971,30 @@ test("the nearest station is measured in metres, not degrees", () => {
   const east = station("east", [-71.9, 46], [1]);
   const north = station("north", [-72, 46.085], [2]);
   assert.equal(nearestStationWithData([north, east], centre, "pr").station, east);
+});
+
+test("the default requests use the same-origin process and vector-api paths", async () => {
+  const requests = [];
+  globalThis.fetch = async (url, init = {}) => {
+    requests.push({ url, init });
+    if (url.includes("/water-distance/")) return { ok: true, json: async () => ({ id: "result", value: WATER_ANSWER }) };
+    if (url.includes("/vector-api/")) return { ok: true, json: async () => ({ type: "FeatureCollection", features: [] }) };
+    return { ok: false, status: 503 };
+  };
+  initHydrologyTab(testMap, () => context, { turf, makeChart, today: () => new Date(2026, 6, 15) });
+  showHydrologyTab();
+  await flush();
+  const water = requests.find((r) => r.url.includes("/water-distance/"));
+  assert.equal(water.url, "/process-api/processes/water-distance/execution?f=json");
+  assert.equal(water.init.method, "POST");
+  assert.deepEqual(JSON.parse(water.init.body).inputs, { location_type: "polygon", polygon: parcel().geometry });
+  assert.equal(el("somHydroWaterValue").textContent, "350 m");
+  const network = requests.find((r) => r.url.startsWith("/vector-api/"));
+  const [path, query] = network.url.split("?");
+  assert.equal(path, "/vector-api/postgis/collections/public.grhq_water_union/items");
+  const params = new URLSearchParams(query);
+  assert.equal(params.get("f"), "geojson");
+  assert.equal(params.get("limit"), "500");
+  assert.equal(params.get("bbox"), waterBox(parcel().geometry, WATER_ANSWER.nearest_point, 300).join(","));
+  assert.equal(el("somHydroDrainStatus").textContent, "hydro-error");
 });

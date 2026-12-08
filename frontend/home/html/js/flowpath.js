@@ -36,6 +36,7 @@ let overlay = null;
 let scaLayer = null;
 let scaTileUrl = null;
 let result = null;
+let layerFailed = false;
 let activeLayer = 'sca';
 let threshold = DEFAULT_THRESHOLD;
 let thresholdTimer = null;
@@ -163,7 +164,7 @@ function renderLegend() {
     if (!result) return;
     const tL = _tL();
     el('somFlowpathLayerLabel').textContent = tL['flowpath-layer'] || '';
-    el('somFlowpathLayer').value = activeLayer;
+    el('somFlowpathLayer').value = layerFailed ? '' : activeLayer;
     el('somFlowpathThresholdTitle').textContent = tL['flowpath-threshold'] || '';
     el('somFlowpathThreshold').value = String(threshold);
     el('somFlowpathThresholdValue').textContent = thresholdLabel(threshold);
@@ -206,6 +207,7 @@ function clearResult() {
     clearOverlay();
     result = null;
     summary = null;
+    layerFailed = false;
     activeLayer = 'sca';
     threshold = DEFAULT_THRESHOLD;
     statusState = null;
@@ -244,6 +246,7 @@ function tileOptions(extra = {}) {
 async function showLayer(layer) {
     clearOverlay();
     activeLayer = layer;
+    layerFailed = false;
     renderLegend();
     const token = panelToken;
     const layerAtStart = layerToken;
@@ -270,13 +273,16 @@ async function showLayer(layer) {
         statusState = null;
         renderStatus();
     } catch (e) {
-        if (isCurrent()) _setFlowStatus('flowpath-error', true, e.message);
+        if (!isCurrent()) return;
+        layerFailed = true;
+        _setFlowStatus('flowpath-error', true, e.message);
+        renderLegend();
     }
 }
 
 function selectLayer(event) {
     const layer = event.target.value;
-    if (!result || !FLOW_LAYERS.includes(layer) || layer === activeLayer) return;
+    if (!result || !FLOW_LAYERS.includes(layer) || (layer === activeLayer && !layerFailed)) return;
     showLayer(layer);
 }
 
@@ -324,6 +330,7 @@ export async function runFlowpath() {
         clearResult();
         result = { assets: data.assets || {}, bbox: data.bbox };
         summary = data.summary || null;
+        _setFlowStatus('flowpath-loading');
         await showLayer('sca');
     } catch (e) {
         if (isCurrent()) _setFlowStatus('flowpath-error', true, e.message);

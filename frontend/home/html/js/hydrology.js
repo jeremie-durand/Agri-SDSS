@@ -452,7 +452,7 @@ export function resetHydrologyPanel() {
     feature = null;
     collectionId = null;
     _setHydroStatus(null);
-    setSectionsEnabled(true);
     clearSections();
     resetFlowpathPanel();
+    setSectionsEnabled(true);
 }
