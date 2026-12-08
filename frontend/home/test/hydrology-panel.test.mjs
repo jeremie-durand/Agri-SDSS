@@ -523,7 +523,7 @@ test("a threshold moved while the first tilejson loads applies to the new layer"
   assert.equal(tileParams(onlyLayer().url).get("colormap"), scaThresholdColormap(3));
 });
 
-test("a layer whose tilejson fails leaves no overlay and keeps the layer choice", async () => {
+test("a layer whose tilejson fails leaves no overlay and clears the layer choice", async () => {
   await runToResult();
   globalThis.fetch = async (url) => {
     fetchCalls.push(url);

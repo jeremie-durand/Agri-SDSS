@@ -8,6 +8,8 @@ Markers:
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import psycopg
@@ -20,7 +22,7 @@ from pygeoapi.process.base import ProcessorExecuteError
 
 import agri_i18n
 
-_SQUARE = {
+_SQUARE: dict[str, Any] = {
     "type": "Polygon",
     "coordinates": [
         [[-72.0, 45.0], [-71.99, 45.0], [-71.99, 45.01], [-72.0, 45.01], [-72.0, 45.0]]
@@ -29,7 +31,7 @@ _SQUARE = {
 
 
 @pytest.fixture(autouse=True)
-def _english_messages():
+def _english_messages() -> Iterator[None]:
     """Assert against the English msgids rather than the French default."""
     with agri_i18n.use_locale("en"):
         yield
@@ -41,7 +43,7 @@ def processor() -> WaterDistanceProcessor:
 
 
 @pytest.fixture
-def mock_connect(monkeypatch):
+def mock_connect(monkeypatch: pytest.MonkeyPatch) -> Iterator[MagicMock]:
     """Patch psycopg.connect in the water backend; yields the cursor mock."""
     monkeypatch.setenv("POSTGRES_PASS", "test")
     monkeypatch.setenv("WATER_TABLE_NAME", "public.grhq_water_union")
@@ -57,12 +59,16 @@ def mock_connect(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-_NO_WATER = {"distance_m": None, "parcel_point": None, "nearest_point": None}
-_ROW_350 = (350.25, -71.995, 45.005, -71.995123456789, 45.008)
+_NO_WATER: dict[str, None] = {
+    "distance_m": None,
+    "parcel_point": None,
+    "nearest_point": None,
+}
+_ROW_350: tuple[float, ...] = (350.25, -71.995, 45.005, -71.995123456789, 45.008)
 
 
 @pytest.mark.mocked
-def test_distance_and_points_returned(mock_connect):
+def test_distance_and_points_returned(mock_connect: MagicMock) -> None:
     mock_connect.fetchone.return_value = _ROW_350
 
     assert nearest_water(_SQUARE, 100_000) == {
@@ -73,21 +79,28 @@ def test_distance_and_points_returned(mock_connect):
 
 
 @pytest.mark.mocked
-def test_distance_beyond_cutoff_is_all_none(mock_connect):
+def test_distance_beyond_cutoff_is_all_none(mock_connect: MagicMock) -> None:
     mock_connect.fetchone.return_value = (140_000.0, -72.0, 45.0, -73.0, 46.0)
 
     assert nearest_water(_SQUARE, 100_000) == _NO_WATER
 
 
 @pytest.mark.mocked
-def test_no_feature_is_all_none(mock_connect):
+def test_no_feature_is_all_none(mock_connect: MagicMock) -> None:
     mock_connect.fetchone.return_value = None
 
     assert nearest_water(_SQUARE, 100_000) == _NO_WATER
 
 
 @pytest.mark.mocked
-def test_query_measures_from_interior_point_with_knn(mock_connect):
+def test_null_distance_is_all_none(mock_connect: MagicMock) -> None:
+    mock_connect.fetchone.return_value = (None, None, None, None, None)
+
+    assert nearest_water(_SQUARE, 100_000) == _NO_WATER
+
+
+@pytest.mark.mocked
+def test_query_measures_from_interior_point_with_knn(mock_connect: MagicMock) -> None:
     mock_connect.fetchone.return_value = _ROW_350
 
     nearest_water(_SQUARE, 100_000)
@@ -105,7 +118,7 @@ def test_query_measures_from_interior_point_with_knn(mock_connect):
 
 
 @pytest.mark.unit
-def test_unsafe_table_name_refused():
+def test_unsafe_table_name_refused() -> None:
     with pytest.raises(ValueError, match="disallowed characters"):
         checked_table_name("public.grhq; DROP TABLE x")
 
@@ -116,14 +129,16 @@ def test_unsafe_table_name_refused():
 
 
 @pytest.mark.unit
-def test_metadata_id_and_languages():
+def test_metadata_id_and_languages() -> None:
     assert PROCESS_METADATA["id"] == "water-distance"
     assert set(PROCESS_METADATA["title"]) == {"en", "fr"}
     assert set(PROCESS_METADATA["description"]) == {"en", "fr"}
 
 
 @pytest.mark.mocked
-def test_execute_returns_distance(processor, mock_connect):
+def test_execute_returns_distance(
+    processor: WaterDistanceProcessor, mock_connect: MagicMock
+) -> None:
     mock_connect.fetchone.return_value = (350.0, -71.995, 45.005, -71.995, 45.0081)
 
     mime, output = processor.execute({"location_type": "polygon", "polygon": _SQUARE})
@@ -140,7 +155,9 @@ def test_execute_returns_distance(processor, mock_connect):
 
 
 @pytest.mark.mocked
-def test_execute_custom_cutoff(processor, mock_connect):
+def test_execute_custom_cutoff(
+    processor: WaterDistanceProcessor, mock_connect: MagicMock
+) -> None:
     mock_connect.fetchone.return_value = (3_000.0, -72.0, 45.0, -72.0, 45.027)
 
     _mime, output = processor.execute(
@@ -151,13 +168,13 @@ def test_execute_custom_cutoff(processor, mock_connect):
 
 
 @pytest.mark.unit
-def test_execute_bbox_rejected(processor):
+def test_execute_bbox_rejected(processor: WaterDistanceProcessor) -> None:
     with pytest.raises(ProcessorExecuteError, match="Invalid inputs: location_type"):
         processor.execute({"location_type": "bbox", "bbox": [-72, 45, -71, 46]})
 
 
 @pytest.mark.unit
-def test_execute_cutoff_out_of_range(processor):
+def test_execute_cutoff_out_of_range(processor: WaterDistanceProcessor) -> None:
     with pytest.raises(ProcessorExecuteError, match="max_distance_m"):
         processor.execute(
             {"location_type": "point", "point": [-72.0, 45.0], "max_distance_m": 0}
@@ -165,7 +182,9 @@ def test_execute_cutoff_out_of_range(processor):
 
 
 @pytest.mark.unit
-def test_execute_validation_error_is_french_by_default(processor):
+def test_execute_validation_error_is_french_by_default(
+    processor: WaterDistanceProcessor,
+) -> None:
     with agri_i18n.use_locale("fr"):
         with pytest.raises(ProcessorExecuteError) as excinfo:
             processor.execute({"location_type": "polygon"})
@@ -174,7 +193,9 @@ def test_execute_validation_error_is_french_by_default(processor):
 
 
 @pytest.mark.mocked
-def test_execute_database_error_is_generic(processor, mock_connect):
+def test_execute_database_error_is_generic(
+    processor: WaterDistanceProcessor, mock_connect: MagicMock
+) -> None:
     mock_connect.execute.side_effect = psycopg.OperationalError(
         "password authentication failed"
     )
