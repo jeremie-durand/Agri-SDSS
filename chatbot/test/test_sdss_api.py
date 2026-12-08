@@ -1,3 +1,4 @@
+import copy
 import json
 import logging
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -10,6 +11,8 @@ from fastapi.testclient import TestClient
 from httpx import Response
 from sdss_api import (
     _build_process_catalog,
+    _coerce_process_inputs,
+    _decode_as,
     _extract_text_tool_call,
     _QueryRequest,
     router,
@@ -93,12 +96,34 @@ async def test_build_process_catalog_formats_inputs():
         ),
         patch("sdss_api.get_process_schema", new=AsyncMock(return_value=mock_schema)),
     ):
-        catalog = await _build_process_catalog()
+        catalog, input_types = await _build_process_catalog()
 
     assert "hello-world-pygeoapi" in catalog
     assert "name (string)" in catalog
     assert "[required]" in catalog
     assert "The name to echo" in catalog
+    assert input_types == {"hello-world-pygeoapi": {"name": "string"}}
+
+
+@pytest.mark.mocked
+async def test_build_process_catalog_skips_list_valued_types():
+    mock_processes = [{"id": "lidar-fetch", "title": "LiDAR", "description": ""}]
+    mock_schema = {
+        "inputs": {
+            "products": {"schema": {"type": ["array", "null"]}},
+            "farm_id": {"schema": {"type": "integer"}},
+        }
+    }
+    with (
+        patch(
+            "sdss_api.list_pygeoapi_processes",
+            new=AsyncMock(return_value=mock_processes),
+        ),
+        patch("sdss_api.get_process_schema", new=AsyncMock(return_value=mock_schema)),
+    ):
+        _catalog, input_types = await _build_process_catalog()
+
+    assert input_types == {"lidar-fetch": {"farm_id": "integer"}}
 
 
 @pytest.mark.mocked
@@ -116,9 +141,10 @@ async def test_build_process_catalog_handles_schema_failure():
             new=AsyncMock(side_effect=Exception("timeout")),
         ),
     ):
-        catalog = await _build_process_catalog()
+        catalog, input_types = await _build_process_catalog()
 
     assert "broken-process" in catalog
+    assert input_types == {}
 
 
 @pytest.mark.mocked
@@ -158,11 +184,12 @@ async def test_build_process_catalog_leaves_out_private_processes(monkeypatch):
 
     monkeypatch.setattr(tools_registry.httpx, "AsyncClient", _Client)
 
-    catalog = await _build_process_catalog()
+    catalog, input_types = await _build_process_catalog()
 
     assert "water-distance" in catalog
     assert "som-predict-soil" not in catalog
     assert "som-field-match" not in catalog
+    assert input_types == {"water-distance": {}}
 
 
 @pytest.mark.mocked
@@ -171,9 +198,10 @@ async def test_build_process_catalog_handles_list_failure():
         "sdss_api.list_pygeoapi_processes",
         new=AsyncMock(side_effect=Exception("network error")),
     ):
-        catalog = await _build_process_catalog()
+        catalog, input_types = await _build_process_catalog()
 
     assert "unavailable" in catalog
+    assert input_types == {}
 
 
 @pytest.mark.unit
@@ -432,6 +460,7 @@ def _run_query(
     env: dict[str, str] | None = None,
     headers: dict[str, str] | None = None,
     payload: dict[str, str] | None = None,
+    input_types: sdss_api.InputTypes | None = None,
 ) -> tuple[Response, list[object]]:
     """POST /sdss/query against a scripted LLM; return the response and the
     message list the loop sent to the model."""
@@ -446,7 +475,10 @@ def _run_query(
     client = TestClient(app, raise_server_exceptions=False)
 
     with (
-        patch("sdss_api._build_process_catalog", new=AsyncMock(return_value="")),
+        patch(
+            "sdss_api._build_process_catalog",
+            new=AsyncMock(return_value=("", input_types or {})),
+        ),
         patch("sdss_api.AsyncOpenAI", return_value=llm),
         patch.dict("sdss_api._TOOL_FNS", tool_fns),
     ):
@@ -640,3 +672,173 @@ def test_api_keys_never_reach_the_logs(monkeypatch, caplog):
     assert "Tool execute_pygeoapi_process failed" in caplog.text
     assert llm_key not in caplog.text
     assert api_key not in caplog.text
+
+
+LIDAR_TYPES: dict[str, str] = {
+    "farm_geometry": "object",
+    "farm_id": "integer",
+    "products": "array",
+}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "value,expected,decoded",
+    [
+        ('["dtm", "chm"]', list, ["dtm", "chm"]),
+        ("['dtm']", list, ["dtm"]),
+        ('{"type": "Point"}', dict, {"type": "Point"}),
+        ("{'type': 'Point'}", dict, {"type": "Point"}),
+    ],
+)
+def test_decode_as_reads_json_and_python_literals(value, expected, decoded):
+    assert _decode_as(value, expected) == decoded
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ("dtm", list),
+        ('{"a": 1}', list),
+        ("['dtm']", dict),
+        ("[1, 2", list),
+        ("__import__('os')", list),
+        ("[" * 5000, list),
+        ("", dict),
+        ("[{'dtm'}]", list),
+        ("[b'dtm']", list),
+        ("[1j]", list),
+        ("{'farm': {'dtm'}}", dict),
+    ],
+)
+def test_decode_as_keeps_strings_that_do_not_encode_the_type(value, expected):
+    assert _decode_as(value, expected) == value
+
+
+@pytest.mark.unit
+def test_coerce_decodes_string_array_and_object_inputs():
+    args = {
+        "process_id": "lidar-fetch",
+        "inputs": {
+            "products": "['dtm']",
+            "farm_geometry": '{"type": "Point", "coordinates": [-72.5, 46.1]}',
+        },
+    }
+
+    assert _coerce_process_inputs(args, LIDAR_TYPES) == {
+        "process_id": "lidar-fetch",
+        "inputs": {
+            "products": ["dtm"],
+            "farm_geometry": {"type": "Point", "coordinates": [-72.5, 46.1]},
+        },
+    }
+
+
+@pytest.mark.unit
+def test_coerce_decodes_inputs_sent_as_a_string():
+    args = {"process_id": "lidar-fetch", "inputs": '{"products": "[\\"dtm\\"]"}'}
+
+    assert _coerce_process_inputs(args, LIDAR_TYPES)["inputs"] == {"products": ["dtm"]}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "inputs,types",
+    [
+        ({"products": ["dtm"], "farm_geometry": {"type": "Point"}}, LIDAR_TYPES),
+        ({"name": "[draft]"}, {"name": "string"}),
+        ({"farm_id": "12"}, LIDAR_TYPES),
+        ({"undeclared": "['x']"}, LIDAR_TYPES),
+        ({"products": "['dtm']"}, {}),
+        ({"products": "dtm"}, LIDAR_TYPES),
+        ({"products": '{"a": 1}'}, LIDAR_TYPES),
+        ("[1, 2]", LIDAR_TYPES),
+        ("not json", LIDAR_TYPES),
+    ],
+)
+def test_coerce_leaves_other_inputs_unchanged(inputs, types):
+    args = {"process_id": "lidar-fetch", "inputs": copy.deepcopy(inputs)}
+    expected = copy.deepcopy(args)
+
+    assert _coerce_process_inputs(args, types) == expected
+    assert args == expected
+
+
+@pytest.mark.unit
+def test_coerce_leaves_a_call_without_inputs_unchanged():
+    args = {"process_id": "lidar-fetch"}
+
+    assert _coerce_process_inputs(args, LIDAR_TYPES) is args
+
+
+def _run_execute(
+    monkeypatch: pytest.MonkeyPatch, arguments: str
+) -> tuple[AsyncMock, Response]:
+    execute = AsyncMock(return_value={"ok": True})
+    resp, _sent = _run_query(
+        monkeypatch,
+        [
+            _tool_call_completion("execute_pygeoapi_process", arguments),
+            _text_completion("done"),
+        ],
+        {"execute_pygeoapi_process": execute},
+        input_types={"lidar-fetch": LIDAR_TYPES, "water-distance": {}},
+    )
+    return execute, resp
+
+
+@pytest.mark.mocked
+def test_inputs_sent_as_a_json_string_reach_the_tool_as_an_object(monkeypatch):
+    execute, resp = _run_execute(
+        monkeypatch,
+        '{"process_id": "water-distance", "inputs": "{\\"farm_id\\": 1}"}',
+    )
+
+    assert resp.status_code == 200
+    execute.assert_awaited_once_with(process_id="water-distance", inputs={"farm_id": 1})
+
+
+@pytest.mark.mocked
+def test_python_literal_products_reach_the_tool_as_a_list(monkeypatch):
+    """The #362 case: llama3.2 sent ``"products": "['dtm']"``."""
+    execute, resp = _run_execute(
+        monkeypatch,
+        '{"process_id": "lidar-fetch", "inputs": {"products": "[\'dtm\']"}}',
+    )
+
+    assert resp.status_code == 200
+    execute.assert_awaited_once_with(
+        process_id="lidar-fetch", inputs={"products": ["dtm"]}
+    )
+
+
+@pytest.mark.mocked
+def test_json_string_geometry_reaches_the_tool_as_an_object(monkeypatch):
+    geometry = {"type": "Point", "coordinates": [-72.5, 46.1]}
+    arguments = json.dumps(
+        {
+            "process_id": ["lidar-fetch"],
+            "inputs": {"farm_geometry": json.dumps(geometry)},
+        }
+    )
+
+    execute, resp = _run_execute(monkeypatch, arguments)
+
+    assert resp.status_code == 200
+    execute.assert_awaited_once_with(
+        process_id="lidar-fetch", inputs={"farm_geometry": geometry}
+    )
+
+
+@pytest.mark.mocked
+def test_string_input_of_a_process_outside_the_catalog_is_unchanged(monkeypatch):
+    execute, resp = _run_execute(
+        monkeypatch,
+        '{"process_id": "unknown-process", "inputs": {"products": "[\'dtm\']"}}',
+    )
+
+    assert resp.status_code == 200
+    execute.assert_awaited_once_with(
+        process_id="unknown-process", inputs={"products": "['dtm']"}
+    )

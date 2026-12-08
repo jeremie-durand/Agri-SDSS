@@ -5,6 +5,7 @@ Bypasses upstream router_agent.py which misclassifies intent queries like
 "What processes are available?" as location names via its bare-location heuristic.
 """
 
+import ast
 import hmac
 import json
 import logging
@@ -118,15 +119,25 @@ _SYSTEM_PROMPT_TEMPLATE = (
 )
 
 
-async def _build_process_catalog() -> str:
-    """Fetch all process IDs + their input schemas and return a compact text block."""
+InputTypes = dict[str, dict[str, str]]
+
+_DECODED_TYPES: dict[str, type] = {"array": list, "object": dict}
+
+
+async def _build_process_catalog() -> tuple[str, InputTypes]:
+    """Fetch all process IDs + their input schemas.
+
+    Return a compact text block for the system prompt and, for each process
+    whose schema was fetched, the declared schema type of every input.
+    """
     try:
         processes = await list_pygeoapi_processes()
     except Exception as exc:
         logger.warning("Could not fetch process list: %s", exc)
-        return "(process catalog unavailable)"
+        return "(process catalog unavailable)", {}
 
     lines: list[str] = []
+    input_types: InputTypes = {}
     for p in processes:
         pid = p["id"]
         lines.append(f'\nProcess "{pid}" — {p.get("title", "")}')
@@ -134,17 +145,65 @@ async def _build_process_catalog() -> str:
         try:
             schema = await get_process_schema(pid)
             inputs = schema.get("inputs", {})
+            types: dict[str, str] = {}
             if inputs:
                 lines.append("  Inputs:")
                 for name, spec in inputs.items():
                     typ = spec.get("schema", {}).get("type", "any")
+                    if isinstance(typ, str):
+                        types[name] = typ
                     desc = spec.get("description", "")
                     required = spec.get("minOccurs", 0) > 0
                     req_flag = " [required]" if required else " [optional]"
                     lines.append(f"    - {name} ({typ}){req_flag}: {desc}")
+            input_types[pid] = types
         except Exception as exc:
             logger.warning("Could not fetch schema for %s: %s", pid, exc)
-    return "\n".join(lines)
+    return "\n".join(lines), input_types
+
+
+def _decode_as(value: str, expected: type) -> object:
+    """Decode a string the model sent in place of a list or an object.
+
+    JSON is tried first, then Python literal syntax (``"['dtm']"``). The
+    original string is returned when neither yields ``expected`` that can be
+    sent to process-api as JSON (a literal may hold sets, bytes or complex).
+    """
+    for decode in (json.loads, ast.literal_eval):
+        try:
+            decoded = decode(value)
+            json.dumps(decoded)
+        except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+            continue
+        if isinstance(decoded, expected):
+            return decoded
+    return value
+
+
+def _coerce_process_inputs(
+    args: dict[str, object], types: dict[str, str]
+) -> dict[str, object]:
+    """Repair the ``inputs`` of an ``execute_pygeoapi_process`` call.
+
+    ``inputs`` sent as a string is decoded into an object, then every string
+    input whose declared type is ``array`` or ``object`` is decoded into a
+    list or an object. Anything else is left as the model sent it.
+    """
+    if "inputs" not in args:
+        return args
+    inputs = args["inputs"]
+    if isinstance(inputs, str):
+        inputs = _decode_as(inputs, dict)
+    if isinstance(inputs, dict):
+        inputs = {
+            name: (
+                _decode_as(value, _DECODED_TYPES[types[name]])
+                if isinstance(value, str) and types.get(name) in _DECODED_TYPES
+                else value
+            )
+            for name, value in inputs.items()
+        }
+    return {**args, "inputs": inputs}
 
 
 class _QueryRequest(BaseModel):
@@ -175,7 +234,7 @@ async def sdss_query(req: _QueryRequest) -> _QueryResponse:
         raise HTTPException(status_code=503, detail="LLM_API_KEY is not configured.")
 
     # Pre-fetch catalog + schemas so the LLM only needs to call execute_pygeoapi_process.
-    catalog = await _build_process_catalog()
+    catalog, input_types = await _build_process_catalog()
     system_prompt = _SYSTEM_PROMPT_TEMPLATE.format(process_catalog=catalog)
 
     client = AsyncOpenAI(
@@ -233,6 +292,10 @@ async def sdss_query(req: _QueryRequest) -> _QueryResponse:
                     # Llama-family models sometimes wrap scalar args in a list
                     if isinstance(args.get("process_id"), list):
                         args["process_id"] = args["process_id"][0]
+                    if fn_name == "execute_pygeoapi_process":
+                        args = _coerce_process_inputs(
+                            args, input_types.get(args.get("process_id"), {})
+                        )
                     logger.info("Tool %s called with args: %s", fn_name, args)
                     result = await fn(**args)
                 except Exception as exc:

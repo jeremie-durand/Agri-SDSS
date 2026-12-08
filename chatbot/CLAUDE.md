@@ -98,6 +98,10 @@ test/                        Copied to /app/chatbot/test in the test image
   `LLM_PROVIDER` says, the endpoint must be OpenAI-compatible.
 - Tool calls that Llama/Ollama returns as JSON text are recovered by
   `_extract_text_tool_call()`; keep that fallback when changing the loop.
+- Small models also send `array`/`object` process inputs as strings
+  (`"products": "['dtm']"`). `_coerce_process_inputs()` decodes them with the
+  schema types the catalog pass collects, and leaves every other value as
+  sent; keep it on `execute_pygeoapi_process` calls when changing the loop.
 - `_TOOL_DEFS` and `_TOOL_FNS` in `sdss_api.py` are what the LLM sees. Adding a
   tool means a function in `tools_registry.py` **and** entries in both.
   `SDSS_TOOLS` is not consumed by upstream at this tag.
