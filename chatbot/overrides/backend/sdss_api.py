@@ -204,7 +204,7 @@ async def sdss_query(req: _QueryRequest) -> _QueryResponse:
                 tool_call_id = "text-tool-0"
             else:
                 fn_name = tc.function.name
-                raw_args = json.loads(tc.function.arguments)
+                raw_args = tc.function.arguments
                 tool_call_id = tc.id
 
             fn = _TOOL_FNS.get(fn_name)

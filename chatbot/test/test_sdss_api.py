@@ -1,9 +1,11 @@
+import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import tools_registry
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from httpx import Response
 from sdss_api import (
     _build_process_catalog,
     _extract_text_tool_call,
@@ -322,15 +324,58 @@ def test_sdss_query_starts_the_process_wait_budget(monkeypatch):
     start_budget.assert_called_once_with()
 
 
-def _tool_call_completion() -> MagicMock:
+def _tool_call_completion(
+    name: str = "list_pygeoapi_processes", arguments: str = "{}"
+) -> MagicMock:
     tool_call = MagicMock()
     tool_call.id = "call-0"
-    tool_call.function.name = "list_pygeoapi_processes"
-    tool_call.function.arguments = "{}"
+    tool_call.function.name = name
+    tool_call.function.arguments = arguments
     completion = MagicMock()
     completion.choices[0].message.tool_calls = [tool_call]
     completion.choices[0].message.content = None
     return completion
+
+
+def _text_completion(content: str | None) -> MagicMock:
+    completion = MagicMock()
+    completion.choices[0].message.tool_calls = None
+    completion.choices[0].message.content = content
+    return completion
+
+
+def _run_query(
+    monkeypatch: pytest.MonkeyPatch,
+    completions: list[MagicMock],
+    tool_fns: dict[str, AsyncMock],
+) -> tuple[Response, list]:
+    """POST /sdss/query against a scripted LLM; return the response and the
+    message list the loop sent to the model."""
+    monkeypatch.setenv("ENABLE_AUTH", "false")
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    llm = MagicMock()
+    llm.chat.completions.create = AsyncMock(side_effect=completions)
+    app = FastAPI()
+    app.include_router(router, prefix="/sdss")
+    client = TestClient(app, raise_server_exceptions=False)
+
+    with (
+        patch("sdss_api._build_process_catalog", new=AsyncMock(return_value="")),
+        patch("sdss_api.AsyncOpenAI", return_value=llm),
+        patch.dict("sdss_api._TOOL_FNS", tool_fns),
+    ):
+        resp = client.post("/sdss/query", json={"query": "hello"})
+
+    sent = llm.chat.completions.create.await_args.kwargs["messages"]
+    return resp, sent
+
+
+def _tool_results(messages: list) -> list[object]:
+    return [
+        json.loads(m["content"])
+        for m in messages
+        if isinstance(m, dict) and m.get("role") == "tool"
+    ]
 
 
 @pytest.mark.mocked
@@ -367,3 +412,126 @@ def test_sdss_query_returns_fallback_when_tool_rounds_run_out(
     assert resp.status_code == 200
     assert expected_fragment in resp.json()["response"]
     assert llm.chat.completions.create.await_count == 6
+
+
+@pytest.mark.mocked
+def test_malformed_tool_arguments_go_back_to_the_model(monkeypatch):
+    """Invalid JSON arguments (small local models emit them) become a tool
+    error the model can recover from, not a 500."""
+    execute = AsyncMock(return_value={})
+    resp, sent = _run_query(
+        monkeypatch,
+        [
+            _tool_call_completion("execute_pygeoapi_process", "{not json"),
+            _text_completion("Sorry, let me retry."),
+        ],
+        {"execute_pygeoapi_process": execute},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["response"] == "Sorry, let me retry."
+    [result] = _tool_results(sent)
+    assert "error" in result
+    execute.assert_not_awaited()
+
+
+@pytest.mark.mocked
+def test_unknown_tool_is_reported_to_the_model(monkeypatch):
+    execute = AsyncMock(return_value={})
+    resp, sent = _run_query(
+        monkeypatch,
+        [_tool_call_completion("drop_tables"), _text_completion("done")],
+        {"execute_pygeoapi_process": execute},
+    )
+
+    assert resp.status_code == 200
+    assert _tool_results(sent) == [{"error": "Unknown tool: drop_tables"}]
+    execute.assert_not_awaited()
+
+
+@pytest.mark.mocked
+def test_failing_tool_is_reported_to_the_model(monkeypatch):
+    execute = AsyncMock(side_effect=RuntimeError("boom"))
+    resp, sent = _run_query(
+        monkeypatch,
+        [
+            _tool_call_completion(
+                "execute_pygeoapi_process",
+                '{"process_id": "water-distance", "inputs": {}}',
+            ),
+            _text_completion("done"),
+        ],
+        {"execute_pygeoapi_process": execute},
+    )
+
+    assert resp.status_code == 200
+    [result] = _tool_results(sent)
+    assert "boom" in result["error"]
+
+
+@pytest.mark.mocked
+def test_process_id_wrapped_in_a_list_is_unwrapped(monkeypatch):
+    execute = AsyncMock(return_value={"ok": True})
+    resp, sent = _run_query(
+        monkeypatch,
+        [
+            _tool_call_completion(
+                "execute_pygeoapi_process",
+                '{"process_id": ["water-distance"], "inputs": {}}',
+            ),
+            _text_completion("done"),
+        ],
+        {"execute_pygeoapi_process": execute},
+    )
+
+    assert resp.status_code == 200
+    execute.assert_awaited_once_with(process_id="water-distance", inputs={})
+    assert _tool_results(sent) == [{"ok": True}]
+
+
+@pytest.mark.mocked
+def test_text_tool_call_with_string_parameters_is_parsed(monkeypatch):
+    """Llama via Ollama can put the call in the content, with its parameters
+    JSON-encoded a second time."""
+    content = json.dumps(
+        {
+            "name": "execute_pygeoapi_process",
+            "parameters": json.dumps({"process_id": "water-distance", "inputs": {}}),
+        }
+    )
+    execute = AsyncMock(return_value={"ok": True})
+    resp, _sent = _run_query(
+        monkeypatch,
+        [_text_completion(content), _text_completion("done")],
+        {"execute_pygeoapi_process": execute},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["response"] == "done"
+    execute.assert_awaited_once_with(process_id="water-distance", inputs={})
+
+
+@pytest.mark.mocked
+def test_non_object_tool_arguments_are_reported_to_the_model(monkeypatch):
+    execute = AsyncMock(return_value={})
+    resp, sent = _run_query(
+        monkeypatch,
+        [
+            _tool_call_completion("execute_pygeoapi_process", "[1]"),
+            _text_completion("done"),
+        ],
+        {"execute_pygeoapi_process": execute},
+    )
+
+    assert resp.status_code == 200
+    [result] = _tool_results(sent)
+    assert "error" in result
+    execute.assert_not_awaited()
+
+
+@pytest.mark.mocked
+def test_empty_model_answer_is_an_empty_response(monkeypatch):
+    resp, _sent = _run_query(monkeypatch, [_text_completion(None)], {})
+
+    assert resp.status_code == 200
+    assert resp.json()["response"] == ""
