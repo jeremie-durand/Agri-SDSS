@@ -1,7 +1,9 @@
 import json
+import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import sdss_api
 import tools_registry
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -232,6 +234,85 @@ def test_sdss_query_passes_correct_key_when_auth_enabled(monkeypatch):
     assert resp.status_code == 503  # auth passed, LLM key missing
 
 
+_INVALID_KEY_FR = "Clé d’API invalide ou manquante."
+
+
+def _auth_client(monkeypatch: pytest.MonkeyPatch, api_key: str) -> TestClient:
+    monkeypatch.setenv("ENABLE_AUTH", "true")
+    monkeypatch.setenv("API_KEY", api_key)
+    monkeypatch.setenv("LLM_API_KEY", "")
+    monkeypatch.setattr(sdss_api, "_misconfigured_key_logged", False)
+    app = FastAPI()
+    app.include_router(router, prefix="/sdss")
+    return TestClient(app, raise_server_exceptions=False)
+
+
+@pytest.mark.unit
+def test_sdss_query_rejects_key_of_wrong_length(monkeypatch):
+    client = _auth_client(monkeypatch, "secret")
+    resp = client.post(
+        "/sdss/query", json={"query": "hello"}, headers={"X-API-Key": "secret-and-more"}
+    )
+    assert resp.status_code == 401
+    assert resp.json()["detail"] == _INVALID_KEY_FR
+
+
+@pytest.mark.unit
+def test_sdss_query_rejects_non_ascii_key(monkeypatch):
+    client = _auth_client(monkeypatch, "secret")
+    resp = client.post(
+        "/sdss/query",
+        json={"query": "hello"},
+        headers={"X-API-Key": "sécret".encode("latin-1")},
+    )
+    assert resp.status_code == 401
+
+
+@pytest.mark.unit
+def test_sdss_query_refuses_the_placeholder_key(monkeypatch, caplog):
+    """The .env.example placeholder is public, so it never authenticates,
+    even when the caller sends it back."""
+    placeholder = "change-me-before-deploying"
+    client = _auth_client(monkeypatch, placeholder)
+
+    with caplog.at_level(logging.WARNING, logger="sdss_api"):
+        first = client.post(
+            "/sdss/query", json={"query": "hello"}, headers={"X-API-Key": placeholder}
+        )
+        second = client.post(
+            "/sdss/query", json={"query": "hello"}, headers={"X-API-Key": placeholder}
+        )
+
+    assert first.status_code == 401
+    assert first.json()["detail"] == _INVALID_KEY_FR
+    assert second.status_code == 401
+    [record] = [r for r in caplog.records if r.name == "sdss_api"]
+    assert "API_KEY" in record.getMessage()
+    assert placeholder not in caplog.text
+
+
+@pytest.mark.unit
+def test_sdss_query_refuses_an_empty_key(monkeypatch, caplog):
+    """A blank API_KEY counts as unset: it fails closed and is reported."""
+    client = _auth_client(monkeypatch, "  ")
+    with caplog.at_level(logging.WARNING, logger="sdss_api"):
+        resp = client.post(
+            "/sdss/query", json={"query": "hello"}, headers={"X-API-Key": ""}
+        )
+    assert resp.status_code == 401
+    assert resp.json()["detail"] == _INVALID_KEY_FR
+    assert len([r for r in caplog.records if r.name == "sdss_api"]) == 1
+
+
+@pytest.mark.unit
+def test_sdss_query_accepts_a_padded_configured_key(monkeypatch):
+    client = _auth_client(monkeypatch, " secret ")
+    resp = client.post(
+        "/sdss/query", json={"query": "hello"}, headers={"X-API-Key": "secret"}
+    )
+    assert resp.status_code == 503  # auth passed, LLM key missing
+
+
 _FALLBACK_MSGID = "I was unable to complete the spatial analysis."
 
 
@@ -348,11 +429,15 @@ def _run_query(
     monkeypatch: pytest.MonkeyPatch,
     completions: list[MagicMock],
     tool_fns: dict[str, AsyncMock],
+    env: dict[str, str] | None = None,
+    headers: dict[str, str] | None = None,
 ) -> tuple[Response, list]:
     """POST /sdss/query against a scripted LLM; return the response and the
     message list the loop sent to the model."""
     monkeypatch.setenv("ENABLE_AUTH", "false")
     monkeypatch.setenv("LLM_API_KEY", "test-key")
+    for name, value in (env or {}).items():
+        monkeypatch.setenv(name, value)
     llm = MagicMock()
     llm.chat.completions.create = AsyncMock(side_effect=completions)
     app = FastAPI()
@@ -364,7 +449,7 @@ def _run_query(
         patch("sdss_api.AsyncOpenAI", return_value=llm),
         patch.dict("sdss_api._TOOL_FNS", tool_fns),
     ):
-        resp = client.post("/sdss/query", json={"query": "hello"})
+        resp = client.post("/sdss/query", json={"query": "hello"}, headers=headers)
 
     sent = llm.chat.completions.create.await_args.kwargs["messages"]
     return resp, sent
@@ -535,3 +620,30 @@ def test_empty_model_answer_is_an_empty_response(monkeypatch):
 
     assert resp.status_code == 200
     assert resp.json()["response"] == ""
+
+
+@pytest.mark.mocked
+def test_api_keys_never_reach_the_logs(monkeypatch, caplog):
+    llm_key = "llm-key-7f3a9c"
+    api_key = "api-key-2b8e41"
+    caplog.set_level(logging.DEBUG)
+
+    resp, _sent = _run_query(
+        monkeypatch,
+        [
+            _tool_call_completion(
+                "execute_pygeoapi_process",
+                '{"process_id": "water-distance", "inputs": {}}',
+            ),
+            _tool_call_completion("execute_pygeoapi_process", "{not json"),
+            _text_completion("done"),
+        ],
+        {"execute_pygeoapi_process": AsyncMock(side_effect=RuntimeError("boom"))},
+        env={"ENABLE_AUTH": "true", "API_KEY": api_key, "LLM_API_KEY": llm_key},
+        headers={"X-API-Key": api_key},
+    )
+
+    assert resp.status_code == 200
+    assert "Tool execute_pygeoapi_process failed" in caplog.text
+    assert llm_key not in caplog.text
+    assert api_key not in caplog.text

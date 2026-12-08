@@ -5,6 +5,7 @@ Bypasses upstream router_agent.py which misclassifies intent queries like
 "What processes are available?" as location names via its bare-location heuristic.
 """
 
+import hmac
 import json
 import logging
 import os
@@ -28,11 +29,25 @@ router = APIRouter()
 _api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 
+_PLACEHOLDER_API_KEY = "change-me-before-deploying"
+_misconfigured_key_logged = False
+
+
 async def _verify_api_key(x_api_key: str | None = Depends(_api_key_header)) -> None:
+    global _misconfigured_key_logged
     if os.environ.get("ENABLE_AUTH", "false").lower() != "true":
         return
-    expected = os.environ.get("API_KEY", "")
-    if not expected or x_api_key != expected:
+    expected = os.environ.get("API_KEY", "").strip()
+    if not expected or expected == _PLACEHOLDER_API_KEY:
+        if not _misconfigured_key_logged:
+            logger.warning(
+                "ENABLE_AUTH is true but API_KEY is empty or the .env.example "
+                "placeholder; refusing every /sdss request"
+            )
+            _misconfigured_key_logged = True
+        raise HTTPException(status_code=401, detail=_("Invalid or missing API key."))
+    provided = x_api_key or ""
+    if not hmac.compare_digest(provided.encode(), expected.encode()):
         raise HTTPException(status_code=401, detail=_("Invalid or missing API key."))
 
 
