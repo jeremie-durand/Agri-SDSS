@@ -102,6 +102,7 @@ RUN python -m ensurepip && \
 
 COPY chatbot/test /app/chatbot/test
 COPY chatbot/pytest.ini /app/pytest.ini
+COPY chatbot/.coveragerc /app/.coveragerc
 
 RUN chown -R appuser:appuser /app/chatbot
 USER appuser

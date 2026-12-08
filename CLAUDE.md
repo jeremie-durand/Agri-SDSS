@@ -117,7 +117,8 @@ make test-repo-consistency  # Guards the duplicated /cog route, the vector-api m
                             # the private SOM tables in the TIPG_DB_EXCLUDE_TABLES compose default,
                             # the Caddy builder/runtime versions (Dockerfile.caddy), the database PGDATA pin,
                             # the Babel pin (process-api vs agri_i18n/requirements-i18n.txt)
-                            # the chatbot public collection prefixes (backend vs chatbot-bridge.js)
+                            # the chatbot public collection prefixes (backend vs chatbot-bridge.js),
+                            # the chatbot-backend internal URLs (compose services and exposed ports)
                             # and the materialize.py copies (vector-api vs gis-pipeline)
 make test-caddy           # Rate-limit integration tests (hot-reloads Caddyfile.test)
 make test-scripts         # Unit tests of the release notes script (scripts/release_notes.py)

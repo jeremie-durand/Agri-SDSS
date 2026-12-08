@@ -23,7 +23,8 @@ test-repo-consistency:
 	docker compose run --rm --no-deps -T -v $(CURDIR):/repo -w /repo \
 		process-api pytest scripts/test/test_database_pgdata_consistency.py -v -p no:cacheprovider
 	docker compose run --rm --no-deps -T -v $(CURDIR):/repo -w /repo \
-		process-api pytest chatbot/test/test_public_prefixes_consistency.py -v -rs -p no:cacheprovider
+		process-api pytest chatbot/test/test_public_prefixes_consistency.py \
+		chatbot/test/test_compose_urls_consistency.py -v -rs -p no:cacheprovider
 
 test-scripts:
 	docker compose run --rm --no-deps -T -v $(CURDIR):/repo -w /repo \
@@ -74,7 +75,8 @@ test-process-api:
 	docker compose run --build --rm process-api pytest process_api/test/ -v
 
 test-chatbot:
-	docker compose run --build --rm chatbot-backend pytest chatbot/test/ -v
+	docker compose run --build --rm \
+		chatbot-backend pytest chatbot/test/ -v --cov --cov-report=term-missing
 
 test-home:
 	docker run --rm -v $(CURDIR)/frontend/home:/home:ro -w /home node:24.22.2-alpine \

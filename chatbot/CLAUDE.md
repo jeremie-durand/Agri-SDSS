@@ -130,7 +130,9 @@ test/                        Copied to /app/chatbot/test in the test image
   never hard-code a host or port in an override.
 - Ports must match each target's `expose:` (stac-api 8081, raster-api 8082,
   vector-api 8083, process-api 5000). `test/conftest.py` sets its own values,
-  so tests do not catch a wrong compose URL.
+  so the suite never sees the compose URLs; `make test-repo-consistency`
+  checks them instead (`test_compose_urls_consistency.py`, skipped inside the
+  chatbot image).
 - `nginx.conf` proxies only `/api/*`, `/sdss/*` and three root JSON documents,
   with a 600 s read timeout for LLM loops. `home` nginx mirrors these blocks —
   change both together.
@@ -162,6 +164,10 @@ test/                        Copied to /app/chatbot/test in the test image
 - Tests import override modules as top-level (`from sdss_api import …`),
   because overrides land at `/app` and `PYTHONPATH=/app`.
 - `asyncio_mode = auto` — async tests need no decorator.
+- `make test-chatbot` reports coverage of the override modules only:
+  `chatbot/.coveragerc`, copied to `/app` in the test stage, lists them, so a
+  new top-level override module must be added there. `sitecustomize.py` stays
+  out: it runs at interpreter start, before coverage begins.
 - Mark every test `@pytest.mark.unit` (pure logic) or `@pytest.mark.mocked`
   (HTTP or LLM replaced with `unittest.mock`/`monkeypatch`). No test may reach
   a live service or a real LLM.
