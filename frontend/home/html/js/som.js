@@ -4,7 +4,6 @@ import { somRasterUrl } from './config.js';
 import { initHydrologyTab, showHydrologyTab, resetHydrologyPanel } from './hydrology.js';
 import { fetchGdd, gddYear, ImplausibleGddError } from './gdd.js';
 import { bdppadOutlineFor, initVegetationTab, showVegetationTab, resetVegetationPanel } from './vegetation.js';
-import { activateGrhq } from './grhq.js';
 
 function _tL() { return (window.T && window.T[window.lang]) || {}; }
 
@@ -464,7 +463,7 @@ export function openSomModal(collectionId, feature, layer) {
             somSwitchTab('hydro');
             showHydrologyTab();
         });
-        initHydrologyTab(map, function() { return somContext; }, { activateGrhq: activateGrhq });
+        initHydrologyTab(map, function() { return somContext; });
         tabPoc._somTabWired = true;
         // Wire unit toggle once
         ['somUnitGkg', 'somUnitPct'].forEach(function(id) {

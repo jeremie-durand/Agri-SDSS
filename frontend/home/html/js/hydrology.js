@@ -5,6 +5,8 @@ import { awaitsExactOutline } from './vegetation.js';
 
 const RAIN_DAYS = 30;
 const WATER_COLOR = '#0284c7';
+const WATER_PAD_M = 300;
+const METRES_PER_DEGREE = 111320;
 const DRAINAGE_CLASSES = ['Excessif', 'Bon', 'Imparfait', 'Mauvais', 'Très mauvais'];
 const DRAINAGE_MATCH_ORDER = [...DRAINAGE_CLASSES].sort((a, b) => b.length - a.length);
 const DRAINAGE_COLORS = {
@@ -40,10 +42,17 @@ async function postProcess(processId, inputs) {
     return (await r.json()).value;
 }
 
+async function fetchWater(box) {
+    const r = await apiFetch(`/vector-api/postgis/collections/public.grhq_water_union/items?f=geojson&limit=500&bbox=${box.join(',')}`);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+}
+
 function defaultDeps() {
     return {
         postProcess,
-        activateGrhq: () => {},
+        fetchWater,
+        turf: globalThis.turf,
         makeChart: (canvas, config) => new Chart(canvas, config),
         today: () => new Date(),
     };
@@ -64,6 +73,26 @@ export function rainPeriod(today) {
     const day = offset => new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate() - offset))
         .toISOString().slice(0, 10);
     return { start_date: day(RAIN_DAYS), end_date: day(1) };
+}
+
+function _coords(geometry) {
+    const out = [];
+    const walk = c => {
+        if (typeof c[0] === 'number') out.push(c);
+        else c.forEach(walk);
+    };
+    walk(geometry.coordinates);
+    return out;
+}
+
+export function waterBox(geometry, nearestPoint, padM) {
+    const points = [..._coords(geometry), nearestPoint];
+    const lons = points.map(p => p[0]);
+    const lats = points.map(p => p[1]);
+    const [s, n] = [Math.min(...lats), Math.max(...lats)];
+    const padLat = padM / METRES_PER_DEGREE;
+    const padLon = padM / (METRES_PER_DEGREE * Math.cos((s + n) / 2 * Math.PI / 180));
+    return [Math.min(...lons) - padLon, s - padLat, Math.max(...lons) + padLon, n + padLat];
 }
 
 function _dist2(a, b) {
@@ -158,6 +187,49 @@ function drawWaterLine(data) {
         L.circleMarker(from, marker),
         L.circleMarker(to, marker),
     ]).addTo(leafletMap);
+}
+
+function _clipFeature(feature, box, turf) {
+    try {
+        return turf.bboxClip(feature, box);
+    } catch (err) {
+        console.warn('GRHQ water feature skipped:', err);
+        return null;
+    }
+}
+
+export function clipWater(features, box, turf) {
+    return (features || [])
+        .filter(f => f && f.geometry)
+        .map(f => _clipFeature(f, box, turf))
+        .filter(f => f && _coords(f.geometry).length > 0);
+}
+
+function _waterStyle(feature) {
+    const type = feature.geometry.type;
+    if (type === 'Polygon' || type === 'MultiPolygon') {
+        return { stroke: false, fillColor: WATER_COLOR, fillOpacity: 0.3 };
+    }
+    return { color: WATER_COLOR, weight: 1.5, opacity: 0.8 };
+}
+
+function loadWaterNetwork(polygon, nearestPoint) {
+    const token = panelToken;
+    const box = waterBox(polygon, nearestPoint, WATER_PAD_M);
+    deps.fetchWater(box).then(collection => {
+        if (token !== panelToken || !waterLayer) return;
+        const features = (collection && collection.features) || [];
+        if (collection && collection.numberMatched > features.length) {
+            console.warn('GRHQ water skipped: %s of %s features returned', features.length, collection.numberMatched);
+            return;
+        }
+        const clipped = clipWater(features, box, deps.turf);
+        if (clipped.length === 0) return;
+        waterLayer.addLayer(L.geoJSON({ type: 'FeatureCollection', features: clipped }, {
+            style: _waterStyle,
+            interactive: false,
+        }));
+    }).catch(err => console.warn('GRHQ water fetch failed:', err));
 }
 
 function destroyRainChart() {
@@ -269,6 +341,7 @@ function loadWater(section, polygon) {
         _setSectionStatus(null, section);
         section.data = value;
         drawWaterLine(value);
+        loadWaterNetwork(polygon, value.nearest_point);
     }, renderWater);
 }
 
@@ -350,8 +423,6 @@ export function initHydrologyTab(mapInstance, contextGetter, dependencies = {}) 
     leafletMap = mapInstance;
     getContext = contextGetter;
     deps = { ...defaultDeps(), ...dependencies };
-    const grhqButton = el('somHydroGrhq');
-    if (grhqButton) grhqButton.addEventListener('click', () => deps.activateGrhq());
     window.addEventListener('sdss-lang-change', renderAll);
     window.addEventListener('sdss-parcel-outline', onOutlineSettled);
 }

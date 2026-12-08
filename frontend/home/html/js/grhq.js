@@ -19,11 +19,6 @@ export function deselectGrhq() {
     _updateUI();
 }
 
-export async function activateGrhq() {
-    if (_active) return;
-    await _turnOn(false);
-}
-
 function _tL() { return (window.T && window.T[window.lang]) || {}; }
 
 function _updateUI() {
@@ -63,27 +58,21 @@ async function _loadCollections() {
     return _collections;
 }
 
-async function _turnOn(exclusive) {
-    _active = true;
-    if (exclusive && _onActivateCb) _onActivateCb();
-    var btn = document.getElementById('grhqToggle');
-    if (btn) btn.disabled = true;
-    try {
-        await _addLayers();
-    } finally {
-        if (btn) btn.disabled = false;
-    }
-    _updateUI();
-}
-
 async function _toggle() {
-    if (!_active) {
-        await _turnOn(true);
-        return;
+    _active = !_active;
+    if (_active) {
+        if (_onActivateCb) _onActivateCb();
+        var btn = document.getElementById('grhqToggle');
+        if (btn) btn.disabled = true;
+        try {
+            await _addLayers();
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    } else {
+        _layers.forEach(function(l) { map.removeLayer(l); });
+        _layers = [];
     }
-    _active = false;
-    _layers.forEach(function(l) { map.removeLayer(l); });
-    _layers = [];
     _updateUI();
 }
 

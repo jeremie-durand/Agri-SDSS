@@ -192,8 +192,12 @@ sent before the tab is shown, then `water-distance`, `msc-observations` and
 approximate parcel and loading once the exact outline arrives on the open tab,
 a distance draws one dashed line and two markers while `null` draws none and
 says so, late answers for a previous parcel change no text or layer, the GRHQ
-button calls `activateGrhq`, `nearestStationWithData` skips the nearest station
-without values and the tab shows its total and day count out of 30, no station
+water request uses `waterBox` (parcel and nearest point padded by 300 m) and
+`clipWater` cuts a crossing line at the box edge with the vendored turf and
+skips a feature turf cannot clip, no GRHQ request on a `null` distance, a late
+GRHQ answer is not added to the next parcel's line, a truncated answer draws
+no partial network and a failed or empty one keeps the line and distance,
+`nearestStationWithData` skips the nearest station without values and the tab shows its total and day count out of 30, no station
 says so without a chart, `drainageShares` groups by the final drainage word
 (Très mauvais before Mauvais, any case, non-soil classes under Autre), no soil
 class says so, a failed request shows the error on its own section only and

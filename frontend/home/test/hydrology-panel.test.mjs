@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { beforeEach, test } from "node:test";
+import vm from "node:vm";
 
 import {
   flowTileJsonUrl,
@@ -8,6 +10,7 @@ import {
   thresholdLabel,
 } from "../html/js/flowpath.js";
 import {
+  clipWater,
   drainageShares,
   formatDistance,
   initHydrologyTab,
@@ -15,7 +18,19 @@ import {
   rainPeriod,
   resetHydrologyPanel,
   showHydrologyTab,
+  waterBox,
 } from "../html/js/hydrology.js";
+
+function loadTurf() {
+  const source = readFileSync(new URL("../html/js/turf.min.js", import.meta.url), "utf8");
+  const sandbox = {};
+  sandbox.globalThis = sandbox;
+  sandbox.self = sandbox;
+  vm.runInNewContext(source, sandbox);
+  return sandbox.turf;
+}
+
+const turf = loadTurf();
 
 function deferred() {
   let resolve;
@@ -61,7 +76,7 @@ let context;
 let fetchCalls;
 let postCalls;
 let charts;
-let grhqActivations;
+let waterCalls;
 
 function postProcess(processId, inputs) {
   const pending = deferred();
@@ -71,6 +86,12 @@ function postProcess(processId, inputs) {
 
 function postFor(processId, index = 0) {
   return postCalls.filter((call) => call.processId === processId)[index];
+}
+
+function fetchWater(box) {
+  const pending = deferred();
+  waterCalls.push({ box, pending });
+  return pending.promise;
 }
 
 function makeChart(canvas, config) {
@@ -128,7 +149,7 @@ beforeEach(() => {
   fetchCalls = [];
   postCalls = [];
   charts = [];
-  grhqActivations = 0;
+  waterCalls = [];
   context = { collectionId: "bdppad_demo", feature: parcel() };
 
   const T = new Proxy({}, { get: (_target, key) => String(key) });
@@ -163,8 +184,12 @@ beforeEach(() => {
     }),
     polyline: (latlngs, options) => ({ kind: "polyline", latlngs, options }),
     circleMarker: (latlng, options) => ({ kind: "circleMarker", latlng, options }),
+    geoJSON: (data, options) => ({ kind: "geoJSON", data, options }),
     layerGroup: (layers) => ({
       layers,
+      addLayer(layer) {
+        this.layers.push(layer);
+      },
       addTo(map) {
         map.addLayer(this);
         return this;
@@ -177,12 +202,10 @@ beforeEach(() => {
   };
   initFlowpathSection(map, runJob, () => context, { debounceMs: 0 });
   initHydrologyTab(map, () => context, {
-    runJob,
     postProcess,
+    fetchWater,
+    turf,
     makeChart,
-    activateGrhq: () => {
-      grhqActivations += 1;
-    },
     today: () => new Date(2026, 6, 15),
   });
   resetHydrologyPanel();
@@ -192,9 +215,11 @@ test("nothing is sent before the tab is shown", async () => {
   await flush();
   assert.deepEqual(jobCalls, []);
   assert.deepEqual(postCalls, []);
+  assert.deepEqual(waterCalls, []);
   showHydrologyTab();
   await flush();
   assert.deepEqual(jobCalls, []);
+  assert.deepEqual(waterCalls, []);
   assert.deepEqual(postCalls.map((call) => call.processId).sort(), ["msc-observations", "pedo-coverage", "water-distance"]);
 });
 
@@ -614,9 +639,110 @@ test("late answers for a previous parcel change nothing", async () => {
   assert.equal(el("somHydroDrainList").innerHTML, "");
 });
 
-test("the GRHQ button turns the network on", () => {
-  el("somHydroGrhq").dispatch("click");
-  assert.equal(grhqActivations, 1);
+test("the water box covers the parcel and the nearest point plus 300 m", () => {
+  const [w, s, e, n] = waterBox(parcel().geometry, [-71.98, 46.02], 300);
+  const metres = (a, b) => turf.distance(turf.point(a), turf.point(b), { units: "meters" });
+  assert.ok(Math.abs(metres([w, 46.01], [-72.0, 46.01]) - 300) < 5);
+  assert.ok(Math.abs(metres([e, 46.01], [-71.98, 46.01]) - 300) < 5);
+  assert.ok(Math.abs(metres([-71.99, s], [-71.99, 46.0]) - 300) < 5);
+  assert.ok(Math.abs(metres([-71.99, n], [-71.99, 46.02]) - 300) < 5);
+});
+
+test("a feature turf cannot clip is skipped, not the whole answer", () => {
+  const box = [-72, 46, -71.99, 46.01];
+  const point = { type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [-71.995, 46.005] } };
+  const line = { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [[-72.005, 46.005], [-71.995, 46.005]] } };
+  const failing = { bboxClip: (f, b) => { if (f.geometry.type === "Point") throw new Error("geometry Point not supported"); return turf.bboxClip(f, b); } };
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    assert.equal(clipWater([point, line], box, failing).length, 1);
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test("a water line crossing the box ends at its edge", () => {
+  const box = [-72, 46, -71.99, 46.01];
+  const crossing = { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [[-72.005, 46.005], [-71.995, 46.005]] } };
+  const outside = { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [[-73, 47], [-73.1, 47.1]] } };
+  const clipped = clipWater([crossing, outside], box, turf);
+  assert.equal(clipped.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(clipped[0].geometry.coordinates)), [[-72, 46.005], [-71.995, 46.005]]);
+});
+
+async function answerWater(index = 0) {
+  showHydrologyTab();
+  postFor("water-distance", index).pending.resolve(WATER_ANSWER);
+  await flush();
+}
+
+test("the GRHQ water around the parcel is clipped and drawn with the line", async () => {
+  await answerWater();
+  assert.equal(waterCalls.length, 1);
+  const box = waterCalls[0].box;
+  assert.deepEqual(box, waterBox(parcel().geometry, WATER_ANSWER.nearest_point, 300));
+  waterCalls[0].pending.resolve({
+    type: "FeatureCollection",
+    features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [[-73, 46.005], [-71, 46.005]] } }],
+  });
+  await flush();
+  const network = waterLayers()[0].layers.find((l) => l.kind === "geoJSON");
+  const line = JSON.parse(JSON.stringify(network.data.features[0].geometry.coordinates));
+  assert.deepEqual(line, [[box[0], 46.005], [box[2], 46.005]]);
+  resetHydrologyPanel();
+  assert.equal(mapLayers.size, 0);
+});
+
+test("a null distance requests no GRHQ water", async () => {
+  showHydrologyTab();
+  postFor("water-distance").pending.resolve({ distance_m: null, parcel_point: null, nearest_point: null });
+  await flush();
+  assert.deepEqual(waterCalls, []);
+});
+
+test("a late GRHQ answer for a previous parcel is not added to the next parcel's line", async () => {
+  await answerWater();
+  resetHydrologyPanel();
+  context = { collectionId: "bdppad_demo", feature: parcel() };
+  await answerWater(1);
+  waterCalls[0].pending.resolve({
+    type: "FeatureCollection",
+    features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [[-72.0, 46.005], [-71.99, 46.005]] } }],
+  });
+  await flush();
+  assert.equal(waterLayers().length, 1);
+  assert.equal(waterLayers()[0].layers.some((l) => l.kind === "geoJSON"), false);
+});
+
+test("a truncated GRHQ answer draws no partial network", async () => {
+  await answerWater();
+  const warn = console.warn;
+  console.warn = () => {};
+  waterCalls[0].pending.resolve({
+    type: "FeatureCollection",
+    numberMatched: 900,
+    features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [[-72.0, 46.005], [-71.99, 46.005]] } }],
+  });
+  await flush();
+  console.warn = warn;
+  assert.equal(waterLayers()[0].layers.some((l) => l.kind === "geoJSON"), false);
+});
+
+test("a failed or empty GRHQ answer keeps the line and the distance", async () => {
+  await answerWater();
+  waterCalls[0].pending.reject(new Error("HTTP 400"));
+  await flush();
+  const kinds = waterLayers()[0].layers.map((l) => l.kind);
+  assert.deepEqual(kinds, ["polyline", "circleMarker", "circleMarker"]);
+  assert.equal(el("somHydroWaterValue").textContent, "350 m");
+  assert.equal(el("somHydroWaterStatus").textContent, "");
+  resetHydrologyPanel();
+  context = { collectionId: "bdppad_demo", feature: parcel() };
+  await answerWater(1);
+  waterCalls[1].pending.resolve({ type: "FeatureCollection", features: [] });
+  await flush();
+  assert.deepEqual(waterLayers()[0].layers.map((l) => l.kind), ["polyline", "circleMarker", "circleMarker"]);
 });
 
 test("the nearest station without values is skipped", () => {
