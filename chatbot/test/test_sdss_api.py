@@ -431,7 +431,8 @@ def _run_query(
     tool_fns: dict[str, AsyncMock],
     env: dict[str, str] | None = None,
     headers: dict[str, str] | None = None,
-) -> tuple[Response, list]:
+    payload: dict[str, str] | None = None,
+) -> tuple[Response, list[object]]:
     """POST /sdss/query against a scripted LLM; return the response and the
     message list the loop sent to the model."""
     monkeypatch.setenv("ENABLE_AUTH", "false")
@@ -449,18 +450,20 @@ def _run_query(
         patch("sdss_api.AsyncOpenAI", return_value=llm),
         patch.dict("sdss_api._TOOL_FNS", tool_fns),
     ):
-        resp = client.post("/sdss/query", json={"query": "hello"}, headers=headers)
+        resp = client.post(
+            "/sdss/query", json=payload or {"query": "hello"}, headers=headers
+        )
 
     sent = llm.chat.completions.create.await_args.kwargs["messages"]
     return resp, sent
 
 
-def _tool_results(messages: list) -> list[object]:
-    return [
-        json.loads(m["content"])
-        for m in messages
-        if isinstance(m, dict) and m.get("role") == "tool"
-    ]
+def _tool_messages(messages: list[object]) -> list[dict[str, str]]:
+    return [m for m in messages if isinstance(m, dict) and m.get("role") == "tool"]
+
+
+def _tool_results(messages: list[object]) -> list[object]:
+    return [json.loads(m["content"]) for m in _tool_messages(messages)]
 
 
 @pytest.mark.mocked
@@ -476,27 +479,16 @@ def test_sdss_query_returns_fallback_when_tool_rounds_run_out(
     Guards against the loop variable shadowing gettext's `_`, which turned
     this path into a 500.
     """
-    monkeypatch.setenv("ENABLE_AUTH", "false")
-    monkeypatch.setenv("LLM_API_KEY", "test-key")
-    llm = MagicMock()
-    llm.chat.completions.create = AsyncMock(return_value=_tool_call_completion())
-    app = FastAPI()
-    app.include_router(router, prefix="/sdss")
-    client = TestClient(app, raise_server_exceptions=False)
-
-    with (
-        patch("sdss_api._build_process_catalog", new=AsyncMock(return_value="")),
-        patch("sdss_api.AsyncOpenAI", return_value=llm),
-        patch.dict(
-            "sdss_api._TOOL_FNS",
-            {"list_pygeoapi_processes": AsyncMock(return_value=[])},
-        ),
-    ):
-        resp = client.post("/sdss/query", json={"query": "hello", "language": language})
+    resp, sent = _run_query(
+        monkeypatch,
+        [_tool_call_completion()] * 6,
+        {"list_pygeoapi_processes": AsyncMock(return_value=[])},
+        payload={"query": "hello", "language": language},
+    )
 
     assert resp.status_code == 200
     assert expected_fragment in resp.json()["response"]
-    assert llm.chat.completions.create.await_count == 6
+    assert len(_tool_messages(sent)) == 6
 
 
 @pytest.mark.mocked
@@ -515,8 +507,9 @@ def test_malformed_tool_arguments_go_back_to_the_model(monkeypatch):
 
     assert resp.status_code == 200
     assert resp.json()["response"] == "Sorry, let me retry."
-    [result] = _tool_results(sent)
-    assert "error" in result
+    [tool_message] = _tool_messages(sent)
+    assert tool_message["tool_call_id"] == "call-0"
+    assert "error" in json.loads(tool_message["content"])
     execute.assert_not_awaited()
 
 

@@ -52,8 +52,6 @@ def _interpolate(text: str, env: dict[str, str]) -> str:
 
 def _service_env(service: dict[str, Any]) -> dict[str, str]:
     entries = service.get("environment", [])
-    if isinstance(entries, dict):
-        return {name: str(value) for name, value in entries.items()}
     return dict(entry.split("=", 1) for entry in entries if "=" in entry)
 
 
