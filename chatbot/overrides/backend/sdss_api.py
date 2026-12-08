@@ -166,11 +166,13 @@ def _decode_as(value: str, expected: type) -> object:
     """Decode a string the model sent in place of a list or an object.
 
     JSON is tried first, then Python literal syntax (``"['dtm']"``). The
-    original string is returned when neither yields ``expected``.
+    original string is returned when neither yields ``expected`` that can be
+    sent to process-api as JSON (a literal may hold sets, bytes or complex).
     """
     for decode in (json.loads, ast.literal_eval):
         try:
             decoded = decode(value)
+            json.dumps(decoded)
         except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
             continue
         if isinstance(decoded, expected):

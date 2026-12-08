@@ -706,6 +706,10 @@ def test_decode_as_reads_json_and_python_literals(value, expected, decoded):
         ("__import__('os')", list),
         ("[" * 5000, list),
         ("", dict),
+        ("[{'dtm'}]", list),
+        ("[b'dtm']", list),
+        ("[1j]", list),
+        ("{'farm': {'dtm'}}", dict),
     ],
 )
 def test_decode_as_keeps_strings_that_do_not_encode_the_type(value, expected):
