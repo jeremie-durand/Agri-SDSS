@@ -52,7 +52,10 @@ def html_link(href: str, page_url: str, server_url: str) -> str:
     ``href`` is resolved against ``page_url``; it is changed only when it
     lies under ``server_url``, names a process or job route and has no ``f``.
     """
-    target = urlsplit(urljoin(page_url, html.unescape(href)))
+    try:
+        target = urlsplit(urljoin(page_url, html.unescape(href)))
+    except ValueError:
+        return href
     server = urlsplit(server_url)
     prefix = server.path.rstrip("/")
     if (target.scheme, target.netloc) != (server.scheme, server.netloc):

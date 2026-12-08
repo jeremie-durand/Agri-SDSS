@@ -134,6 +134,7 @@ def test_links_to_json_default_routes_gain_f_html(href: str, page: str, expected
         "https://other.example.org/process-api/processes/x",
         "https://agri.example.org/processes/x",
         "mailto:team@example.org",
+        "http://[x",
     ],
 )
 def test_other_links_are_unchanged(href: str):
@@ -193,3 +194,32 @@ def test_relative_links_resolve_against_the_public_page_url():
     served = app.test_client().get("/processes/x?lang=en").get_data(as_text=True)
 
     assert served == '<a href="./x?f=html">X</a><a href="../processes">All</a>'
+
+
+def test_html_page_with_an_unparsable_href_is_served():
+    body = '<script>{"note": "href=\'http://[x\'"}</script><a href="./x">X</a>'
+    app = _linked_app("text/html", body)
+
+    response = app.test_client().get("/processes/x")
+
+    assert response.status_code == 200
+    assert response.get_data(as_text=True) == body.replace('"./x"', '"./x?f=html"')
+
+
+def test_passthrough_answer_is_not_read():
+    app = Flask(__name__)
+
+    @app.get("/processes")
+    def page() -> Response:
+        response = Response(
+            iter([f'<a href="{SERVER_URL}/processes/x">X</a>'.encode()]),
+            content_type="text/html",
+            direct_passthrough=True,
+        )
+        return response
+
+    install_html_link_rule(app, SERVER_URL)
+
+    served = app.test_client().get("/processes").get_data(as_text=True)
+
+    assert served == f'<a href="{SERVER_URL}/processes/x">X</a>'
