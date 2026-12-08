@@ -74,7 +74,8 @@ test-process-api:
 	docker compose run --build --rm process-api pytest process_api/test/ -v
 
 test-chatbot:
-	docker compose run --build --rm chatbot-backend pytest chatbot/test/ -v
+	docker compose run --build --rm \
+		chatbot-backend pytest chatbot/test/ -v --cov --cov-report=term-missing
 
 test-home:
 	docker run --rm -v $(CURDIR)/frontend/home:/home:ro -w /home node:24.22.2-alpine \

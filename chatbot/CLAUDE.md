@@ -162,6 +162,10 @@ test/                        Copied to /app/chatbot/test in the test image
 - Tests import override modules as top-level (`from sdss_api import …`),
   because overrides land at `/app` and `PYTHONPATH=/app`.
 - `asyncio_mode = auto` — async tests need no decorator.
+- `make test-chatbot` reports coverage of the override modules only:
+  `chatbot/.coveragerc`, copied to `/app` in the test stage, lists them, so a
+  new top-level override module must be added there. `sitecustomize.py` stays
+  out: it runs at interpreter start, before coverage begins.
 - Mark every test `@pytest.mark.unit` (pure logic) or `@pytest.mark.mocked`
   (HTTP or LLM replaced with `unittest.mock`/`monkeypatch`). No test may reach
   a live service or a real LLM.

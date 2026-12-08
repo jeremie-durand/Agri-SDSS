@@ -1,0 +1,10 @@
+[run]
+source =
+    sdss_api
+    sdss_main
+    tools_registry
+    public_collections
+    tools
+
+[report]
+show_missing = True
