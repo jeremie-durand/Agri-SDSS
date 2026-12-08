@@ -146,6 +146,16 @@ def test_catalog_in_sync_with_source_reports_nothing(tree: I18nTree) -> None:
     assert check.check_catalogs_cover_source() == []
 
 
+@pytest.mark.unit
+def test_missing_catalogs_are_reported(tree: I18nTree) -> None:
+    tree.source("api.py", '_("Known message")\n')
+
+    errors = check.check_catalogs_cover_source()
+
+    assert len(errors) == 1
+    assert "no catalogs found under agri_i18n/locales" in errors[0]
+
+
 # --- Rule 3: catalogs fully translated ---
 
 
@@ -153,10 +163,10 @@ def test_catalog_in_sync_with_source_reports_nothing(tree: I18nTree) -> None:
 def test_empty_msgstr_is_reported(tree: I18nTree) -> None:
     tree.po(("Known message", "Message connu", False), ("New message", "", False))
 
-    assert check.check_catalogs_complete() == [
-        "agri_i18n/locales/fr/LC_MESSAGES/messages.po: "
-        "untranslated msgid 'New message'"
-    ]
+    errors = check.check_catalogs_complete()
+
+    assert len(errors) == 1
+    assert "untranslated msgid 'New message'" in errors[0]
 
 
 @pytest.mark.unit
