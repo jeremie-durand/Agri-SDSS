@@ -80,8 +80,12 @@ test-home:
 	docker run --rm -v $(CURDIR)/frontend/home:/home:ro -w /home node:24.22.2-alpine \
 		node --experimental-vm-modules --disable-warning=ExperimentalWarning --test 'test/*.test.mjs'
 
+# check.py is an authoring tool kept out of every image, so its tests mount it.
+# REQUIRE_INTEGRATION=1 fails, rather than skips, a test whose artifact is missing.
 test-i18n:
-	docker compose run --build --rm --no-deps process-api pytest agri_i18n/test/ -v
+	docker compose run --build --rm --no-deps -e REQUIRE_INTEGRATION=1 \
+		-v $(CURDIR)/agri_i18n/check.py:/app/agri_i18n/check.py:ro \
+		process-api pytest agri_i18n/test/ -v
 
 # --- i18n catalog authoring -------------------------------------------------
 # Runs inside process-api, whose image already carries Babel as a pygeoapi
