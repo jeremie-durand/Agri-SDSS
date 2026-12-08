@@ -23,7 +23,8 @@ test-repo-consistency:
 	docker compose run --rm --no-deps -T -v $(CURDIR):/repo -w /repo \
 		process-api pytest scripts/test/test_database_pgdata_consistency.py -v -p no:cacheprovider
 	docker compose run --rm --no-deps -T -v $(CURDIR):/repo -w /repo \
-		process-api pytest chatbot/test/test_public_prefixes_consistency.py -v -rs -p no:cacheprovider
+		process-api pytest chatbot/test/test_public_prefixes_consistency.py \
+		chatbot/test/test_compose_urls_consistency.py -v -rs -p no:cacheprovider
 
 test-scripts:
 	docker compose run --rm --no-deps -T -v $(CURDIR):/repo -w /repo \

@@ -130,7 +130,9 @@ test/                        Copied to /app/chatbot/test in the test image
   never hard-code a host or port in an override.
 - Ports must match each target's `expose:` (stac-api 8081, raster-api 8082,
   vector-api 8083, process-api 5000). `test/conftest.py` sets its own values,
-  so tests do not catch a wrong compose URL.
+  so the suite never sees the compose URLs; `make test-repo-consistency`
+  checks them instead (`test_compose_urls_consistency.py`, skipped inside the
+  chatbot image).
 - `nginx.conf` proxies only `/api/*`, `/sdss/*` and three root JSON documents,
   with a 600 s read timeout for LLM loops. `home` nginx mirrors these blocks —
   change both together.
