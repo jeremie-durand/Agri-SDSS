@@ -36,8 +36,8 @@ Record what you find on the way in `openspec/changes/<name>/findings.md`, as soo
 as you find it, so that an interrupted run keeps it. The file has two lists:
 
 - **Open review findings**: reviewer findings about the code of this change that
-  were not fixed during the groups (a `nit`, or what is left after the third
-  review). The wrap-up fixes them before the pull request (step 4.1).
+  are still open after a group's third review. The wrap-up fixes them before the
+  pull request (step 4.1).
 - **Out of scope**: a bug, a weak test or a reviewer finding in code this change
   does not touch.
 
@@ -101,11 +101,12 @@ gitignored and so absent from the diff.
   nothing but Markdown documentation after it.
 - Three reviews per group at most. If the third still has a `blocking` finding,
   stop and ask the developer. If it has none, the group passes.
-- A `nit` never causes another review. Fix it in two cases only: together with
-  a `blocking` or `should-fix` fix when another review follows, which then
-  covers it, or when it corrects a wrong statement in Markdown documentation,
-  which needs no review. Record every other `nit`, and anything left after the
-  third review, under **Open review findings**: step 4.1 fixes them before the
+- Fix every `nit` about this group before committing it, so that its fix lands
+  in the group's own commit. A `nit` that corrects Markdown documentation needs
+  no further review. A `nit` fix in code counts like any other fix: repeat 2.2
+  and review again, within the three-review limit.
+- Record anything still open after the third review under **Open review
+  findings**, naming the task group it belongs to: step 4.1 fixes it before the
   pull request. Record a finding about code outside the change under
   **Out of scope**.
 - A diff that touches only Markdown documentation skips the review.
@@ -152,8 +153,10 @@ When every task is ticked, read `findings.md`, then:
      entries being fixed. Fix its `blocking` and `should-fix` findings about the
      fix and review once more, two reviews at most. A `nit` from these reviews
      is not fixed: it stays open for the pull request.
-   - Commit as in 2.4, for example `fix: address the open review findings`, and
-     remove the fixed entries from `findings.md`.
+   - Commit as in 2.4, one commit per task group the fixes belong to. Its
+     summary says what the fix changes, for example
+     `test: assert the tool_call_id of malformed-argument results`. Remove the
+     fixed entries from `findings.md`.
    - Skip this step when the list is empty.
 2. **Pull request text.** Take the issue number from the `Issue:` line of
    `proposal.md` and list the commits with `git log --oneline develop..HEAD`.
