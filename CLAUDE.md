@@ -87,6 +87,7 @@ make release-notes FROM=v2.1.2 TO=v2.2.0  # GitHub release body by service and t
 make smoke-entrypoints            # Verify every service entrypoint still imports
 make smoke-stac-browser           # Start stac-browser and probe /stac/, its config and bundle
 make smoke-browser-pages          # API HTML pages via home: one CORS header, prefixed links, CSP
+                                  # + 403 on every stac-api write the live OpenAPI lists
 make smoke-catalogs               # Open every listed PostGIS/Parquet/STAC collection and process via home
                                   # (Parquet: 25 spread out plus known heavy requests; ALL=1 walks all)
 make check-materialized           # List large GeoParquet collections whose .duckdb index is missing
@@ -121,7 +122,7 @@ make test-repo-consistency  # Guards the duplicated /cog route, the vector-api m
                             # the chatbot-backend internal URLs (compose services and exposed ports)
                             # and the materialize.py copies (vector-api vs gis-pipeline)
 make test-caddy           # Rate-limit integration tests (hot-reloads Caddyfile.test)
-make test-scripts         # Unit tests of the release notes script (scripts/release_notes.py)
+make test-scripts         # Unit tests of scripts/: release notes and the smoke scripts' pure helpers
 
 # Single test file or test (inside the service container)
 docker compose run --rm stac-api pytest stac_api/test/test_foo.py::test_bar -v

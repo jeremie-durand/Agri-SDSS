@@ -28,7 +28,8 @@ test-repo-consistency:
 
 test-scripts:
 	docker compose run --rm --no-deps -T -v $(CURDIR):/repo -w /repo \
-		process-api pytest scripts/test/test_release_notes.py -v \
+		process-api pytest scripts/test/test_release_notes.py \
+		scripts/test/test_smoke_browser_pages.py -v \
 		-o pythonpath=scripts -p no:cacheprovider
 
 # GitHub release body for the PRs merged between two refs, grouped by service.

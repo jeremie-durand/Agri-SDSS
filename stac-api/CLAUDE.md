@@ -121,6 +121,12 @@ Keep it that way:
   in home nginx, like `/search`. Never loosen the `/stac-api/` block.
 - Anything on the Docker network can still write, so never widen what the app
   role can do in `apply_pgstac_grants.sql` or `entrypoint.sh`.
+- `make smoke-browser-pages` guards this. It probes, through home, every write
+  operation the live OpenAPI (`/stac-api/api`) lists, plus the slash and
+  encoded variants (`/stac-api/collections/`, `/stac-api/%63ollections`,
+  `/stac-api/search/`), and expects 403. It also checks that
+  `POST /stac-api/search` still answers 200. A new write route that an
+  upgrade adds is probed with no change to the script.
 
 ## Testing
 
