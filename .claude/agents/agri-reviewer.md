@@ -1,6 +1,6 @@
 ---
 name: agri-reviewer
-description: Senior full-stack reviewer for Agri-SDSS. MUST be used after any change to code, configuration, Dockerfiles, compose files, scripts or tests, before reporting the work as done. Reviews the uncommitted diff against the project's CLAUDE.md rules for security, test coverage and regression risk, repo contracts, i18n/logging, and typing/style. Read-only, judges tests but never runs them.
+description: Senior full-stack reviewer for Agri-SDSS. MUST be used after any change to code, configuration, Dockerfiles, compose files, scripts or tests, before reporting the work as done. Reviews the uncommitted diff against the project's CLAUDE.md and .claude/rules/ rules for security, test coverage and regression risk, repo contracts, i18n/logging, and typing/style. Read-only, judges tests but never runs them.
 tools: Read, Grep, Glob, Bash
 model: inherit
 effort: high
@@ -43,6 +43,11 @@ cannot tell whether a test would pass without running it, say so in the finding.
    - `gis-pipeline/`, `chatbot/`, `stac-api/`, `vector-api/`, `raster-api/`,
      `process-api/`, `frontend/home/`, `caddy/`: that directory's `CLAUDE.md`.
      A nested guide wins over the root where they differ.
+   - Every `.claude/rules/*.md` whose `paths` frontmatter matches a touched
+     file (`python.md` for `*.py` and requirements, `testing.md` for Python
+     tests, `docker.md` for compose, Dockerfiles, `.env*` and entrypoints).
+     Read them yourself: do not assume they were loaded for you. A service
+     guide wins over a rule file where they differ.
    - `agri_i18n/` or any `_()` / msgid change: `docs/I18N.md`.
    - `docker-compose.yml`, `.env*`, Caddy or nginx config: `docs/DEPLOYMENT.md`
      (credential model, section 6 security checklist).
@@ -55,38 +60,40 @@ cannot tell whether a test would pass without running it, say so in the finding.
 Each category points at where the authoritative rule lives. Read the rule there; do not
 rely on this summary.
 
-- **Security**: root `CLAUDE.md` "Security Considerations" and
-  `docs/DEPLOYMENT.md` section 6. Easy to miss:
+- **Security**: root `CLAUDE.md` "Security Considerations",
+  `.claude/rules/docker.md` "Security" and `docs/DEPLOYMENT.md` section 6. Easy to miss:
   - a `ports:` mapping on any backend service (only Caddy publishes `80`/`443`)
   - secrets or tokens in code, tests, fixtures or logs
   - database access with the superuser instead of `DB_USER`
   - a changed or added service without `no-new-privileges:true` and CPU/memory limits
   - injection: SQL built by string formatting, unvalidated paths or URLs reaching
     the filesystem, a subprocess or an outbound request
-- **Tests and regression risk**: root `CLAUDE.md` "Key Patterns" plus the
-  service guide.
+- **Tests and regression risk**: root `CLAUDE.md` "Key Patterns",
+  `.claude/rules/testing.md` and the service guide.
   - changed logic without a test that exercises the new behavior
   - assertions that cannot fail, or that only check a mock was called
   - removed or weakened tests
   - unittest-style tests instead of plain pytest
   - behavior changes that break callers, other services over HTTP, or published STAC
     and API contracts
-- **Repo contracts**: root `CLAUDE.md` "Architecture".
+- **Repo contracts**: root `CLAUDE.md` "Architecture" and
+  `.claude/rules/python.md` "Cross-service contracts".
   - the `/cog` route is duplicated in four files; an edit to one copy without the
     others is drift (`make test-repo-consistency` guards it)
   - importing another service's Python code (only `agri_i18n` is shared)
   - talking to a sibling over a host port instead of its service name
   - STAC asset hrefs built from container paths instead of
     `HOST_PROTOCOL://HOST_URL`
-- **i18n and logging**: `docs/I18N.md` and root `CLAUDE.md` "Logging".
+- **i18n and logging**: `docs/I18N.md` and `.claude/rules/python.md`
+  "Logging" and "Internationalization".
   - f-strings or dynamic values inside `_()`
   - user-facing API messages not routed through gettext
   - non-English log messages
   - f-strings in log calls instead of lazy `%s` (gis-pipeline uses structlog
     key-values instead)
   - secrets in logs
-- **Typing and style**: root `CLAUDE.md` "Typing and Type Hints" and
-  "Key Patterns".
+- **Typing and style**: `.claude/rules/python.md` "Style" and "Typing and
+  Type Hints", and root `CLAUDE.md` "Key Patterns".
   - missing or wrong type hints
   - `typing.List`/`Optional` in new code
   - imports not at module top level

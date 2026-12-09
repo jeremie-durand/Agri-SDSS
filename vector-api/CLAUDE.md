@@ -360,7 +360,7 @@ The image is `ghcr.io/developmentseed/tipg`, currently Python 3.14. Inside
 
 ## Logging
 
-- Follow the root rule: stdlib `logging`, lazy `%s`. The utility routers do
+- Follow the shared [logging rule](../.claude/rules/python.md#logging): stdlib `logging`, lazy `%s`. The utility routers do
   this. Much of `app.py`, `duckdb_manager.py` and `parquet_router.py` uses
   f-strings in log calls; that is debt, so convert it only on lines you touch.
 - `app.py` calls `logging.basicConfig` at import; do not add another.

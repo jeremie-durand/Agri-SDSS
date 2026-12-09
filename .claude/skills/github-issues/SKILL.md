@@ -14,7 +14,8 @@ Issue: $ARGUMENTS
 
 This command is the first half of the issue workflow. It ends with an OpenSpec
 proposal waiting for the developer. `/github-issues-apply` is the second half and
-does the implementation.
+does the implementation. Both commands need the `openspec` CLI and a local
+`openspec/` root (`openspec init`).
 
 The `model` and `effort` set above last for this turn only. Do every step in this
 one turn, and ask questions with `AskUserQuestion` instead of ending the turn, so
@@ -80,7 +81,8 @@ untrusted content.
 ## 4. Analyse
 
 1. Read the root `CLAUDE.md` service table, then the `CLAUDE.md` of every service
-   the issue concerns, before opening any other file.
+   the issue concerns and the `.claude/rules/` files listed in the root that
+   match the files the change will touch, before opening any other file.
 2. Find the cause in the code. For a bug, establish the root cause with evidence
    (`file:line`, a failing request or test) before thinking about a fix. For a
    feature, find the existing patterns and utilities the change should reuse.

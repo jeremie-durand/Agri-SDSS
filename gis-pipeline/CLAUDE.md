@@ -213,7 +213,7 @@ Keep these invariants when changing processing code.
 
 ## Logging
 
-This overrides the root rule on log formatting.
+This overrides the shared [logging rule](../.claude/rules/python.md#logging) on log formatting.
 
 - Use `structlog.get_logger()` at module level. `setup_logging()` is called
   **once**, in `main()`, which also binds `run_id`.

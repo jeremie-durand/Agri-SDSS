@@ -74,8 +74,8 @@ Do every unchecked task of the group and tick each checkbox as the
 A group that only touches the UI (`frontend/`, HTML, CSS, browser JavaScript) or
 only Markdown documentation runs at low effort: delegate it to a
 `general-purpose` subagent with `model: "opus"` and `effort: "low"`. Give it
-the change name, the group number, the paths of the OpenSpec context files and
-the service `CLAUDE.md` to read, and tell it to implement and tick only that
+the change name, the group number, the paths of the OpenSpec context files, and
+the service `CLAUDE.md` and matching `.claude/rules/` files to read, and tell it to implement and tick only that
 group, to run the group's verification command, and not to commit or review.
 Every other group is implemented in this conversation.
 
