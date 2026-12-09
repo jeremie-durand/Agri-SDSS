@@ -1,16 +1,19 @@
 """Unit tests for SOM ML backend."""
 
+from typing import Any
 from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import pytest
 from processes.som_backend.som_ml_backend import (
+    MIN_IMAGE_ROWS,
     SOMMLBackend,
     _FeatureTransform,
     parse_soil_list,
 )
 from sklearn.ensemble import RandomForestRegressor
+from sklearn.metrics import r2_score
 from sklearn.preprocessing import StandardScaler
 
 
@@ -255,119 +258,20 @@ class TestSOMMLBackendPreprocess:
         assert result.empty
 
 
-# Recorded from _run_scenario before it was split into helpers; see
-# test_run_scenario_output_is_pinned.
-_PINNED_SCENARIO_OUTPUT: dict[str, dict] = {
-    "noise": {
-        "summary": {
-            "n_images_used": 4,
-            "val_r2": -0.34585725674746315,
-            "MAE_log": 0.15446324471099943,
-            "RMSE_log": 0.18342401192306884,
-            "R2_log": 0.08966370640903865,
-            "MAE_lin": 2.306522425180881,
-            "RMSE_lin": 2.6282464555829796,
-            "R2_lin": 0.06788314482788982,
-        },
-        "selected_features": [
-            "BI_mean",
-            "CI_mean",
-            "NDMI_mean",
-            "OMI_mean",
-            "RI_mean",
-            "SI_mean",
-            "EVI_mean",
-            "SAVI_mean",
-            "NDVI_mean",
-            "BSI_mean",
-        ],
-        "smearing_factor": 1.1531308328433383,
-        "production_metrics": {
-            "MAE_log": 0.189079430408382,
-            "RMSE_log": 0.22140528300488677,
-            "R2_log": -0.31215067362016535,
-            "MAE_lin": 2.7809242076367147,
-            "RMSE_lin": 3.2953803142697846,
-            "R2_lin": -0.39754746621314196,
-            "n_rows": 84,
-            "n_fields": 20,
-            "n_folds": 5,
-        },
-        "preds": [
-            (0, 0.8940897138987887),
-            (1, 0.838873221036107),
-            (2, 0.834121935428822),
-            (3, 0.8127582269517006),
-            (4, 0.7700793810962359),
-            (5, 0.8402958681180499),
-            (6, 0.7259610988059731),
-            (7, 0.8453774313940494),
-            (8, 0.8349474793564365),
-            (9, 0.8666332223882314),
-            (10, 0.8096435428890127),
-            (11, 0.824798880356739),
-            (12, 0.7862705818587296),
-            (13, 0.7849009100676699),
-            (14, 0.8797682242993823),
-            (15, 0.8340531378987578),
-            (16, 0.7825693100495303),
-            (17, 0.7464673550287276),
-            (18, 0.7990885068819132),
-            (19, 0.7668512152888435),
-        ],
-        "cv_checksum": 3983.8062962877975,
-        "prod_pred": [0.8931361849026821, 0.7655487965646616, 0.7265510312968867],
-    },
-    "ndvi": {
-        "summary": {
-            "n_images_used": 4,
-            "val_r2": 0.9793018920731473,
-            "MAE_log": 0.02244193114637334,
-            "RMSE_log": 0.02964561106404982,
-            "R2_log": 0.9603633543517822,
-            "MAE_lin": 0.26782077295295564,
-            "RMSE_lin": 0.33957163586837114,
-            "R2_lin": 0.9737957390118066,
-        },
-        "selected_features": ["EVI_mean", "NDVI_mean"],
-        "smearing_factor": 1.0005539506761643,
-        "production_metrics": {
-            "MAE_log": 0.021761362823264255,
-            "RMSE_log": 0.029045143293430286,
-            "R2_log": 0.9700883838558293,
-            "MAE_lin": 0.28907558439655545,
-            "RMSE_lin": 0.35115210989526874,
-            "R2_lin": 0.9799274158990364,
-            "n_rows": 84,
-            "n_fields": 20,
-            "n_folds": 5,
-        },
-        "preds": [
-            (0, 0.8410017133282728),
-            (1, 0.7243292582869959),
-            (2, 0.9545961729667924),
-            (3, 0.8842261342042025),
-            (4, 0.9387818680959928),
-            (5, 0.5245679417849967),
-            (6, 0.8348143060918731),
-            (7, 0.7030011344239953),
-            (8, 0.9904470068620423),
-            (9, 0.6265388511291048),
-            (10, 0.5931988066934926),
-            (11, 0.7042184010772655),
-            (12, 0.7969707015599312),
-            (13, 0.6873979393792495),
-            (14, 0.6753275900093108),
-            (15, 0.8334216153949667),
-            (16, 0.8085186868045067),
-            (17, 0.6903228895327211),
-            (18, 0.5246977111797854),
-            (19, 1.0345256052791052),
-        ],
-        "cv_checksum": 4134.288738881609,
-        "prod_pred": [0.8521688664385744, 0.9183286305626036, 0.6247530393067493],
-    },
-}
+_SCENARIO_FEATURES: list[str] = [
+    "BI_mean",
+    "CI_mean",
+    "NDMI_mean",
+    "OMI_mean",
+    "RI_mean",
+    "SI_mean",
+    "EVI_mean",
+    "SAVI_mean",
+    "NDVI_mean",
+    "BSI_mean",
+    "CAI_mean",
+    "TILL Bon",
+]
 
 
 @pytest.mark.unit
@@ -491,72 +395,177 @@ class TestRunScenarioProductionArtifacts:
         )
         return artifacts, data
 
-    @pytest.mark.parametrize("case", ["noise", "ndvi"])
-    def test_run_scenario_output_is_pinned(self, case: str):
-        """_run_scenario is deterministic (RANDOM_STATE, n_jobs=1): pin its output.
+    def _run_held_out_scenario(
+        self, som_follows_ndvi: bool
+    ) -> tuple[pd.DataFrame, dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
+        """Run S1_spec_soil with the first four fields held out as test_data.
 
-        Values recorded from the code before _run_scenario was split into
-        helpers. "noise" takes the LassoCV fallback (no non-zero coefficient);
-        "ndvi" selects a real feature subset. A refactor must leave them
-        unchanged; a deliberate change to the algorithm, or a
-        scikit-learn/numpy bump that moves them, means re-recording them here
-        and bumping BUNDLE_FORMAT_VERSION if cached bundles become wrong to
-        serve.
+        Returns:
+            (every labelled row, summary, preds, artifacts).
         """
-        expected = _PINNED_SCENARIO_OUTPUT[case]
         backend = SOMMLBackend()
         data, _mlb, _bounds = backend._preprocess(
-            self._make_df(som_follows_ndvi=case == "ndvi")
+            self._make_df(som_follows_ndvi=som_follows_ndvi)
         )
         test_fields = sorted(data["FIELD_ID"].unique())[:4]
         train_data = data[~data["FIELD_ID"].isin(test_fields)].copy()
         test_data = data[data["FIELD_ID"].isin(test_fields)].copy()
-        feats = [
-            "BI_mean",
-            "CI_mean",
-            "NDMI_mean",
-            "OMI_mean",
-            "RI_mean",
-            "SI_mean",
-            "EVI_mean",
-            "SAVI_mean",
-            "NDVI_mean",
-            "BSI_mean",
-            "CAI_mean",
-            "TILL Bon",
-        ]
-
         summary, preds, artifacts = backend._run_scenario(
-            train_data, test_data, feats, "S1_spec_soil"
+            train_data, test_data, _SCENARIO_FEATURES, "S1_spec_soil"
         )
+        return data, summary, preds, artifacts
 
-        assert (summary.pop("scenario"), summary.pop("algo")) == (
+    @pytest.mark.parametrize("case", ["noise", "ndvi"])
+    def test_run_scenario_output_is_consistent(self, case: str):
+        """_run_scenario's outputs agree with each other and with its inputs.
+
+        These checks hold on every CPU. Pinned values do not: the image and
+        feature choices are thresholded float comparisons, and CI runners'
+        rounding flipped them.
+        """
+        data, summary, preds, artifacts = self._run_held_out_scenario(case == "ndvi")
+
+        assert (summary["scenario"], summary["algo"]) == (
             "S1_spec_soil",
             "RandomForest",
         )
-        assert summary == pytest.approx(expected["summary"], rel=1e-9)
-        assert [p["row_id"] for p in preds] == [r for r, _ in expected["preds"]]
-        assert [p["y_pred_log"] for p in preds] == pytest.approx(
-            [y for _, y in expected["preds"]], rel=1e-9
+        n_images = summary["n_images_used"]
+        assert 1 <= n_images <= 5
+        assert [p["row_id"] for p in preds] == list(range(20))
+        production_metrics = artifacts["production_metrics"]
+        assert production_metrics["estimate"] == "grouped_cv"
+        # rf_production: n_images of each of the 16 train fields + all 20 test rows.
+        assert (
+            production_metrics["n_rows"],
+            production_metrics["n_fields"],
+            production_metrics["n_folds"],
+        ) == (16 * n_images + 20, 20, 5)
+        assert set(artifacts["cv_predictions"]) == {
+            (int(field), str(image))
+            for field, image in zip(data["FIELD_ID"], data["Image_ID"])
+        }
+        assert set(artifacts["selected_features"]) <= set(_SCENARIO_FEATURES)
+        assert all(
+            np.isfinite(v)
+            for v in [*summary.values(), *production_metrics.values()]
+            if isinstance(v, float)
         )
-        assert artifacts["selected_features"] == expected["selected_features"]
-        assert artifacts["smearing_factor"] == pytest.approx(
-            expected["smearing_factor"], rel=1e-9
+
+    def test_run_scenario_on_noise_falls_back_and_smears(self):
+        """On noise, LASSO keeps no coefficient, so ten features are kept.
+
+        The wide CV residuals also give a smearing factor well above 1.0
+        (1.08-1.16 for any image count), so a disabled correction shows.
+        """
+        _data, _summary, _preds, artifacts = self._run_held_out_scenario(False)
+
+        assert len(artifacts["selected_features"]) == 10
+        assert 1.03 < artifacts["smearing_factor"] < 1.3
+
+    def test_run_scenario_learns_an_ndvi_signal(self):
+        """When SOM follows NDVI, every stage of _run_scenario recovers it.
+
+        The R² floors sit below the 0.90-0.97 observed whichever image count
+        wins, so CPU rounding cannot fail them, while a broken stage (wrong rows, wrong features,
+        predictions stored under the wrong key) drops them to near zero.
+        """
+        data, summary, _preds, artifacts = self._run_held_out_scenario(True)
+
+        assert "NDVI_mean" in artifacts["selected_features"]
+        assert summary["val_r2"] > 0.8
+        assert summary["R2_log"] > 0.8
+        assert artifacts["production_metrics"]["R2_log"] > 0.8
+        log_som = {
+            (int(field), str(image)): value
+            for field, image, value in zip(
+                data["FIELD_ID"], data["Image_ID"], data["log_SOM"]
+            )
+        }
+        keys = sorted(artifacts["cv_predictions"])
+        assert (
+            r2_score(
+                [log_som[k] for k in keys],
+                [artifacts["cv_predictions"][k] for k in keys],
+            )
+            > 0.8
         )
-        production_metrics = dict(artifacts["production_metrics"])
-        assert production_metrics.pop("estimate") == "grouped_cv"
-        assert production_metrics == pytest.approx(
-            expected["production_metrics"], rel=1e-9
+        assert (
+            r2_score(
+                artifacts["_y_production"],
+                artifacts["rf_production"].predict(artifacts["_x_production"]),
+            )
+            > 0.8
         )
-        # Weighted by sorted key position, so values keyed to the wrong row move it.
-        cv_items = sorted(artifacts["cv_predictions"].items())
-        assert len(cv_items) == 100
-        assert sum((i + 1) * v for i, (_key, v) in enumerate(cv_items)) == (
-            pytest.approx(expected["cv_checksum"], rel=1e-9)
+        assert 0.97 < artifacts["smearing_factor"] < 1.05
+
+    def test_drop_bad_images_removes_images_that_lower_r2(self):
+        """An image whose prefix falls more than DROP_THRESHOLD is dropped."""
+        ranked = pd.DataFrame({"Image_ID": ["a", "b", "c", "d"]})
+        val_results = [
+            {"img_id": "a", "R2_val": 0.50},
+            {"img_id": "b", "R2_val": 0.40},  # -0.10: dropped
+            {"img_id": "c", "R2_val": 0.395},  # -0.005: kept
+            {"img_id": "d", "R2_val": 0.60},
+        ]
+
+        good = SOMMLBackend._drop_bad_images(ranked, val_results)
+
+        assert good["Image_ID"].tolist() == ["a", "c", "d"]
+
+    def test_drop_bad_images_keeps_all_when_every_image_is_bad(self):
+        ranked = pd.DataFrame({"Image_ID": ["a"]})
+        val_results = [{"img_id": "x", "R2_val": 0.9}, {"img_id": "a", "R2_val": 0.1}]
+
+        good = SOMMLBackend._drop_bad_images(ranked, val_results)
+
+        assert good["Image_ID"].tolist() == ["a"]
+
+    def test_rank_images_puts_the_lowest_cv_rmse_first(self):
+        rows = [
+            {"Image_ID": img, "FIELD_ID": float(f), "x": float(f), "log_SOM": 1.0}
+            for img in ("a", "b", "c")
+            for f in range(MIN_IMAGE_ROWS)
+        ]
+        inner_train_df = pd.DataFrame(rows)
+        transform = _FeatureTransform(
+            ["x"],
+            inner_train_df[["x"]].mean(),
+            StandardScaler().fit(inner_train_df[["x"]].values),
+            [0],
         )
-        assert artifacts["rf_production"].predict(
-            artifacts["_x_production"][:3]
-        ).tolist() == pytest.approx(expected["prod_pred"], rel=1e-9)
+
+        with patch.object(SOMMLBackend, "_image_cv_rmse", side_effect=[0.3, 0.1, 0.2]):
+            ranked = SOMMLBackend()._rank_images(inner_train_df, transform, 0.01)
+
+        assert ranked["Image_ID"].tolist() == ["b", "c", "a"]
+
+    def test_best_image_count_takes_the_highest_r2(self):
+        curve = [
+            {"Images_Used": 2, "R2_val": 0.3},
+            {"Images_Used": 3, "R2_val": 0.7},
+            {"Images_Used": 4, "R2_val": 0.5},
+        ]
+
+        assert SOMMLBackend._best_image_count(curve, 4) == (3, 0.7)
+
+    def test_best_image_count_without_a_scored_prefix_uses_every_image(self):
+        n_images, r2 = SOMMLBackend._best_image_count([], 4)
+
+        assert n_images == 4
+        assert np.isnan(r2)
+
+    def test_select_features_falls_back_to_ten_when_lasso_keeps_none(self):
+        """A constant target leaves every LASSO coefficient at zero."""
+        names = [f"f{i}" for i in range(12)]
+        X = np.random.default_rng(0).normal(size=(40, 12))
+
+        _alpha, selected, feat_idx = SOMMLBackend._select_features(
+            X, np.zeros(40), names
+        )
+
+        assert len(selected) == 10
+        assert set(selected) <= set(names)
+        assert feat_idx == [names.index(f) for f in selected]
 
     def test_no_fold_model_sees_a_field_it_predicts(self):
         """Each fold's model is trained only on fields outside that fold.
