@@ -12,6 +12,7 @@ import json
 from typing import Any, Dict
 from unittest.mock import MagicMock, patch
 
+import psycopg
 import pytest
 from processes.backend_utils import LocationType
 from processes.location_utils import (
@@ -222,9 +223,7 @@ class TestGetGeometryFromDb:
                 get_geometry_from_db("999")
 
     def test_db_error_raises(self, mock_db_connection) -> None:
-        import psycopg as _psycopg
-
-        mock_db_connection.__enter__.side_effect = _psycopg.OperationalError(
+        mock_db_connection.__enter__.side_effect = psycopg.OperationalError(
             "conn refused"
         )
         with patch(

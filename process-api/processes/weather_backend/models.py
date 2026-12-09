@@ -4,6 +4,7 @@ Pydantic models for weather-timeseries process input validation and GeoJSON outp
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -46,8 +47,6 @@ class WeatherTimeseriesInput(LocationValidatorMixin):
     @classmethod
     def validate_date_format(cls, v: str) -> str:
         """Ensure dates are valid ISO 8601 (YYYY-MM-DD) strings."""
-        from datetime import date
-
         try:
             date.fromisoformat(v)
         except ValueError as exc:
@@ -69,8 +68,6 @@ class WeatherTimeseriesInput(LocationValidatorMixin):
     @model_validator(mode="after")
     def check_date_order(self) -> "WeatherTimeseriesInput":
         """Ensure start_date <= end_date."""
-        from datetime import date
-
         start = date.fromisoformat(self.start_date)
         end = date.fromisoformat(self.end_date)
         if start > end:

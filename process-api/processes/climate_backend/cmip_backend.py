@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 import requests
+import rioxarray  # noqa: F401  # registers the ds.rio accessor
 import xarray as xr
 import yaml
 from pydap.client import open_url as pydap_open_url
@@ -490,17 +491,6 @@ class CMIPBackend:
             ds = ds.isel({lat_dim: lat_indices, lon_dim: lon_indices})
 
         if polygon_geojson is not None:
-            try:
-                import rioxarray  # noqa: F401
-            except ImportError as exc:
-                logger.error("rioxarray is not installed; polygon clip unavailable")
-                raise ProcessorExecuteError(
-                    _(
-                        "Polygon clipping is not available on this server. "
-                        "Use a bounding box instead, or contact the service "
-                        "administrator."
-                    )
-                ) from exc
             try:
                 ds = (
                     ds.rio.set_spatial_dims(x_dim=lon_dim, y_dim=lat_dim)

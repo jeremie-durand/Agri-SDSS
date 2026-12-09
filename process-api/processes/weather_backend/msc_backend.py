@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+from datetime import date
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import requests
@@ -93,8 +94,6 @@ class MSCObservationsInput(LocationValidatorMixin):
     @classmethod
     def validate_date_format(cls, v: str) -> str:
         """Ensure dates are valid ISO 8601 (YYYY-MM-DD) strings."""
-        from datetime import date
-
         try:
             date.fromisoformat(v)
         except ValueError as exc:
@@ -108,8 +107,6 @@ class MSCObservationsInput(LocationValidatorMixin):
     @model_validator(mode="after")
     def check_date_order(self) -> "MSCObservationsInput":
         """Ensure start_date <= end_date."""
-        from datetime import date
-
         start = date.fromisoformat(self.start_date)
         end = date.fromisoformat(self.end_date)
         if start > end:

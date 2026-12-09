@@ -6,6 +6,7 @@ import fcntl
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
 
 @contextmanager
@@ -18,7 +19,7 @@ def exclusive_file_lock(lock_path: str | os.PathLike[str]) -> Iterator[None]:
     dies, so a killed process never blocks the next one. flock serializes
     processes on one host only; it does not hold across hosts or on NFS.
     """
-    with open(lock_path, "a") as lock_file:
+    with Path(lock_path).open("a") as lock_file:
         fcntl.flock(lock_file, fcntl.LOCK_EX)
         try:
             yield

@@ -46,8 +46,6 @@ def field_level_from_preds(df: pd.DataFrame) -> pd.DataFrame:
 
 def _safe_r2(y_true: Any, y_pred: Any) -> float:
     """Return r2_score, or NaN when fewer than 2 unique true values (undefined)."""
-    import numpy as np
-
     if len(np.unique(y_true)) < 2:
         return float("nan")
     return float(r2_score(y_true, y_pred))
