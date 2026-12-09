@@ -186,6 +186,51 @@ class RawGeoJSON:
     text: str
 
 
+@dataclass(frozen=True, slots=True)
+class _ItemSource:
+    """What every item query of one collection needs: schema and SQL names."""
+
+    collection_id: str
+    schema: ParquetSchemaInfo
+    escaped_path: str
+    table_sql: str
+    geometry_column: str | None
+    escaped_geom_col: str | None
+    id_column: str | None
+    left_out_columns: list[str]
+    star_sql: str
+
+    @property
+    def has_geometry(self) -> bool:
+        """Whether the collection serves a geometry."""
+        return self.schema["has_geometry"]
+
+    def from_sql(self, materialized: bool) -> str:
+        """Return the FROM target: the materialized table or the Parquet file."""
+        if materialized:
+            return self.table_sql
+        return f"read_parquet('{self.escaped_path}')"
+
+
+@dataclass(frozen=True, slots=True)
+class _ItemsPage:
+    """The paging and filter clauses of one items request."""
+
+    limit: int
+    offset: int
+    where_sql: str
+    order_sql: str
+
+
+@dataclass(frozen=True, slots=True)
+class _ItemLookup:
+    """How one item is found: by id column ($1) or by row number (OFFSET)."""
+
+    where_sql: str
+    offset_sql: str
+    params: list[Any] | None
+
+
 def is_binary_type(duckdb_type: str) -> bool:
     """Return True for a DuckDB column type whose values DuckDB returns as bytes.
 
@@ -1072,123 +1117,173 @@ class DuckDBManager:
             FeatureTooLargeError: If the first feature of the page alone holds
                 more than max_page_vertices vertices.
         """
-        parquet_path = self._get_validated_parquet_path(collection_id)
-        path_str = str(parquet_path)
-        escaped_path = self._escape_sql_string(path_str)
-        schema = self.get_parquet_schema(collection_id)
-        has_geometry = schema["has_geometry"]
-        geometry_column = schema["geometry_column"]
-        escaped_geom_col = (
-            self.escape_identifier(geometry_column) if geometry_column else None
+        source = self._item_source(collection_id)
+        page = _ItemsPage(
+            limit=limit,
+            offset=offset,
+            where_sql=self._items_where_sql(source, bbox),
+            order_sql=(
+                f"ORDER BY {self.escape_identifier(source.id_column)}"
+                if source.id_column is not None
+                else ""
+            ),
         )
-        id_column = schema["id_column"]
+        number_matched, rows, columns = self._items_rows(source, page)
+        features = self._rows_to_features(source, rows, columns, offset, raw_geometry)
+        return {
+            "features": features,
+            "numberMatched": number_matched,
+            "numberReturned": len(features),
+        }
 
-        # Build WHERE clause
-        where_clauses = []
-        if bbox and has_geometry:
-            if len(bbox) != 4:
-                raise ValueError(
-                    f"bbox must have exactly 4 values, got {len(bbox)}: {bbox}"
-                )
-            minx, miny, maxx, maxy = bbox
-            where_clauses.append(
-                f"ST_Intersects({escaped_geom_col}, "
-                f"ST_MakeEnvelope({minx}, {miny}, {maxx}, {maxy}))"
+    def _item_source(self, collection_id: str) -> _ItemSource:
+        """Resolve the file, schema and SQL names every item query needs."""
+        parquet_path = self._get_validated_parquet_path(collection_id)
+        escaped_path = self._escape_sql_string(str(parquet_path))
+        schema = self.get_parquet_schema(collection_id)
+        geometry_column = schema["geometry_column"]
+        left_out_columns = self._columns_left_out(schema)
+        return _ItemSource(
+            collection_id=collection_id,
+            schema=schema,
+            escaped_path=escaped_path,
+            table_sql=self.escape_identifier(MATERIALIZED_TABLE_NAME),
+            geometry_column=geometry_column,
+            escaped_geom_col=(
+                self.escape_identifier(geometry_column)
+                if geometry_column is not None
+                else None
+            ),
+            id_column=schema["id_column"],
+            left_out_columns=left_out_columns,
+            star_sql=self._star_sql(left_out_columns),
+        )
+
+    @staticmethod
+    def _items_where_sql(
+        source: _ItemSource, bbox: tuple[float, float, float, float] | None
+    ) -> str:
+        """Return the bbox WHERE clause, empty without a bbox or a geometry."""
+        if not bbox or not source.has_geometry:
+            return ""
+        if len(bbox) != 4:
+            raise ValueError(
+                f"bbox must have exactly 4 values, got {len(bbox)}: {bbox}"
             )
+        minx, miny, maxx, maxy = bbox
+        return (
+            f"WHERE ST_Intersects({source.escaped_geom_col}, "
+            f"ST_MakeEnvelope({minx}, {miny}, {maxx}, {maxy}))"
+        )
 
-        where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
-        order_sql = f"ORDER BY {self.escape_identifier(id_column)}" if id_column else ""
-        binary_columns = self._columns_left_out(schema)
-        star_sql = self._star_sql(binary_columns)
+    @staticmethod
+    def _items_count_sql(
+        source: _ItemSource, page: _ItemsPage, materialized: bool
+    ) -> str:
+        """Return the query counting the items the page's filter matches."""
+        return f"SELECT COUNT(*) FROM {source.from_sql(materialized)} {page.where_sql}"
 
-        def count_query(materialized: bool) -> str:
-            from_sql = (
-                self.escape_identifier(MATERIALIZED_TABLE_NAME)
+    def _items_select_sql(
+        self,
+        source: _ItemSource,
+        page: _ItemsPage,
+        materialized: bool,
+        page_limit: int,
+        vertices_only: bool = False,
+    ) -> str:
+        """Return the page query, paged by row position when the id allows it."""
+        position_column = "rowid" if materialized else "file_row_number"
+        if source.id_column is None or not self._can_page_by_position(
+            source.schema, position_column, source.collection_id
+        ):
+            return self._offset_select_sql(
+                source, page, materialized, page_limit, vertices_only
+            )
+        return self._position_paged_select_sql(
+            from_sql=(
+                source.table_sql
                 if materialized
-                else f"read_parquet('{escaped_path}')"
-            )
-            return f"SELECT COUNT(*) FROM {from_sql} {where_sql}"
-
-        def build(
-            materialized: bool, page_limit: int, vertices_only: bool = False
-        ) -> str:
-            from_sql = (
-                self.escape_identifier(MATERIALIZED_TABLE_NAME)
+                else f"read_parquet('{source.escaped_path}', file_row_number = true)"
+            ),
+            position_column=position_column,
+            excluded_columns=(
+                source.left_out_columns
                 if materialized
-                else f"read_parquet('{escaped_path}')"
+                else [*source.left_out_columns, position_column]
+            ),
+            escaped_id_col=self.escape_identifier(source.id_column),
+            escaped_geom_col=source.escaped_geom_col if source.has_geometry else None,
+            where_sql=page.where_sql,
+            limit=page_limit,
+            offset=page.offset,
+            vertices_only=vertices_only,
+        )
+
+    def _offset_select_sql(
+        self,
+        source: _ItemSource,
+        page: _ItemsPage,
+        materialized: bool,
+        page_limit: int,
+        vertices_only: bool,
+    ) -> str:
+        """Return the single-statement page query (ORDER BY id, LIMIT, OFFSET)."""
+        if vertices_only:
+            select_sql = self._vertices_sql(source.escaped_geom_col)
+        elif source.has_geometry:
+            select_sql = (
+                f"{source.star_sql}, "
+                f"ST_AsGeoJSON({source.escaped_geom_col}) as __geojson__"
             )
-            position_column = "rowid" if materialized else "file_row_number"
-            if id_column is not None and self._can_page_by_position(
-                schema, position_column, collection_id
-            ):
-                select_sql = self._position_paged_select_sql(
-                    from_sql=(
-                        from_sql
-                        if materialized
-                        else f"read_parquet('{escaped_path}', file_row_number = true)"
-                    ),
-                    position_column=position_column,
-                    excluded_columns=(
-                        binary_columns
-                        if materialized
-                        else [*binary_columns, position_column]
-                    ),
-                    escaped_id_col=self.escape_identifier(id_column),
-                    escaped_geom_col=escaped_geom_col if has_geometry else None,
-                    where_sql=where_sql,
-                    limit=page_limit,
-                    offset=offset,
-                    vertices_only=vertices_only,
-                )
-            elif vertices_only:
-                select_sql = f"""
-                    SELECT {self._vertices_sql(escaped_geom_col)}
-                    FROM {from_sql}
-                    {where_sql}
-                    {order_sql}
-                    LIMIT {page_limit} OFFSET {offset}
-                """
-            elif has_geometry:
-                select_sql = f"""
-                    SELECT {star_sql}, ST_AsGeoJSON({escaped_geom_col}) as __geojson__
-                    FROM {from_sql}
-                    {where_sql}
-                    {order_sql}
-                    LIMIT {page_limit} OFFSET {offset}
-                """
-            else:
-                select_sql = f"""
-                    SELECT {star_sql}
-                    FROM {from_sql}
-                    {where_sql}
-                    {order_sql}
-                    LIMIT {page_limit} OFFSET {offset}
-                """
-            return select_sql
+        else:
+            select_sql = source.star_sql
+        return f"""
+            SELECT {select_sql}
+            FROM {source.from_sql(materialized)}
+            {page.where_sql}
+            {page.order_sql}
+            LIMIT {page_limit} OFFSET {page.offset}
+        """
 
-        def run_page(
-            materialized: bool,
-            fetchone: Callable[[str], tuple | None],
-            fetchall: Callable[[str], tuple[list[tuple], list[str]]],
-        ) -> tuple[int, list[tuple], list[str]]:
-            """Count, size the page within the vertex budget, then fetch it."""
-            matched_query = count_query(materialized)
-            matched = self._count_from(fetchone(matched_query), matched_query)
-            page_limit = limit
-            if has_geometry:
-                sizes, _ = fetchall(build(materialized, limit, vertices_only=True))
-                if not sizes:
-                    return matched, [], []
-                page_limit = self._page_size_within_budget(
-                    collection_id, [row[0] for row in sizes]
+    def _run_items_page(
+        self,
+        source: _ItemSource,
+        page: _ItemsPage,
+        materialized: bool,
+        fetchone: Callable[[str], tuple | None],
+        fetchall: Callable[[str], tuple[list[tuple], list[str]]],
+    ) -> tuple[int, list[tuple], list[str]]:
+        """Count, size the page within the vertex budget, then fetch it."""
+        matched_query = self._items_count_sql(source, page, materialized)
+        matched = self._count_from(fetchone(matched_query), matched_query)
+        page_limit = page.limit
+        if source.has_geometry:
+            sizes, _ = fetchall(
+                self._items_select_sql(
+                    source, page, materialized, page.limit, vertices_only=True
                 )
-            rows, row_columns = fetchall(build(materialized, page_limit))
-            return matched, rows, row_columns
+            )
+            if not sizes:
+                return matched, [], []
+            page_limit = self._page_size_within_budget(
+                source.collection_id, [row[0] for row in sizes]
+            )
+        rows, row_columns = fetchall(
+            self._items_select_sql(source, page, materialized, page_limit)
+        )
+        return matched, rows, row_columns
 
-        page = (
+    def _items_rows(
+        self, source: _ItemSource, page: _ItemsPage
+    ) -> tuple[int, list[tuple], list[str]]:
+        """Run the page on the .duckdb file, or on the raw Parquet without one."""
+        collection_id = source.collection_id
+        found = (
             self._run_materialized(
                 collection_id,
-                lambda conn: run_page(
+                lambda conn: self._run_items_page(
+                    source,
+                    page,
                     True,
                     lambda query: self._fetchone_unlocked(conn, query),
                     lambda query: self._fetchall_unlocked(conn, query),
@@ -1197,42 +1292,47 @@ class DuckDBManager:
             if (self.data_dir / f"{collection_id}.duckdb").exists()
             else None
         )
-        if page is None:
-            self._warn_if_large_raw_parquet(collection_id, has_geometry)
-            number_matched, result, columns = run_page(
-                False, self._fetchone, self._fetchall
-            )
-        else:
-            number_matched, result, columns = page
+        if found is not None:
+            return found
+        self._warn_if_large_raw_parquet(collection_id, source.has_geometry)
+        return self._run_items_page(source, page, False, self._fetchone, self._fetchall)
 
-        # Convert to GeoJSON features
-        features = []
-        for i, row in enumerate(result):
+    def _rows_to_features(
+        self,
+        source: _ItemSource,
+        rows: list[tuple],
+        columns: list[str],
+        offset: int,
+        raw_geometry: bool,
+    ) -> list[dict[str, Any]]:
+        """Turn page rows into features, numbered from offset without an id column."""
+        features: list[dict[str, Any]] = []
+        for index, row in enumerate(rows):
             row_dict = dict(zip(columns, row))
-
-            # Extract geometry
-            geometry = self._extract_geometry_from_row(
-                row_dict, has_geometry, geometry_column, raw_geometry
+            feature_id = (
+                row_dict[source.id_column]
+                if source.id_column is not None and source.id_column in row_dict
+                else offset + index + 1
             )
+            features.append(self._feature(source, row_dict, feature_id, raw_geometry))
+        return features
 
-            # Determine feature ID
-            if id_column and id_column in row_dict:
-                feature_id = row_dict[id_column]
-            else:
-                feature_id = offset + i + 1
-
-            feature = {
-                "type": "Feature",
-                "id": feature_id,
-                "geometry": geometry,
-                "properties": row_dict,
-            }
-            features.append(feature)
-
+    def _feature(
+        self,
+        source: _ItemSource,
+        row_dict: dict[str, Any],
+        feature_id: Any,
+        raw_geometry: bool,
+    ) -> dict[str, Any]:
+        """Build one GeoJSON feature, its geometry taken out of the row."""
+        geometry = self._extract_geometry_from_row(
+            row_dict, source.has_geometry, source.geometry_column, raw_geometry
+        )
         return {
-            "features": features,
-            "numberMatched": number_matched,
-            "numberReturned": len(features),
+            "type": "Feature",
+            "id": feature_id,
+            "geometry": geometry,
+            "properties": row_dict,
         }
 
     def get_item_by_id(
@@ -1254,101 +1354,105 @@ class DuckDBManager:
         """
         if item_id is None:
             return None
-
-        parquet_path = self._get_validated_parquet_path(collection_id)
-        path_str = str(parquet_path)
-        escaped_path = self._escape_sql_string(path_str)
-        schema = self.get_parquet_schema(collection_id)
-        has_geometry = schema["has_geometry"]
-        geometry_column = schema["geometry_column"]
-        escaped_geom_col = (
-            self.escape_identifier(geometry_column) if geometry_column else None
-        )
-        id_column = schema["id_column"]
-
-        if id_column:
-            # Parameterized to prevent SQL injection
-            where_sql = f"WHERE {self.escape_identifier(id_column)} = $1"
-            offset_sql = ""
-            params: list | None = [item_id]
-        else:
-            # Fall back to row number (1-indexed)
-            try:
-                row_num = int(item_id)
-            except ValueError:
-                return None
-            where_sql = ""
-            offset_sql = f"OFFSET {row_num - 1}"
-            params = None
-        geojson_sql = (
-            f", ST_AsGeoJSON({escaped_geom_col}) as __geojson__" if has_geometry else ""
-        )
-        star_sql = self._star_sql(self._columns_left_out(schema))
-
-        def build(materialized: bool, vertices_only: bool = False) -> str:
-            from_sql = (
-                self.escape_identifier(MATERIALIZED_TABLE_NAME)
-                if materialized
-                else f"read_parquet('{escaped_path}')"
-            )
-            select_sql = (
-                self._vertices_sql(escaped_geom_col)
-                if vertices_only
-                else f"{star_sql}{geojson_sql}"
-            )
-            return f"""
-                SELECT {select_sql}
-                FROM {from_sql}
-                {where_sql}
-                LIMIT 1 {offset_sql}
-            """
-
-        def run_item(
-            materialized: bool,
-            fetchall: Callable[[str, list | None], tuple[list[tuple], list[str]]],
-        ) -> tuple[list[tuple], list[str]]:
-            """Size the item within the vertex budget, then fetch it."""
-            if has_geometry:
-                sizes, _ = fetchall(build(materialized, vertices_only=True), params)
-                self._page_size_within_budget(collection_id, [row[0] for row in sizes])
-            return fetchall(build(materialized), params)
-
+        source = self._item_source(collection_id)
+        lookup = self._item_lookup(source, item_id)
+        if lookup is None:
+            return None
         try:
-            found = self._run_materialized(
-                collection_id,
-                lambda conn: run_item(
-                    True,
-                    lambda query, query_params: self._fetchall_unlocked(
-                        conn, query, query_params
-                    ),
-                ),
-            )
-            if found is None:
-                self._warn_if_large_raw_parquet(collection_id, has_geometry)
-                found = run_item(False, self._fetchall)
-            rows, columns = found
+            rows, columns = self._fetch_item(source, lookup)
         except duckdb.Error as e:
             logger.warning(
                 "Error querying item %s from %s: %s", item_id, collection_id, e
             )
             return None
-
         if not rows:
             return None
+        return self._feature(source, dict(zip(columns, rows[0])), item_id, raw_geometry)
 
-        row_dict = dict(zip(columns, rows[0]))
+    def _item_lookup(self, source: _ItemSource, item_id: Any) -> _ItemLookup | None:
+        """Match the id column, or the 1-based row number without one.
 
-        # Extract geometry
-        geometry = self._extract_geometry_from_row(
-            row_dict, has_geometry, geometry_column, raw_geometry
+        Returns None for a non-numeric item_id in a collection without an id
+        column.
+        """
+        if source.id_column is not None:
+            return _ItemLookup(
+                where_sql=f"WHERE {self.escape_identifier(source.id_column)} = $1",
+                offset_sql="",
+                params=[item_id],
+            )
+        try:
+            row_num = int(item_id)
+        except ValueError:
+            return None
+        return _ItemLookup(
+            where_sql="", offset_sql=f"OFFSET {row_num - 1}", params=None
         )
 
-        return {
-            "type": "Feature",
-            "id": item_id,
-            "geometry": geometry,
-            "properties": row_dict,
-        }
+    def _item_select_sql(
+        self,
+        source: _ItemSource,
+        lookup: _ItemLookup,
+        materialized: bool,
+        vertices_only: bool = False,
+    ) -> str:
+        """Return the single-item query, or its vertex-count sizing query."""
+        geojson_sql = (
+            f", ST_AsGeoJSON({source.escaped_geom_col}) as __geojson__"
+            if source.has_geometry
+            else ""
+        )
+        select_sql = (
+            self._vertices_sql(source.escaped_geom_col)
+            if vertices_only
+            else f"{source.star_sql}{geojson_sql}"
+        )
+        return f"""
+            SELECT {select_sql}
+            FROM {source.from_sql(materialized)}
+            {lookup.where_sql}
+            LIMIT 1 {lookup.offset_sql}
+        """
+
+    def _run_item(
+        self,
+        source: _ItemSource,
+        lookup: _ItemLookup,
+        materialized: bool,
+        fetchall: Callable[[str, list[Any] | None], tuple[list[tuple], list[str]]],
+    ) -> tuple[list[tuple], list[str]]:
+        """Size the item within the vertex budget, then fetch it."""
+        if source.has_geometry:
+            sizes, _ = fetchall(
+                self._item_select_sql(source, lookup, materialized, vertices_only=True),
+                lookup.params,
+            )
+            self._page_size_within_budget(
+                source.collection_id, [row[0] for row in sizes]
+            )
+        return fetchall(
+            self._item_select_sql(source, lookup, materialized), lookup.params
+        )
+
+    def _fetch_item(
+        self, source: _ItemSource, lookup: _ItemLookup
+    ) -> tuple[list[tuple], list[str]]:
+        """Fetch the item from the .duckdb file, or from the raw Parquet."""
+        found = self._run_materialized(
+            source.collection_id,
+            lambda conn: self._run_item(
+                source,
+                lookup,
+                True,
+                lambda query, query_params: self._fetchall_unlocked(
+                    conn, query, query_params
+                ),
+            ),
+        )
+        if found is not None:
+            return found
+        self._warn_if_large_raw_parquet(source.collection_id, source.has_geometry)
+        return self._run_item(source, lookup, False, self._fetchall)
 
 
 # ---------------------------------------------------------------------------

@@ -1,5 +1,8 @@
 """Unit tests for DuckDBManager's materialized-collection query routing."""
 
+from unittest.mock import patch
+
+import duckdb
 import geopandas as gpd
 import pytest
 from shapely.geometry import Point
@@ -111,6 +114,40 @@ def test_get_item_by_id_row_offset_fallback_uses_materialized_table(
 
     assert feature is not None
     assert feature["properties"]["name"] == "Feature B"
+
+
+def test_get_item_by_id_non_numeric_id_without_id_column_returns_none(
+    tmp_path, sample_geoparquet_no_id_path
+):
+    """Without an id column the id is a row number, so "abc" matches nothing."""
+    manager = DuckDBManager(data_dir=str(tmp_path))
+    feature = manager.get_item_by_id("no_id_collection", "abc")
+    manager.close()
+
+    assert feature is None
+
+
+@pytest.mark.mocked
+def test_get_item_by_id_duckdb_error_returns_none(
+    tmp_path, sample_geoparquet_path, caplog
+):
+    """A DuckDB error while fetching the item is logged and answers None."""
+    manager = DuckDBManager(data_dir=str(tmp_path))
+    manager.get_parquet_schema("test_collection")
+    with patch.object(manager, "_fetchall", side_effect=duckdb.Error("broken")):
+        feature = manager.get_item_by_id("test_collection", 1)
+    manager.close()
+
+    assert feature is None
+    assert "Error querying item 1 from test_collection: broken" in caplog.text
+
+
+def test_query_items_rejects_bbox_without_four_values(tmp_path, sample_geoparquet_path):
+    """The manager refuses a bbox the router would not have parsed."""
+    manager = DuckDBManager(data_dir=str(tmp_path))
+    with pytest.raises(ValueError, match="exactly 4 values"):
+        manager.query_items("test_collection", bbox=(-74.0, 45.0, -73.0))
+    manager.close()
 
 
 def test_materialized_connection_open_failure_is_cached_not_retried(
