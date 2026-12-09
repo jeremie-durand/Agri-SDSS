@@ -121,8 +121,8 @@ Keep it that way:
 
 | Marker | File | What it needs |
 | --- | --- | --- |
-| `unit` | `test_stac_app_routes.py`, `test_conftest_behaviour.py`, `test_support.py` | nothing live |
-| `integration` | `test_stac_integration.py` | the **real** pgstac database |
+| `unit` | `test_stac_app_routes.py`, `test_conftest_behaviour.py`, `test_support.py`, `test_stac_conformance.py` (helpers) | nothing live |
+| `integration` | `test_stac_integration.py`, `test_stac_conformance.py` | the **real** pgstac database |
 
 - Integration tests run against the same database the stack serves. They
   create `test-integration-*-<suffix>` collections with items, then clean up
@@ -140,5 +140,16 @@ Keep it that way:
   `make test-stac-api` sets so CI never passes on skipped integration tests.
   Any other startup failure fails the run on purpose.
 - Use `unique_suffix` for every id a test creates, so runs never collide.
+- `test_stac_conformance.py` runs the pinned `stac-api-validator` once per
+  conformance class the landing page advertises, on a seeded
+  `test-conformance-<suffix>` collection. The validator runs against
+  `create_app()` served in-process with no root path, because the container's
+  `--root-path` self-links do not resolve on the internal URL. After an
+  upgrade, a new validator error is fixed, or listed in `KNOWN_NONCONFORMANT`
+  as a pattern with its reason. A listed pattern that no longer matches fails
+  the test, so remove it. The docstring of `VALIDATOR_CLASSES` says why
+  `filter` and `item-search#query` are not run through the validator. The
+  classes clients rely on (`REQUIRED_URI_SUFFIXES`) must stay advertised, so
+  an upgrade that drops one fails instead of skipping its checks.
 - There is no i18n: stac-fastapi errors are English, and this service is not
   wired to `agri_i18n`.
