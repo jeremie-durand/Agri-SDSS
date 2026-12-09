@@ -3,9 +3,10 @@
 # SPDX-FileCopyrightText: 2026 Jérémie Durand
 """SOM image-level ML backend.
 
-Wraps the RandomForest SOM prediction pipeline (originally machine_learning_image_level.py
-by Hamed Etezadi, updated to Jadid-30Jan2026 algorithm) as a callable class. Accepts a
-pre-loaded feature DataFrame and returns JSON-serialisable prediction and metric dicts.
+Wraps the RandomForest SOM prediction pipeline (originally
+machine_learning_image_level.py by Hamed Etezadi, updated to Jadid-30Jan2026
+algorithm) as a callable class. Accepts a pre-loaded feature DataFrame and returns
+JSON-serialisable prediction and metric dicts.
 """
 
 from __future__ import annotations
@@ -748,9 +749,9 @@ class SOMMLBackend:
         filter left out of production_data. No returned value therefore comes
         from a RandomForest that saw any image of its field.
 
-        The preprocessing is not re-fitted per fold: the transform's scaler,
-        feature subset and column means, and the image selection, come from the whole training split,
-        which includes the train_data fields being held out. The estimate is
+        The preprocessing is not re-fitted per fold: the transform (scaler,
+        feature subset, column means) and the image selection are fitted on
+        train_data, which includes the fields being held out. The estimate is
         therefore field-independent for the RandomForest but not for feature
         and image selection, and may be slightly optimistic.
 
