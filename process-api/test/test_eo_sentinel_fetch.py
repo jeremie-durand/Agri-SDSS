@@ -78,7 +78,7 @@ def _bands_with_ranges(*ranges: tuple[float, float]) -> list[dict[str, Any]]:
     ]
 
 
-def _write_sentinel_test_raster(path: str) -> None:
+def _write_sentinel_test_raster(path: str | Path) -> None:
     """Write a small single-band float32 GeoTIFF readable by ``_extract_cog_stats``."""
     array = np.asarray([[0.1, 0.2], [0.3, 0.4]], dtype="float32")
     transform = from_origin(-73.5, 45.6, 0.1, 0.1)
@@ -176,7 +176,7 @@ def processor_instance(tmp_path: Path) -> SentinelFetchProcessor:
     """A SentinelFetchProcessor writing to tmp_path, never to the real /data
     mount that `docker compose run process-api` binds."""
     instance = SentinelFetchProcessor({"name": "sentinel-fetch"})
-    instance.output_dir = str(tmp_path)
+    instance.output_dir = tmp_path
     return instance
 
 
@@ -280,7 +280,7 @@ def test_process_outputs_defined():
 def test_processor_initialization() -> None:
     """Test processor initializes correctly."""
     processor = SentinelFetchProcessor({"name": "sentinel-fetch"})
-    assert processor.output_dir == "/data"
+    assert processor.output_dir == Path("/data")
     assert hasattr(processor, "execute")
 
 
@@ -544,7 +544,7 @@ def test_convert_to_cog_success(processor_instance, tmp_path):
     input_file.touch()
 
     with patch("subprocess.run", side_effect=_fake_gdalwarp):
-        processor_instance._convert_to_cog(str(input_file), str(output_file))
+        processor_instance._convert_to_cog(input_file, output_file)
 
     assert output_file.read_bytes() == b"complete"
 
@@ -564,7 +564,7 @@ def test_convert_to_cog_failure(processor_instance, tmp_path):
             ProcessorExecuteError,
             match="Could not convert the raster to Cloud Optimized GeoTIFF",
         ) as excinfo:
-            processor_instance._convert_to_cog(str(input_file), str(output_file))
+            processor_instance._convert_to_cog(input_file, output_file)
 
     assert "GDAL error: invalid file" not in str(
         excinfo.value
@@ -593,7 +593,7 @@ def test_convert_to_cog_exposes_the_cog_only_once_complete(
         return _fake_gdalwarp(cmd, **kwargs)
 
     with patch("subprocess.run", side_effect=gdalwarp):
-        processor_instance._convert_to_cog(str(tmp_path / "in.tif"), str(output_file))
+        processor_instance._convert_to_cog(tmp_path / "in.tif", output_file)
 
     assert seen["output_path"] != str(output_file)
     assert not seen["output_path"].endswith(".tif")
@@ -614,9 +614,7 @@ def test_convert_to_cog_removes_partial_file_on_gdal_failure(
 
     with patch("subprocess.run", side_effect=failing_gdalwarp):
         with pytest.raises(ProcessorExecuteError):
-            processor_instance._convert_to_cog(
-                str(tmp_path / "in.tif"), str(output_file)
-            )
+            processor_instance._convert_to_cog(tmp_path / "in.tif", output_file)
 
     assert os.listdir(tmp_path) == []
 
@@ -634,9 +632,7 @@ def test_convert_to_cog_removes_partial_file_when_gdal_cannot_run(
 
     with patch("subprocess.run", side_effect=crashing_gdalwarp):
         with pytest.raises(OSError):
-            processor_instance._convert_to_cog(
-                str(tmp_path / "in.tif"), str(output_file)
-            )
+            processor_instance._convert_to_cog(tmp_path / "in.tif", output_file)
 
     assert os.listdir(tmp_path) == []
 
@@ -647,7 +643,7 @@ def test_convert_to_cog_with_real_gdalwarp_yields_a_cog(processor_instance, tmp_
     _write_sentinel_test_raster(str(source))
     output_file = tmp_path / "sentinel2_geom_x_ndvi.tif"
 
-    processor_instance._convert_to_cog(str(source), str(output_file))
+    processor_instance._convert_to_cog(source, output_file)
 
     with rasterio.open(output_file) as src:
         assert src.driver == "GTiff"
@@ -664,7 +660,7 @@ def test_convert_to_cog_overwrites_a_leftover_partial_file(
     output_file = tmp_path / "sentinel2_geom_x_ndvi.tif"
     (tmp_path / "sentinel2_geom_x_ndvi.tif.partial").write_bytes(b"not a tiff")
 
-    processor_instance._convert_to_cog(str(source), str(output_file))
+    processor_instance._convert_to_cog(source, output_file)
 
     with rasterio.open(output_file) as src:
         assert src.read(1).ravel().tolist() == pytest.approx([0.1, 0.2, 0.3, 0.4])
@@ -696,7 +692,7 @@ def test_worker_killed_mid_write_leaves_no_cog_and_next_call_rebuilds(
     with patch("subprocess.run", side_effect=gdalwarp_until_killed):
         worker = context.Process(
             target=processor_instance._convert_to_cog,
-            args=(str(source), str(output_file)),
+            args=(source, output_file),
         )
         worker.start()
     try:
@@ -710,7 +706,7 @@ def test_worker_killed_mid_write_leaves_no_cog_and_next_call_rebuilds(
     assert worker.exitcode == -signal.SIGKILL
     assert os.listdir(output_dir) == ["sentinel2_geom_x_ndvi.tif.partial"]
 
-    processor_instance._convert_to_cog(str(source), str(output_file))
+    processor_instance._convert_to_cog(source, output_file)
 
     with rasterio.open(output_file) as src:
         assert src.read(1).ravel().tolist() == pytest.approx([0.1, 0.2, 0.3, 0.4])
@@ -790,7 +786,7 @@ def test_build_bands_adds_statistics_and_follows_the_cog_band_count(
 
 
 def test_product_asset_has_bands_and_no_legacy_fields(processor_instance, tmp_path):
-    cog_path = str(tmp_path / "ndvi.tif")
+    cog_path = tmp_path / "ndvi.tif"
     _write_sentinel_test_raster(cog_path)
 
     asset = processor_instance._product_asset("ndvi", cog_path)
@@ -806,7 +802,7 @@ def test_product_asset_has_bands_and_no_legacy_fields(processor_instance, tmp_pa
 def test_render_params_of_a_real_cog_rescale_to_its_value_range(
     processor_instance, tmp_path
 ):
-    cog_path = str(tmp_path / "ndvi.tif")
+    cog_path = tmp_path / "ndvi.tif"
     _write_sentinel_test_raster(cog_path)
 
     bidx, rescale = processor_instance._render_params(
@@ -843,7 +839,7 @@ def test_create_stac_item_structure(
         temporal_extent=valid_temporal_extent,
         assets=assets,
         cloud_cover_max=20,
-        marker_path=str(tmp_path / "test_item.stac.json"),
+        marker_path=tmp_path / "test_item.stac.json",
     )
 
     assert item["type"] == "Feature"
@@ -881,7 +877,7 @@ def test_create_stac_item_records_cloud_mask(
         temporal_extent=valid_temporal_extent,
         assets=_make_assets(("ndvi",)),
         cloud_cover_max=20,
-        marker_path=str(tmp_path / "test_item.stac.json"),
+        marker_path=tmp_path / "test_item.stac.json",
         cloud_mask=cloud_mask,
     )
 
@@ -902,7 +898,7 @@ def test_create_stac_item_temporal_properties(
         temporal_extent=temporal_extent,
         assets={},
         cloud_cover_max=20,
-        marker_path=str(tmp_path / "test_item.stac.json"),
+        marker_path=tmp_path / "test_item.stac.json",
     )
 
     assert "start_datetime" in item["properties"]
@@ -922,7 +918,7 @@ def test_create_stac_item_stac_extensions(
         temporal_extent=["2024-06-01", "2024-08-31"],
         assets={},
         cloud_cover_max=20,
-        marker_path=str(tmp_path / "test_ext.stac.json"),
+        marker_path=tmp_path / "test_ext.stac.json",
     )
 
     assert item["stac_extensions"] == [
@@ -944,7 +940,7 @@ def test_create_stac_item_declares_eo_when_a_band_has_a_common_name(
         temporal_extent=["2024-06-01", "2024-08-31"],
         assets=assets,
         cloud_cover_max=20,
-        marker_path=str(tmp_path / "test_ext_eo.stac.json"),
+        marker_path=tmp_path / "test_ext_eo.stac.json",
     )
 
     assert item["stac_extensions"] == [
@@ -966,7 +962,7 @@ def test_create_stac_item_calls_post_to_stac_api(
             temporal_extent=["2024-06-01", "2024-08-31"],
             assets={},
             cloud_cover_max=20,
-            marker_path=str(tmp_path / "test_post.stac.json"),
+            marker_path=tmp_path / "test_post.stac.json",
         )
         mock_post.assert_called_once()
 
@@ -983,7 +979,7 @@ def test_create_stac_item_writes_marker_only_on_publish_success(
     processor_instance, sample_farm_geometry, tmp_path
 ):
     """A successful publish leaves a marker behind for future cache hits."""
-    marker_path = str(tmp_path / "test_item.stac.json")
+    marker_path = tmp_path / "test_item.stac.json"
 
     with patch.object(processor_instance, "_post_to_stac_api", return_value=True):
         processor_instance._create_stac_item(
@@ -1005,7 +1001,7 @@ def test_create_stac_item_no_marker_on_publish_failure(
 ):
     """A failed publish must not leave a marker — otherwise the item would
     never get (re)published on a later call."""
-    marker_path = str(tmp_path / "test_item.stac.json")
+    marker_path = tmp_path / "test_item.stac.json"
 
     with patch.object(processor_instance, "_post_to_stac_api", return_value=False):
         processor_instance._create_stac_item(
@@ -1024,14 +1020,14 @@ def test_create_stac_item_no_marker_on_publish_failure(
 @pytest.mark.unit
 def test_load_cached_stac_item_missing_returns_none(processor_instance, tmp_path):
     """No marker file means no cached item — must not raise."""
-    marker_path = str(tmp_path / "does_not_exist.stac.json")
+    marker_path = tmp_path / "does_not_exist.stac.json"
     assert processor_instance._load_cached_stac_item(marker_path) is None
 
 
 @pytest.mark.unit
 def test_write_and_load_stac_marker_round_trip(processor_instance, tmp_path):
     """A written marker can be read back as the same STAC item dict."""
-    marker_path = str(tmp_path / "roundtrip.stac.json")
+    marker_path = tmp_path / "roundtrip.stac.json"
     stac_item = {
         "id": "sentinel2_farm_test",
         "type": "Feature",
@@ -1050,7 +1046,7 @@ def test_load_cached_stac_item_ignores_a_marker_from_an_older_stac_version(
 ):
     """A 1.0.0 marker describes an item in the legacy shape; it must be
     republished, not served."""
-    marker_path = str(tmp_path / "legacy.stac.json")
+    marker_path = tmp_path / "legacy.stac.json"
     processor_instance._write_stac_marker(
         marker_path, {"id": "legacy", "type": "Feature", "stac_version": "1.0.0"}
     )
@@ -1061,13 +1057,11 @@ def test_load_cached_stac_item_ignores_a_marker_from_an_older_stac_version(
 @pytest.mark.unit
 def test_stac_marker_path_derived_from_output_dir(processor_instance, tmp_path):
     """The marker path lives under output_dir, keyed by the STAC item id."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
     marker_path = processor_instance._stac_marker_path(
         "sentinel2_farm_1_2024-06-01_2024-08-31"
     )
-    assert marker_path == str(
-        tmp_path / "sentinel2_farm_1_2024-06-01_2024-08-31.stac.json"
-    )
+    assert marker_path == tmp_path / "sentinel2_farm_1_2024-06-01_2024-08-31.stac.json"
 
 
 @pytest.mark.mocked
@@ -1077,7 +1071,7 @@ def test_execute_skips_stac_publish_when_all_products_cached_and_assets_match(
     """A repeat call where every product is served from cache AND the
     previously-published item already has the same asset set must skip
     republishing entirely — the fix this test guards."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
     data = {
         "farm_geometry": sample_farm_geometry_small,
         "temporal_extent": ["2024-06-01", "2024-08-31"],
@@ -1122,7 +1116,7 @@ def test_execute_republishes_when_marker_asset_set_differs(
     """Even when every product this call is cache-hit, a marker whose asset
     set doesn't match the current request must not be trusted — the item
     is republished so the catalog reflects the requested product mix."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
     data = {
         "farm_geometry": sample_farm_geometry_small,
         "temporal_extent": ["2024-06-01", "2024-08-31"],
@@ -1334,7 +1328,7 @@ def test_openeo_authentication_auto_load_success(
     processor_instance, sample_farm_geometry, mock_openeo_connection, tmp_path
 ):
     """Test successful authentication via auto-load from persistent storage."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
     data = {
         "farm_geometry": sample_farm_geometry,
         "temporal_extent": ["2024-06-01", "2024-08-31"],
@@ -1371,7 +1365,7 @@ def test_openeo_authentication_called(
     processor_instance, sample_farm_geometry, mock_openeo_connection, tmp_path
 ):
     """Test that OpenEO OIDC authentication is called."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
     data = {
         "farm_geometry": sample_farm_geometry,
         "temporal_extent": ["2024-06-01", "2024-08-31"],
@@ -1807,7 +1801,7 @@ def test_full_execution_flow_with_geometry(
     tmp_path,
 ):
     """Test full execution flow with farm geometry."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
 
     data = {
         "farm_geometry": sample_farm_geometry_small,
@@ -1841,7 +1835,7 @@ def test_full_execution_flow_with_farm_id(
     tmp_path,
 ):
     """Test full execution flow with farm ID."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
     data = {
         "farm_id": 4,
         "temporal_extent": valid_temporal_extent,
@@ -2235,7 +2229,7 @@ def test_stac_item_with_multiple_assets(
         temporal_extent=["2024-06-01", "2024-08-31"],
         assets=assets,
         cloud_cover_max=20,
-        marker_path=str(tmp_path / "test_item.stac.json"),
+        marker_path=tmp_path / "test_item.stac.json",
     )
 
     # Each product, plus the raster-api preview/TileJSON pair built for it.
@@ -2270,7 +2264,7 @@ def test_cog_conversion_with_nonexistent_file(processor_instance, tmp_path):
             ProcessorExecuteError,
             match="Could not convert the raster to Cloud Optimized GeoTIFF",
         ) as excinfo:
-            processor_instance._convert_to_cog(str(input_file), str(output_file))
+            processor_instance._convert_to_cog(input_file, output_file)
 
     assert "Input file does not exist" not in str(
         excinfo.value
@@ -3026,7 +3020,7 @@ def test_execute_full_flow_farm_geometry_returns_complete_response(
     processor_instance, sample_farm_geometry_small, _reset_collection_cache, tmp_path
 ):
     """execute() with farm_geometry returns all expected keys in the response value."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
     data = {
         "farm_geometry": sample_farm_geometry_small,
         "temporal_extent": ["2024-06-01", "2024-08-31"],
@@ -3064,7 +3058,7 @@ def test_execute_full_flow_farm_id_queries_db_then_returns_response(
     processor_instance, mock_db_connection, _reset_collection_cache, tmp_path
 ):
     """execute() with farm_id triggers a DB lookup and returns a complete response."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
     data = {
         "farm_id": 4,
         "temporal_extent": ["2024-06-01", "2024-08-31"],
@@ -3096,7 +3090,7 @@ def test_execute_stac_publish_sequence(
     processor_instance, sample_farm_geometry_small, _reset_collection_cache, tmp_path
 ):
     """execute() calls GET (collection check), POST (create collection), POST (item) — in order."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
     data = {
         "farm_geometry": sample_farm_geometry_small,
         "temporal_extent": ["2024-06-01", "2024-08-31"],
@@ -3125,7 +3119,7 @@ def test_execute_full_flow_multiple_products(
     processor_instance, sample_farm_geometry_small, _reset_collection_cache, tmp_path
 ):
     """execute() with multiple products yields all products in result['assets']."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
     data = {
         "farm_geometry": sample_farm_geometry_small,
         "temporal_extent": ["2024-06-01", "2024-08-31"],
@@ -3179,7 +3173,7 @@ def test_cached_product_publishes_a_public_href(
         lambda *a, **k: pytest.fail("cache miss — the COG filename format changed"),
     )
 
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
 
     cog_name = "sentinel2_farm_4_ndvi_2024-06-01_2024-08-31.tif"
     _write_sentinel_test_raster(str(tmp_path / cog_name))
@@ -3212,7 +3206,7 @@ def test_generate_assets_cache_hit_publishes_a_public_href(
     """The cache-hit branch inside _generate_assets emits a public URL."""
     monkeypatch.setenv("HOST_PROTOCOL", "https")
     monkeypatch.setenv("HOST_URL", "agri-sdss.duckdns.org")
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
 
     cog_name = "sentinel2_farm_4_ndvi_2024-06-01_2024-08-31.tif"
     _write_sentinel_test_raster(str(tmp_path / cog_name))
@@ -3238,7 +3232,7 @@ def test_generate_assets_fresh_download_publishes_a_public_href(
     """The fresh-download branch inside _generate_assets emits a public URL."""
     monkeypatch.setenv("HOST_PROTOCOL", "https")
     monkeypatch.setenv("HOST_URL", "agri-sdss.duckdns.org")
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
 
     with patch.object(
         SentinelFetchProcessor,
@@ -3265,12 +3259,12 @@ def test_concurrent_runs_for_the_same_product_run_one_openeo_job(
 ) -> None:
     """Two runs racing on one product COG: one runs the openEO batch job, the
     other waits for it and reuses the COG."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
     downloads_log = tmp_path / "downloads.jsonl"
     context = multiprocessing.get_context("fork")
     start_together = context.Barrier(2)
 
-    def slow_download(output_path: str) -> None:
+    def slow_download(output_path: Path) -> None:
         time.sleep(1.0)
         _write_sentinel_test_raster(output_path)
         with downloads_log.open("a") as log:
@@ -3335,7 +3329,7 @@ def _render_assets_item(processor, assets, tmp_path):
             temporal_extent=["2024-06-01", "2024-08-31"],
             assets=assets,
             cloud_cover_max=20.0,
-            marker_path=str(tmp_path / "unused.stac.json"),
+            marker_path=tmp_path / "unused.stac.json",
         )
     return item["assets"]
 
@@ -3509,7 +3503,7 @@ def test_extract_cog_stats_ignores_unmasked_nan(tmp_path):
     ) as dst:
         dst.write(array, 1)
 
-    stats = _extract_cog_stats(str(cog_path))
+    stats = _extract_cog_stats(cog_path)
 
     assert stats[0]["minimum"] == pytest.approx(0.2)
     assert stats[0]["maximum"] == pytest.approx(0.6)
@@ -3532,7 +3526,7 @@ def test_extract_cog_stats_all_masked_band_has_empty_statistics(tmp_path):
     ) as dst:
         dst.write(np.asarray([[float("nan")]], dtype="float32"), 1)
 
-    assert _extract_cog_stats(str(cog_path)) == [{}]
+    assert _extract_cog_stats(cog_path) == [{}]
 
 
 @pytest.mark.unit
@@ -3559,7 +3553,7 @@ def test_execute_republishes_when_marker_predates_the_render_assets(
     """A marker written before the raster-api assets existed carries only the
     product keys — and the broken hrefs of that era. Trusting it would leave
     the item unfixed forever, so it must not count as a cache hit."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
     data = {
         "farm_geometry": sample_farm_geometry_small,
         "temporal_extent": ["2024-06-01", "2024-08-31"],
@@ -3605,7 +3599,7 @@ def test_execute_republishes_when_marker_is_from_an_older_stac_version(
 ):
     """A legacy marker with a matching asset set still describes a 1.0.0 item,
     so a fully cached call must republish it rather than serve it."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
     data = {
         "farm_geometry": sample_farm_geometry_small,
         "temporal_extent": ["2024-06-01", "2024-08-31"],
@@ -3671,7 +3665,7 @@ def test_output_dir_comes_from_the_environment(
 
     processor = SentinelFetchProcessor({"name": "sentinel-fetch"})
 
-    assert processor.output_dir == "/tmp/cog"
+    assert processor.output_dir == Path("/tmp/cog")
 
 
 # ------------------------------------------

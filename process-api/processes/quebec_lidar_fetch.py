@@ -12,11 +12,11 @@ import hashlib
 import json
 import logging
 import math
-import os
 import re
 import subprocess
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -133,7 +133,7 @@ class LidarFetchProcessor(BaseProcessor):
 
     def __init__(self, processor_def: Dict[str, Any]) -> None:
         super().__init__(processor_def, self.PROCESS_METADATA_DEF)
-        self.output_dir: str = StorageConfig().LIDAR_OUTPUT_DIR
+        self.output_dir: Path = Path(StorageConfig().LIDAR_OUTPUT_DIR)
 
     # ------------------------------------------------------------------
     # Public entrypoint
@@ -266,7 +266,7 @@ class LidarFetchProcessor(BaseProcessor):
             stac_items: List[Dict[str, Any]] = []
             assets: Dict[str, Dict[str, Any]] = {}
             summaries: dict[str, dict[str, float | None]] = {}
-            cog_paths: Dict[str, str] = {}
+            cog_paths: Dict[str, Path] = {}
 
             for product, urls in tile_urls.items():
                 logger.info(
@@ -278,7 +278,7 @@ class LidarFetchProcessor(BaseProcessor):
                 vsicurl_paths = [f"/vsicurl/{url}" for url in urls]
 
                 cog_filename = f"lidar_{product}_{farm_identifier}.tif"
-                cog_path = os.path.join(self.output_dir, cog_filename)
+                cog_path = self.output_dir / cog_filename
 
                 self._get_or_build_cog(
                     cog_path,
@@ -312,13 +312,13 @@ class LidarFetchProcessor(BaseProcessor):
             if self.ASPECT_PRODUCT in products:
                 dtm_cog_path = cog_paths[self.ASPECT_SOURCE_PRODUCT]
                 aspect_filename = f"lidar_{self.ASPECT_PRODUCT}_{farm_identifier}.tif"
-                aspect_cog_path = os.path.join(self.output_dir, aspect_filename)
+                aspect_cog_path = self.output_dir / aspect_filename
 
                 self._get_or_build_cog(
                     aspect_cog_path,
                     self.ASPECT_PRODUCT,
                     lambda output_path: self._compute_aspect_cog(
-                        dtm_cog_path, output_path, deadline
+                        str(dtm_cog_path), output_path, deadline
                     ),
                 )
 
@@ -439,7 +439,7 @@ class LidarFetchProcessor(BaseProcessor):
     # ------------------------------------------------------------------
 
     def _get_or_build_cog(
-        self, cog_path: str, product: str, build: Callable[[str], None]
+        self, cog_path: Path, product: str, build: Callable[[str], None]
     ) -> None:
         """
         Reuse an existing COG at cog_path, or build it via the supplied
@@ -466,19 +466,18 @@ class LidarFetchProcessor(BaseProcessor):
         with exclusive_file_lock(f"{cog_path}{self.COG_LOCK_SUFFIX}"):
             if self._reuse_cached_cog(cog_path, product):
                 return
-            partial_path = f"{cog_path}{self.PARTIAL_COG_SUFFIX}"
+            partial_path = Path(f"{cog_path}{self.PARTIAL_COG_SUFFIX}")
             try:
-                build(partial_path)
-                os.replace(partial_path, cog_path)
+                build(str(partial_path))
+                partial_path.replace(cog_path)
             finally:
-                if os.path.exists(partial_path):
-                    os.remove(partial_path)
+                partial_path.unlink(missing_ok=True)
             self._invalidate_stac_marker(cog_path)
 
     @staticmethod
-    def _reuse_cached_cog(cog_path: str, product: str) -> bool:
+    def _reuse_cached_cog(cog_path: Path, product: str) -> bool:
         """Return True, logging the cache hit, when cog_path already exists."""
-        if not os.path.exists(cog_path):
+        if not cog_path.exists():
             return False
         logger.info("Cache hit: reusing existing COG for '%s': %s", product, cog_path)
         return True
@@ -603,7 +602,7 @@ class LidarFetchProcessor(BaseProcessor):
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _masked_zonal_values(cog_path: str, geometry: Dict[str, Any]) -> np.ndarray:
+    def _masked_zonal_values(cog_path: Path, geometry: Dict[str, Any]) -> np.ndarray:
         """
         Return raster values at pixels that are both valid (not nodata) and
         inside the exact polygon geometry — not just its bounding box, which
@@ -622,7 +621,7 @@ class LidarFetchProcessor(BaseProcessor):
         return band.data[valid]
 
     def _slope_statistics(
-        self, cog_path: str, geometry: Dict[str, Any]
+        self, cog_path: Path, geometry: Dict[str, Any]
     ) -> Dict[str, Optional[float]]:
         """Mean slope in percent and degrees, over the exact farm polygon.
 
@@ -640,7 +639,7 @@ class LidarFetchProcessor(BaseProcessor):
         return {"mean_degrees": mean_degrees, "mean_percent": mean_percent}
 
     def _aspect_statistics(
-        self, cog_path: str, geometry: Dict[str, Any]
+        self, cog_path: Path, geometry: Dict[str, Any]
     ) -> Dict[str, Optional[float]]:
         """
         Circular mean aspect in degrees (compass bearing, 0=North), over the
@@ -668,7 +667,7 @@ class LidarFetchProcessor(BaseProcessor):
         stac_items: List[Dict[str, Any]],
         summaries: dict[str, dict[str, float | None]],
         product: str,
-        cog_path: str,
+        cog_path: Path,
         geometry_geojson: Dict[str, Any],
         bbox: Tuple[float, float, float, float],
         farm_identifier: str,
@@ -750,7 +749,7 @@ class LidarFetchProcessor(BaseProcessor):
         stac_items.append(stac_item)
 
     @staticmethod
-    def _preview_rescale(cog_path: str) -> Optional[str]:
+    def _preview_rescale(cog_path: Path) -> Optional[str]:
         """Return the ``min,max`` rescale for a COG's rendered assets, or None.
 
         TiTiler casts a float band straight to uint8 when no rescale is given,
@@ -779,8 +778,8 @@ class LidarFetchProcessor(BaseProcessor):
         bbox: Tuple[float, float, float, float],
         product: str,
         asset: Dict[str, Any],
-        cog_path: str,
-        marker_path: str,
+        cog_path: Path,
+        marker_path: Path,
         extra_properties: dict[str, Any] | None = None,
     ) -> Dict[str, Any]:
         """
@@ -848,28 +847,26 @@ class LidarFetchProcessor(BaseProcessor):
         return stac_item
 
     @staticmethod
-    def _stac_marker_path(cog_path: str) -> str:
+    def _stac_marker_path(cog_path: Path) -> Path:
         """Path to the sidecar marker recording a successful STAC publish."""
-        return f"{cog_path}.stac.json"
+        return Path(f"{cog_path}.stac.json")
 
     @staticmethod
-    def _invalidate_stac_marker(cog_path: str) -> None:
+    def _invalidate_stac_marker(cog_path: Path) -> None:
         """Remove a stale publish marker after the COG it describes is rebuilt."""
-        marker_path = LidarFetchProcessor._stac_marker_path(cog_path)
-        if os.path.exists(marker_path):
-            os.remove(marker_path)
+        LidarFetchProcessor._stac_marker_path(cog_path).unlink(missing_ok=True)
 
     @classmethod
-    def _load_cached_stac_item(cls, marker_path: str) -> Optional[Dict[str, Any]]:
+    def _load_cached_stac_item(cls, marker_path: Path) -> Optional[Dict[str, Any]]:
         """Return the previously-published STAC item, or None if unpublished.
 
         A marker written under another STAC version describes an item in an
         outdated shape, so it counts as unpublished and the item is republished.
         """
-        if not os.path.exists(marker_path):
+        if not marker_path.exists():
             return None
         try:
-            with open(marker_path, "r") as f:
+            with marker_path.open("r") as f:
                 item = json.load(f)
         except (OSError, json.JSONDecodeError) as exc:
             logger.warning("Could not read STAC marker %s: %s", marker_path, exc)
@@ -879,10 +876,10 @@ class LidarFetchProcessor(BaseProcessor):
         return item
 
     @staticmethod
-    def _write_stac_marker(marker_path: str, stac_item: Dict[str, Any]) -> None:
+    def _write_stac_marker(marker_path: Path, stac_item: Dict[str, Any]) -> None:
         """Persist a successfully-published STAC item as a cache marker."""
         try:
-            with open(marker_path, "w") as f:
+            with marker_path.open("w") as f:
                 json.dump(stac_item, f)
         except OSError as exc:
             logger.warning("Could not write STAC marker %s: %s", marker_path, exc)

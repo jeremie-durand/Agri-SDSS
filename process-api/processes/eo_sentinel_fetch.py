@@ -17,6 +17,7 @@ import subprocess
 import tempfile
 from collections.abc import Callable
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
@@ -40,7 +41,7 @@ from .file_lock import exclusive_file_lock
 logger = logging.getLogger(__name__)
 
 
-def _extract_cog_stats(cog_path: str) -> list[dict[str, float]]:
+def _extract_cog_stats(cog_path: Path) -> list[dict[str, float]]:
     """Return the STAC 1.1 statistics of each band of a COG, in band order.
 
     NaN is not covered by the nodata mask, so non-finite pixels are dropped
@@ -162,7 +163,7 @@ class SentinelFetchProcessor(BaseProcessor):
 
     def __init__(self, processor_def: Dict[str, Any]) -> None:
         super().__init__(processor_def, PROCESS_METADATA)
-        self.output_dir: str = StorageConfig().SENTINEL_OUTPUT_DIR
+        self.output_dir: Path = Path(StorageConfig().SENTINEL_OUTPUT_DIR)
 
     @classmethod
     def _is_valid_token(cls, token: str) -> bool:
@@ -415,7 +416,7 @@ class SentinelFetchProcessor(BaseProcessor):
             ProcessorExecuteError: If no output products could be generated
         """
         assets: Dict[str, Dict[str, Any]] = {}
-        temp_dir: str = tempfile.mkdtemp()
+        temp_dir = Path(tempfile.mkdtemp())
 
         try:
             for product in output_products:
@@ -429,13 +430,13 @@ class SentinelFetchProcessor(BaseProcessor):
 
                     # Deterministic COG path — enables cache hit on repeat calls
                     cog_filename = f"sentinel2_{farm_identifier}_{product}_{temporal_extent[0]}_{temporal_extent[1]}.tif"
-                    cog_path = os.path.join(self.output_dir, cog_filename)
+                    cog_path = self.output_dir / cog_filename
 
                     # Held across the openEO batch job, so a concurrent run
                     # for the same COG waits and reuses it instead of paying
                     # for a second job.
                     with exclusive_file_lock(f"{cog_path}{self.COG_LOCK_SUFFIX}"):
-                        if os.path.exists(cog_path):
+                        if cog_path.exists():
                             logger.info(
                                 "Cache hit: %s, skipping OpenEO download",
                                 cog_filename,
@@ -443,7 +444,7 @@ class SentinelFetchProcessor(BaseProcessor):
                             assets[product] = self._product_asset(product, cog_path)
                             continue
 
-                        temp_file = os.path.join(temp_dir, f"{product}_temp.tif")
+                        temp_file = temp_dir / f"{product}_temp.tif"
                         job = product_cube.execute_batch()
                         job.download_result(temp_file)
 
@@ -615,8 +616,8 @@ class SentinelFetchProcessor(BaseProcessor):
         cached_assets: Dict[str, Dict[str, Any]] = {}
         for product in output_products:
             cog_filename = f"sentinel2_{farm_identifier}_{product}_{temporal_extent[0]}_{temporal_extent[1]}.tif"
-            cog_path = os.path.join(self.output_dir, cog_filename)
-            if os.path.exists(cog_path):
+            cog_path = self.output_dir / cog_filename
+            if cog_path.exists():
                 try:
                     cached_assets[product] = self._product_asset(product, cog_path)
                     logger.info(f"Early cache hit: {cog_filename}, skipping OpenEO")
@@ -726,20 +727,19 @@ class SentinelFetchProcessor(BaseProcessor):
 
         return cube
 
-    def _convert_to_cog(self, input_path: str, output_path: str) -> None:
+    def _convert_to_cog(self, input_path: Path, output_path: Path) -> None:
         """Convert GeoTIFF to Cloud Optimized GeoTIFF using gdalwarp.
 
         gdalwarp writes to a temporary path that is renamed onto output_path
         only once it succeeds, so an interrupted conversion never leaves a
         truncated file that later calls would take for a cache hit.
         """
-        partial_path = f"{output_path}{self.PARTIAL_COG_SUFFIX}"
+        partial_path = Path(f"{output_path}{self.PARTIAL_COG_SUFFIX}")
         try:
-            self._run_gdalwarp_to_cog(input_path, partial_path)
-            os.replace(partial_path, output_path)
+            self._run_gdalwarp_to_cog(str(input_path), str(partial_path))
+            partial_path.replace(output_path)
         finally:
-            if os.path.exists(partial_path):
-                os.remove(partial_path)
+            partial_path.unlink(missing_ok=True)
 
     def _run_gdalwarp_to_cog(self, input_path: str, output_path: str) -> None:
         """Run gdalwarp -of COG, raising ProcessorExecuteError on failure."""
@@ -835,7 +835,7 @@ class SentinelFetchProcessor(BaseProcessor):
             bands.append(band)
         return bands
 
-    def _product_asset(self, product: str, cog_path: str) -> dict[str, Any]:
+    def _product_asset(self, product: str, cog_path: Path) -> dict[str, Any]:
         """Build the STAC asset of one product COG, with its per-band statistics."""
         return {
             "href": cog_href(cog_path),
@@ -918,7 +918,7 @@ class SentinelFetchProcessor(BaseProcessor):
         temporal_extent: List[str],
         assets: Dict[str, Dict[str, Any]],
         cloud_cover_max: float,
-        marker_path: str,
+        marker_path: Path,
         cloud_mask: bool = True,
     ) -> Dict[str, Any]:
         """
@@ -1017,21 +1017,21 @@ class SentinelFetchProcessor(BaseProcessor):
 
         return stac_item
 
-    def _stac_marker_path(self, stac_item_id: str) -> str:
+    def _stac_marker_path(self, stac_item_id: str) -> Path:
         """Path to the sidecar marker recording a successful STAC publish."""
-        return os.path.join(self.output_dir, f"{stac_item_id}.stac.json")
+        return self.output_dir / f"{stac_item_id}.stac.json"
 
     @classmethod
-    def _load_cached_stac_item(cls, marker_path: str) -> Optional[Dict[str, Any]]:
+    def _load_cached_stac_item(cls, marker_path: Path) -> Optional[Dict[str, Any]]:
         """Return the previously-published STAC item, or None if unpublished.
 
         A marker written under another STAC version describes an item in an
         outdated shape, so it counts as unpublished and the item is republished.
         """
-        if not os.path.exists(marker_path):
+        if not marker_path.exists():
             return None
         try:
-            with open(marker_path, "r") as f:
+            with marker_path.open("r") as f:
                 item = json.load(f)
         except (OSError, json.JSONDecodeError) as exc:
             logger.warning("Could not read STAC marker %s: %s", marker_path, exc)
@@ -1041,10 +1041,10 @@ class SentinelFetchProcessor(BaseProcessor):
         return item
 
     @staticmethod
-    def _write_stac_marker(marker_path: str, stac_item: Dict[str, Any]) -> None:
+    def _write_stac_marker(marker_path: Path, stac_item: Dict[str, Any]) -> None:
         """Persist a successfully-published STAC item as a cache marker."""
         try:
-            with open(marker_path, "w") as f:
+            with marker_path.open("w") as f:
                 json.dump(stac_item, f)
         except OSError as exc:
             logger.warning("Could not write STAC marker %s: %s", marker_path, exc)
@@ -1337,7 +1337,7 @@ class SentinelFetchProcessor(BaseProcessor):
             stac_item_id: str = (
                 f"sentinel2_{farm_identifier}_{temporal_extent[0]}_{temporal_extent[1]}"
             )
-            marker_path: str = self._stac_marker_path(stac_item_id)
+            marker_path: Path = self._stac_marker_path(stac_item_id)
             cached_item: Optional[Dict[str, Any]] = (
                 self._load_cached_stac_item(marker_path) if all_cached else None
             )

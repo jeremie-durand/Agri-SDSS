@@ -14,10 +14,10 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import os
 import re
 import tempfile
 import time
+from pathlib import Path
 from typing import Any, NoReturn
 
 import numpy as np
@@ -147,13 +147,12 @@ class LidarFlowpathProcessor(LidarFetchProcessor):
             )
             identifier = self._field_identifier(inputs, field_geojson)
             cog_paths = {
-                layer: os.path.join(
-                    self.output_dir, f"{self._file_stem(layer, identifier, margin)}.tif"
-                )
+                layer: self.output_dir
+                / f"{self._file_stem(layer, identifier, margin)}.tif"
                 for layer in self.LAYERS
             }
 
-            all_cached = all(os.path.exists(path) for path in cog_paths.values())
+            all_cached = all(path.exists() for path in cog_paths.values())
             sheets = self._cached_sheets(cog_paths) if all_cached else None
             if sheets is None:
                 tile_urls = self._dtm_tile_urls(margin_bounds, field_geojson)
@@ -319,7 +318,7 @@ class LidarFlowpathProcessor(LidarFetchProcessor):
         }
         return sorted(sheets)
 
-    def _cached_sheets(self, cog_paths: dict[str, str]) -> list[str] | None:
+    def _cached_sheets(self, cog_paths: dict[str, Path]) -> list[str] | None:
         """Return the sheets recorded with the published items, if any."""
         for layer in self.LAYERS:
             item = self._load_cached_stac_item(self._stac_marker_path(cog_paths[layer]))
@@ -335,7 +334,7 @@ class LidarFlowpathProcessor(LidarFetchProcessor):
     def _build_layers(
         self,
         tile_urls: list[str],
-        cog_paths: dict[str, str],
+        cog_paths: dict[str, Path],
         field: BaseGeometry,
         field_geojson: dict[str, Any],
         field_bounds: Bounds,
@@ -344,8 +343,8 @@ class LidarFlowpathProcessor(LidarFetchProcessor):
     ) -> None:
         """Warp the DTM, run the hydrology and write the four field COGs."""
         with tempfile.TemporaryDirectory(prefix="lidar_flowpath_") as workdir:
-            warp_path = os.path.join(workdir, "dtm_2m.tif")
-            self._warp_dtm(tile_urls, warp_path, margin_bounds, deadline)
+            warp_path = Path(workdir) / "dtm_2m.tif"
+            self._warp_dtm(tile_urls, str(warp_path), margin_bounds, deadline)
             with rasterio.open(warp_path) as src:
                 dem = src.read(1).astype(np.float64)
                 nodata = src.nodata
@@ -461,7 +460,7 @@ class LidarFlowpathProcessor(LidarFetchProcessor):
                     OVERVIEW_RESAMPLING=self.COG_OVERVIEW_RESAMPLING,
                 )
 
-    def _read_layers(self, cog_paths: dict[str, str]) -> tuple[LayerArrays, Affine]:
+    def _read_layers(self, cog_paths: dict[str, Path]) -> tuple[LayerArrays, Affine]:
         """Read the four COGs back as float64 arrays with NaN for nodata."""
         layers: LayerArrays = {}
         transform: Affine | None = None
@@ -479,7 +478,7 @@ class LidarFlowpathProcessor(LidarFetchProcessor):
     def _layer_asset(
         self,
         layer: str,
-        cog_path: str,
+        cog_path: Path,
         mean: float | None,
         field_geojson: dict[str, Any],
         bbox: tuple[float, float, float, float],
@@ -517,7 +516,7 @@ class LidarFlowpathProcessor(LidarFetchProcessor):
             or item.get("properties", {}).get(self.SHEETS_PROPERTY) != sheets
         ):
             item = self._create_stac_item(
-                item_id=os.path.splitext(os.path.basename(cog_path))[0],
+                item_id=cog_path.stem,
                 geometry=field_geojson,
                 bbox=bbox,
                 product=layer,
