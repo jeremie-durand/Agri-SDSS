@@ -21,9 +21,8 @@ Routing to individual services is home nginx's job
 ([frontend/home/CLAUDE.md](../frontend/home/CLAUDE.md)), not Caddy's.
 
 - Overview: [README.md](README.md). Deployment and TLS:
-  [docs/DEPLOYMENT.md](../docs/DEPLOYMENT.md#3-tls--caddy). Where they
-  disagree with the `Caddyfile`, trust the `Caddyfile`, and fix the doc when
-  you touch that area.
+  [docs/DEPLOYMENT.md](../docs/DEPLOYMENT.md#3-tls--caddy). The `Caddyfile` is
+  the reference.
 
 ## Common Commands
 

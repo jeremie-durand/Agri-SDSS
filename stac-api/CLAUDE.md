@@ -11,9 +11,7 @@ the shared PostgreSQL. It runs on Python 3.13, port 8081 (`expose:` only), with
 public prefix `/stac-api`. The only custom code is `src/app.py`, which re-exports
 the upstream `create_app` factory that uvicorn starts with `--factory`.
 
-- Endpoints and search examples: [README.md](README.md). Where it disagrees
-  with the code or the live OpenAPI at `/stac-api/api`, trust those, and fix
-  the doc when you touch that area.
+- Endpoints and search examples: [README.md](README.md); routes: the live OpenAPI.
 - Publishers: gis-pipeline (`StacApiClient`) and process-api (Sentinel-2 and
   LiDAR processes) call `http://stac-api:8081` directly. Readers: STAC
   Browser, the chatbot, the home map.
@@ -115,7 +113,8 @@ public path is made read-only in home nginx (`frontend/home/scripts/entrypoint.s
 
 Keep it that way:
 
-- Publishers must use the internal URL (`http://stac-api:8081`). A publisher
+- Publishers must use the internal URL (`http://stac-api:8081`,
+  [contract](../.claude/rules/python.md#cross-service-contracts)); a publisher
   pointed at the public origin gets 403.
 - A new **read** route that needs `POST` needs its own exact-match `location`
   in home nginx, like `/search`. Never loosen the `/stac-api/` block.

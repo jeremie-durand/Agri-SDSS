@@ -13,16 +13,15 @@ three jobs:
    (`index.html`), `/data`, `/about` and `/report-bug`. Vanilla JS, ES modules,
    no build step.
 2. **Single-origin reverse proxy** for every other UI and API. Proxy table,
-   request flow and module list: [README.md](README.md). Where the README
-   disagrees with `scripts/entrypoint.sh`, trust the script, and fix the
-   README when you touch that area.
+   request flow and module list: [README.md](README.md); `scripts/entrypoint.sh`
+   is the reference.
 3. **Glue injected into other apps** with `sub_filter`: the shared nav
    (`/sdss-nav.js`) in STAC Browser and the chatbot, and `chatbot-bridge.js` in
    the chatbot.
 
-No Python here, so the root Python, typing and i18n rules do not apply. The
-shared rules that still bind: no `ports:` mapping, service names on
-`eoapi-network`, and the `/cog` route contract.
+No Python here: the Python, typing and i18n rules are path-scoped to Python
+files in `.claude/rules/`. The shared rules that still bind: no `ports:`
+mapping, service names on `eoapi-network`, and the `/cog` route contract.
 
 ## Common Commands
 
@@ -89,7 +88,7 @@ What needs a rebuild:
 - `/cog/<file>.tif` is served statically from `./data/output/raster_cog`,
   mounted at `/usr/share/nginx/cog`. The regex admits only `.tif`/`.tiff`, and
   the location is rate-limited. The route string and the mount are one of the
-  `/cog` copies, so run `make test-repo-consistency` after touching
+  [`/cog` copies](../../.claude/rules/python.md#cross-service-contracts), so run `make test-repo-consistency` after touching
   either.
 - **CORS has one owner per location**, because browsers reject a response with
   two `Access-Control-Allow-Origin` values. stac-api (`CORS_ORIGINS`),

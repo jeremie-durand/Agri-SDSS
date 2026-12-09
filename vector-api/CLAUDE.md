@@ -22,9 +22,7 @@ processes in process-api, not vector-api routes; see
 [process-api/CLAUDE.md](../process-api/CLAUDE.md).
 
 - Endpoint list, output formats, configuration:
-  [README.md](README.md). Where it or
-  [docs/vector_endpoint.md](docs/vector_endpoint.md) disagree with the code,
-  trust the code, and fix the doc when you touch that area.
+  [README.md](README.md) and [docs/vector_endpoint.md](docs/vector_endpoint.md).
 - Callers: the home map (`frontend/home`), the chatbot (`VECTOR_API_URL`), and
   gis-pipeline (the `/invalidate` notification).
 
@@ -306,20 +304,16 @@ The image is `ghcr.io/developmentseed/tipg`, currently Python 3.14. Inside
   extension, and the manager would download it again, or fail to start
   offline. `test_duckdb_extensions.py` fails if the extension was not baked
   into the image.
-- SQL: escape identifiers with `escape_identifier()` and path literals with
-  `_escape_sql_string()`. Bind values as `$1` parameters, never
-  interpolation. `bbox` values are floats parsed and range-checked in the
-  router before they reach SQL.
+- SQL follows the [bound SQL parameters](../.claude/rules/python.md#cross-service-contracts) contract. `bbox` values are
+  floats parsed and range-checked in the router before they reach SQL.
 
 ## The `/pedo-properties` Endpoint
 
 - The polygon table comes from `PEDO_POLYGON_TABLE_NAME` (set in
   `docker-compose.yml`) and is interpolated into SQL. It is operator config,
   never request input.
-- The GeoJSON input is always bound as `$1`, and the overlap query filters with
-  `ST_Intersects` so the GiST index is used; keep that when editing it.
-- The database role is the app role (`DB_USER` mapped onto `POSTGRES_USER`),
-  so queries are read-only DML.
+- The GeoJSON input and the `ST_Intersects` filter follow the
+  [bound SQL parameters](../.claude/rules/python.md#cross-service-contracts) contract. Queries are read-only DML (app role).
 - It is a mixed endpoint: PostGIS only computes which IRDA polygons the
   parcel overlaps and by how much; the component, hydrologic-group and
   bulk-density joins run in DuckDB on the GeoParquet tables named by the
@@ -334,15 +328,9 @@ The image is `ghcr.io/developmentseed/tipg`, currently Python 3.14. Inside
 
 ## Cross-Service Coupling
 
-- `materialize.py` is duplicated in
-  `gis-pipeline/src/gis_pipeline/modules/db/materialize.py`.
-  `materialize_collection` and `MATERIALIZED_TABLE_NAME` must stay identical,
-  except for docstrings and logging (stdlib here, structlog there).
-  `test_materialize_copy_consistency.py` compares them and runs in
-  `make test-repo-consistency`; edit both copies together.
-- The `/invalidate` route is the contract gis-pipeline calls after rebuilding
-  `<id>.duckdb`. Do not rename it without changing
-  `materialize_trigger.py`.
+The `materialize.py` copy and the `/invalidate` route are
+[cross-service contracts](../.claude/rules/python.md#cross-service-contracts).
+
 - `/invalidate` has no authentication, so home nginx answers 403 to it from
   outside (`make smoke-browser-pages` probes it). Callers use the internal URL
   `http://vector-api:8083`. It also clears the failed-`.duckdb` memory and
@@ -352,17 +340,16 @@ The image is `ghcr.io/developmentseed/tipg`, currently Python 3.14. Inside
 ## Internationalization
 
 - `LocaleASGIMiddleware` wraps the whole app, TiPg included.
-- Translate 4xx validation and not-found `detail`s with `_()`, using literal
-  msgids plus `.format()`. The 500 `"Internal server error"` detail is already
+- Translate 4xx validation and not-found `detail`s with `_()`. The 500 `"Internal server error"` detail is already
   translated; follow the existing pattern.
 - `DuckDBManager` raises plain English exceptions. The router maps them to
   translated `HTTPException`s, so translate at the router, not in the manager.
 
 ## Logging
 
-- Follow the shared [logging rule](../.claude/rules/python.md#logging): stdlib `logging`, lazy `%s`. The utility routers do
-  this. Much of `app.py`, `duckdb_manager.py` and `parquet_router.py` uses
-  f-strings in log calls; that is debt, so convert it only on lines you touch.
+- Follow the shared [logging rule](../.claude/rules/python.md#logging). Much of
+  `app.py`, `duckdb_manager.py` and `parquet_router.py` still uses f-strings
+  in log calls.
 - `app.py` calls `logging.basicConfig` at import; do not add another.
 
 ## Testing

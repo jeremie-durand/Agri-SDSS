@@ -19,9 +19,8 @@ on disk. It runs on port 8082 (`expose:` only), with public prefix
 - It has no database and no state. It reads `.tif` files from
   `/data` (`./data/output/raster_cog`, mounted read-write).
 - Usage, endpoints and configuration: [README.md](README.md) and
-  [docs/raster_endpoint.md](docs/raster_endpoint.md). Where they disagree with
-  the code or the live `/api`, trust those, and fix the doc when you touch that
-  area.
+  [docs/raster_endpoint.md](docs/raster_endpoint.md); the live `/api` is the
+  route reference.
 
 ## Common Commands
 
@@ -74,15 +73,9 @@ scripts/entrypoint.sh    Waits for the database, then execs uvicorn
 
 Every render href published in STAC points here as
 `/raster-api/cog/<endpoint>?url=/data/<file>.tif`. The `/data` part is this
-container's mount path, and it is hard-coded as `RASTER_API_DATA_DIR = "/data"`
-in two places:
-
-- `gis-pipeline/src/gis_pipeline/core/config.py`
-- `process-api/processes/asset_url_utils.py`
-
-Renaming the mount, or the `RASTER_COG_DIR` default in `collections_router.py`,
-breaks every published preview and TileJSON href. Unlike `/cog`, no consistency
-test guards this; change all three places together.
+container's mount path, `RASTER_API_DATA_DIR = "/data"`: an unguarded
+[cross-service contract](../.claude/rules/python.md#cross-service-contracts) that also covers the `RASTER_COG_DIR` default in
+`collections_router.py`.
 
 - COG producers: gis-pipeline (`*_cog.tif`) and process-api (LiDAR and
   Sentinel-2 outputs). Both write to `./data/output/raster_cog`. The same
@@ -107,7 +100,8 @@ test guards this; change all three places together.
   English. If you add user-facing validation to a custom router, wire in
   `LocaleASGIMiddleware` the way vector-api does rather than hard-coding
   French.
-- There is no custom logging. Use the root stdlib rule for anything you add.
+- There is no custom logging. Use the shared
+  [logging rule](../.claude/rules/python.md#logging) for anything you add.
 
 ## Testing
 

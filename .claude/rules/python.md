@@ -77,3 +77,41 @@ These are written once here; the services that implement them link back.
   [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md#stac-asset-hrefs).
 - **The `/cog` route** is duplicated across files with no shared package;
   `make test-repo-consistency` guards them against drift.
+- **`RASTER_API_DATA_DIR = "/data"`** is raster-api's mount path, hard-coded in
+  [gis-pipeline `core/config.py`](../../gis-pipeline/src/gis_pipeline/core/config.py),
+  [process-api `processes/asset_url_utils.py`](../../process-api/processes/asset_url_utils.py)
+  and the `RASTER_COG_DIR` default in
+  [raster-api `collections_router.py`](../../raster-api/src/collections_router.py).
+  Renaming it breaks every published preview and TileJSON href. Unlike `/cog`,
+  no consistency test guards this; change all three places together. See
+  [raster-api/CLAUDE.md](../../raster-api/CLAUDE.md#the-url-contract).
+- **STAC publishing** goes only through the internal `STAC_API_URL`
+  (`http://stac-api:8081`), never through the public origin: the public
+  `/stac-api/` path is read-only and rejects writes with 403. Publishers:
+  gis-pipeline `StacApiClient`, process-api `ApiConfig.STAC_API_URL`. See
+  [stac-api/CLAUDE.md](../../stac-api/CLAUDE.md#security).
+- **`materialize.py`** in
+  [vector-api `src/materialize.py`](../../vector-api/src/materialize.py) is
+  copied in
+  [gis-pipeline `modules/db/materialize.py`](../../gis-pipeline/src/gis_pipeline/modules/db/materialize.py)
+  (the two images share no package). `materialize_collection` and
+  `MATERIALIZED_TABLE_NAME` must stay identical, except for docstrings and
+  logging (stdlib in vector-api, structlog in gis-pipeline);
+  `test_materialize_copy_consistency.py` compares them in
+  `make test-repo-consistency`, so edit both copies together.
+- **`/invalidate`.** After rebuilding `<table>.duckdb`, gis-pipeline
+  `materialize_trigger.py` POSTs
+  `{VECTOR_API_URL}/parquet/collections/{table}/invalidate` on the internal
+  URL. Do not rename the route in vector-api `parquet_router.py` without
+  changing `materialize_trigger.py`.
+- **`gid` is not GEE `FIELD_ID`.** gis-pipeline
+  `stamp_gee_flags_on_field_boundaries()` stamps `gee_field_id` (and
+  `has_gee_data`) on `som_field_boundaries`, translating through
+  `resources/som_field_id_to_gid.csv`; process-api `som_predict_soil.py`
+  receives `gid` and translates it through `gee_field_id`. The two identifiers
+  differ, so never compare them directly.
+- **Bound SQL parameters.** Bind request values as `$1` parameters, never
+  interpolation; a GeoJSON input is always bound as `$1`. Escape identifiers
+  (vector-api `escape_identifier()`) and path literals
+  (`_escape_sql_string()`). Spatial overlap filters use `ST_Intersects` so the
+  GiST index is used (vector-api `/pedo-properties`); keep that when editing.

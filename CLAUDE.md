@@ -143,7 +143,7 @@ Configuration lives in `.env` ([docker.md](.claude/rules/docker.md#configuration
 - **Public origin** — STAC hrefs come from `HOST_PROTOCOL://HOST_URL`, never container paths, and
   `FORWARDED_ALLOW_IPS` stays set or uvicorn advertises `http://` ([python.md](.claude/rules/python.md#cross-service-contracts)).
 - **Database credentials** — backends use the least-privileged `DB_USER` role,
-  never the superuser ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#database-credential-model)).
+  never the superuser; compose maps it onto each service's `POSTGRES_USER` ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#database-credential-model)).
 - **The `/cog` route** is duplicated across files ([python.md](.claude/rules/python.md#cross-service-contracts)).
 
 ### Structure

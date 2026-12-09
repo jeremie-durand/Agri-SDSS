@@ -12,8 +12,7 @@ metadata + the STAC API. It has no HTTP server; the container idles
 (`sleep infinity`) and the pipeline runs on demand.
 
 - Diagrams, module map and extension examples:
-  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Where it disagrees with the
-  code, trust the code, and fix the doc when you touch that area.
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - CLI arguments: [docs/ARGS.md](docs/ARGS.md) — generated, never edit by hand.
 - PostGIS table layouts: [docs/data/postgis_schema.md](../docs/data/postgis_schema.md).
 
@@ -76,8 +75,7 @@ config.yaml               Pipeline defaults: GLOBAL_CRS, collection ID, paths
   input/COG/log paths.
 - Environment variables are validated at import time by pydantic-settings in
   `core/config.py`. `POSTGRES_PASS` is required, so importing `Config` fails
-  without it. Compose maps the app role (`DB_USER`/`DB_PASS`) onto
-  `POSTGRES_USER`/`POSTGRES_PASS`, so the pipeline never runs as superuser.
+  without it.
 - Read settings through `Config`, not `os.getenv`. The only exception is
   `LOG_LEVEL` in `logging_setup.py`.
 - **Public URLs**: STAC hrefs come only from `public_cog_url`,
@@ -137,9 +135,8 @@ Keep these invariants when changing processing code.
 - GPKG foreign keys are re-applied after all layers of the file are loaded.
 - After all vectors, `stamp_gee_flags_on_field_boundaries()` sets `gee_field_id`
   and `has_gee_data` on `som_field_boundaries` and rewrites its GeoParquet so
-  both stores agree. GEE `FIELD_ID` is **not** the platform `gid`: the two are
-  translated through `resources/som_field_id_to_gid.csv`, which
-  `scripts/build_field_id_map.py` regenerates from the source layers.
+  both stores agree ([`gid` is not `FIELD_ID`](../.claude/rules/python.md#cross-service-contracts)).
+  `scripts/build_field_id_map.py` regenerates the CSV from the source layers.
 - Tables are **replaced** each run, not upserted.
 
 ### Raster
@@ -198,18 +195,12 @@ Keep these invariants when changing processing code.
 
 ## Cross-Service Coupling
 
-- `modules/db/materialize.py` is a copy of `vector-api/src/materialize.py` (the
-  two images share no package). `materialize_collection` and
-  `MATERIALIZED_TABLE_NAME` must stay identical in both, except for docstrings
-  and logging; `make test-repo-consistency`
-  (`vector-api/test/test_materialize_copy_consistency.py`) fails otherwise, so
-  edit both copies together.
+The `materialize.py` copy, `/invalidate` and internal STAC publishing are
+[cross-service contracts](../.claude/rules/python.md#cross-service-contracts).
+
 - After writing `<table>.parquet`, the trigger builds `<table>.duckdb.new`,
-  renames it over `<table>.duckdb`, then POSTs
-  `{VECTOR_API_URL}/parquet/collections/{table}/invalidate`. Build-then-rename
+  renames it over `<table>.duckdb`, then POSTs `/invalidate`. Build-then-rename
   is required: DuckDB locks readers out while a write connection is open.
-- The STAC API is reached at `STAC_API_URL` (internal service name), never
-  through the public origin.
 
 ## Logging
 
@@ -224,8 +215,6 @@ This overrides the shared [logging rule](../.claude/rules/python.md#logging) on 
   logger.warning("stac_publish_failed", item=item_id, error=str(exc))
   ```
 
-  Existing f-string log calls are debt. Convert them when you touch those
-  lines, not in drive-by sweeps.
 - Bind per-item context with
   `structlog.contextvars.bound_contextvars(file=…)` inside loops, not by
   repeating kwargs.
@@ -234,23 +223,17 @@ This overrides the shared [logging rule](../.claude/rules/python.md#logging) on 
 
 ## Testing
 
-- Tests are unit tests with mocked I/O: no live STAC API calls. DuckDB runs
-  in-process against temp files.
-- The one exception is `test/modules/db/test_pg_utils_integration.py`
-  (`integration`): it runs `PostGISManager` writes against the live database
-  on throwaway `zz_it_*` tables and skips when PostgreSQL is unreachable. It
-  is what catches SQLAlchemy / GeoAlchemy2 / pandas / geopandas
+- DuckDB runs in-process against temp files.
+- The one live-database test is `test/modules/db/test_pg_utils_integration.py`
+  (`PostGISManager` writes on `zz_it_*` tables). It is what catches SQLAlchemy / GeoAlchemy2 / pandas / geopandas
   incompatibilities, which the mocked engine hides (SQLAlchemy 2.1 needs
   GeoAlchemy2 ≥ 0.20). Bump those libraries together and run it. Add a case
-  there when a new write path reaches PostGIS; keep everything else mocked.
+  there when a new write path reaches PostGIS.
 - Mock with `unittest.mock.patch`/`MagicMock` and `monkeypatch`. Use in-memory
   GeoDataFrames and `tmp_path` rasters. `responses` is used only for STAC HTTP
   tests.
 - Add shared fixtures to `test/conftest.py` rather than per-file copies.
-- Mark new tests `@pytest.mark.unit` or `@pytest.mark.mocked`. Many existing
-  tests are unmarked; do not bulk-add markers.
-- New rules need the normal path, an edge case (empty frame, null geometry,
-  constant raster band) and the error path.
+- Edge cases for new rules: empty frame, null geometry, constant raster band.
 - `test/test_main.py` and `test/test_orchestration.py` cover `main.py`. Update
   them when orchestration or the report counters change.
 

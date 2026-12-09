@@ -19,6 +19,16 @@ Applies to the Python test suites. The Node tests of `frontend/home` follow
   or setup. Never subclass `unittest.TestCase`.
 - Marker conventions (`unit`, `mocked`, `integration`) are in
   [docs/CONTRIBUTING.md](../../docs/CONTRIBUTING.md#testing-guidelines).
+- Mark new tests `@pytest.mark.unit` (pure logic) or `@pytest.mark.mocked`
+  (I/O replaced with `unittest.mock`/`monkeypatch`). Many existing tests are
+  unmarked; do not bulk-add markers.
+- A test must never reach a live external service (or a real LLM): patch it.
+- Live-database tests (`integration`) are the exception and are kept to what
+  cannot be mocked. Each runs on a throwaway table (`zz_it_*` or similar)
+  dropped afterwards, and skips when PostgreSQL is unreachable, or fails
+  under `REQUIRE_INTEGRATION=1` where the make target sets it. Keep every
+  other database access patched. The service guide names its tables.
+- New rules need the normal path, an edge case and the error path.
 
 ## Running
 

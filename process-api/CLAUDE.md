@@ -28,8 +28,7 @@ Dockerfile's `i18n` build stage compiles the catalogs.
 | `pedo-coverage` | `pedo_coverage.py` | PostGIS (IRDA 2026, 2022) | [docs/PEDO_COVERAGE_SPECS.md](docs/PEDO_COVERAGE_SPECS.md) |
 
 - Usage and examples: [README.md](README.md). openEO token:
-  [docs/OPENEO_SETUP.md](docs/OPENEO_SETUP.md). Where these disagree with the
-  code, trust the code, and fix the doc when you touch that area.
+  [docs/OPENEO_SETUP.md](docs/OPENEO_SETUP.md).
 - Callers: the home map, the chatbot's `/sdss/query` loop (through
   `PYGEOAPI_INTERNAL_URL`) and direct API users.
 
@@ -192,7 +191,6 @@ Backends that call slow external services cache results in a module-level
   drives `location_type=farm_id`. The table must exist. The `.env.example`
   value `public.my_farm_parcels` is a placeholder, and farm-id lookups fail
   until it names a real table.
-- The database role is the app role (`DB_USER` mapped onto `POSTGRES_USER`).
 
 ## Outputs and Cross-Service Contracts
 
@@ -201,8 +199,7 @@ Backends that call slow external services cache results in a module-level
   `data/output/raster_cog`), which must stay raster-api's mount for the `/cog`
   and TiTiler hrefs to resolve. They publish STAC items to
   `sentinel2_eo_products` / `lidar_quebec` / `lidar_flowpath` at
-  `ApiConfig.STAC_API_URL`, which is internal (`http://stac-api:8081`). The
-  public `/stac-api/` path is read-only and rejects writes with 403. With
+  `ApiConfig.STAC_API_URL` ([internal STAC publishing](../.claude/rules/python.md#cross-service-contracts)). With
   `STAC_PUBLISH_ENABLED=false` they send nothing to the STAC API and write no
   publish marker; the results are unchanged.
 - COG writers take a per-COG `flock` on `<cog>.tif.lock` through
@@ -212,8 +209,7 @@ Backends that call slow external services cache results in a module-level
   inside that lock. Lock files are never deleted by the code.
 - Build every public href with `asset_url_utils.py`. `COG_ROUTE` is one of the
   four `/cog` copies guarded by `test/test_cog_route_consistency.py`, and
-  `RASTER_API_DATA_DIR = "/data"` must match raster-api's mount (see
-  [raster-api/CLAUDE.md](../raster-api/CLAUDE.md#the-url-contract)).
+  `RASTER_API_DATA_DIR` is a [cross-service contract](../.claude/rules/python.md#cross-service-contracts).
 - `som-predict-soil` reads `BareSoil_TOPCLI_*.parquet` from `DUCKDB_DATA_DIR`
   (ingested by gis-pipeline). It caches trained models keyed by a fingerprint
   of those files (`som_model_store.py`). `get_or_train()` holds an `flock` on
@@ -221,9 +217,8 @@ Backends that call slow external services cache results in a module-level
   processes on the same host train a scenario once. Keep every bundle read
   and write inside that lock.
   - Callers send `som_field_boundaries.gid` (the column `SOM_ID_COLUMN`
-    names, `gid` by default); the process translates it to the GEE
-    `FIELD_ID` through `gee_field_id`, which gis-pipeline stamps. The two
-    identifiers differ, so never compare them directly.
+    names, `gid` by default), translated through `gee_field_id`
+    ([`gid` is not `FIELD_ID`](../.claude/rules/python.md#cross-service-contracts)).
   - `som-field-match`, and `som-predict-soil` given a location, rank fields by
     `som_field_boundaries.has_gee_data`, which gis-pipeline stamps at the end
     of each run.
@@ -237,31 +232,25 @@ Backends that call slow external services cache results in a module-level
   passes its negotiated locale to `execute()`. `lang` and `Accept-Language`
   both work.
 - `ProcessorExecuteError` messages and pydantic validator messages go through
-  `_()`, with literal msgids and `.format()`. Process titles and descriptions
+  `_()`. Process titles and descriptions
   use the `{"en", "fr"}` metadata structs.
 
 ## Logging
 
-- Use stdlib `logging` with lazy `%s`, as most of the code does. The remaining
-  f-string log calls (about a dozen) are debt; convert them on lines you touch.
+- Follow the shared [logging rule](../.claude/rules/python.md#logging); about a
+  dozen f-string log calls remain.
 - pygeoapi's own logging is set to `DEBUG` into `/tmp/pygeoapi.log` inside the
   container (`pygeoapi-config.yaml`). It is not visible in
   `docker compose logs`.
 
 ## Testing
 
-- The suite is `unit` and `mocked`, apart from the integration tests below. openEO
-  (`openeo.connect`), THREDDS, GeoMet, LiDAR downloads, `requests` and
-  `psycopg` are always patched, and a test must never reach a real external
-  service.
-- One exception is the job store and queue: `test_jobs_*_integration.py`
-  (`integration`) run against the live database. Each test creates a
-  throwaway `zz_it_jobs_*` table and drops it afterwards, and the module skips
-  when PostgreSQL is unreachable. `SKIP LOCKED` claims and advisory-lock crash
-  detection cannot be mocked. `test_bdppad_parcels.py` is the other
-  exception: the BDPPAD overlap ratio is computed by PostGIS, so it runs on a
-  throwaway `bdppad_zz_it_*` table, dropped afterwards, and skips the same
-  way. Keep every other database access patched.
+- openEO (`openeo.connect`), THREDDS, GeoMet, LiDAR downloads, `requests` and
+  `psycopg` are always patched.
+- Live-database tests: `test_jobs_*_integration.py` on `zz_it_jobs_*` tables
+  (`SKIP LOCKED` claims and advisory-lock crash detection cannot be mocked),
+  and `test_bdppad_parcels.py` on `bdppad_zz_it_*` tables (the BDPPAD overlap
+  ratio is computed by PostGIS).
 - Tests import `processes.<module>`. Inside `processes/`, prefer relative
   imports; `asset_url_utils.py` is the one module using
   `from processes.config import …`.

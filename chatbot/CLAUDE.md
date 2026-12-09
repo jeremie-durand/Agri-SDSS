@@ -17,9 +17,7 @@ Both use `expose:` only; users reach the UI through Caddy → `home` at
 `/chatbot/`.
 
 - Override layout, language contract, greeting override, upgrade checklist:
-  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Where it disagrees with the
-  code or `docker-compose.yml`, trust those, and fix the doc when you touch
-  that area.
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - Map ↔ chatbot `postMessage` bridge (`AGRI_SDSS_*`): owned by `home` —
   [frontend/home/README.md](../frontend/home/README.md).
 
@@ -172,9 +170,8 @@ test/                        Copied to /app/chatbot/test in the test image
   `chatbot/.coveragerc`, copied to `/app` in the test stage, lists them, so a
   new top-level override module must be added there. `sitecustomize.py` stays
   out: it runs at interpreter start, before coverage begins.
-- Mark every test `@pytest.mark.unit` (pure logic) or `@pytest.mark.mocked`
-  (HTTP or LLM replaced with `unittest.mock`/`monkeypatch`). No test may reach
-  a live service or a real LLM.
+- Mark every test `unit` or `mocked`, existing ones included
+  ([testing rules](../.claude/rules/testing.md#style)).
 - New `/sdss` routes need auth-on/auth-off tests; new user-facing messages need
   a French-default and an English test (see `test_sdss_api.py`).
 - `test_proxy_headers.py` asserts uvicorn behaviour pinned by upstream's
