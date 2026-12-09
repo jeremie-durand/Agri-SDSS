@@ -28,6 +28,9 @@ make test-stac-api        # Rebuilds the image, runs the suite with coverage
 # Single test — test/ is bind-mounted, so no rebuild needed for test edits
 docker compose run --rm stac-api pytest stac_api/test/test_stac_app_routes.py -v
 
+# Regenerate the OpenAPI plan (test/openapi/stac-api.openapi.json), then review its diff
+docker compose run --rm --no-deps stac-api python -m stac_api.test.openapi_plan
+
 # Apply a src/ or requirements change, then restart home
 docker compose up -d --build stac-api
 docker compose restart home
@@ -45,6 +48,9 @@ scripts/apply_pgstac_grants.sql
 test/                    Bind-mounted at /app/stac_api/test
   conftest.py            stac_integration_client + sample collection/item fixtures
   db_utils.py            Admin and app-role connections, admin cleanup of test collections
+  support.py             skip_or_fail(): skip, or fail under REQUIRE_INTEGRATION=1
+  openapi_plan.py        render() of create_app().openapi(); `python -m` writes the plan
+  openapi/               stac-api.openapi.json, the committed OpenAPI plan
 .coveragerc              Coverage scoped to stac_api
 ```
 
@@ -115,27 +121,53 @@ Keep it that way:
   in home nginx, like `/search`. Never loosen the `/stac-api/` block.
 - Anything on the Docker network can still write, so never widen what the app
   role can do in `apply_pgstac_grants.sql` or `entrypoint.sh`.
+- `make smoke-browser-pages` guards this. It probes, through home, every write
+  operation the live OpenAPI (`/stac-api/api`) lists, plus the slash and
+  encoded variants (`/stac-api/collections/`, `/stac-api/%63ollections`,
+  `/stac-api/search/`), and expects 403. It also checks that
+  `POST /stac-api/search` still answers 200. A new write route that an
+  upgrade adds is probed with no change to the script.
 
 ## Testing
 
 | Marker | File | What it needs |
 | --- | --- | --- |
-| `unit` | `test_stac_app_routes.py`, `test_conftest_behaviour.py` | nothing live |
-| `integration` | `test_stac_integration.py` | the **real** pgstac database |
+| `unit` | `test_stac_app_routes.py`, `test_conftest_behaviour.py`, `test_support.py`, `test_openapi_plan.py`, `test_stac_conformance.py` (helpers) | nothing live |
+| `integration` | `test_stac_integration.py`, `test_stac_conformance.py` | the **real** pgstac database |
 
 - Integration tests run against the same database the stack serves. They
   create `test-integration-*-<suffix>` collections with items, then clean up
   through `db_utils.admin_delete_collection()` with the admin credentials.
-  Tests that need cleanup skip when those credentials are unset. Never point
-  the suite at a production database.
+  Never point the suite at a production database.
 - The privilege tests run `apply_pgstac_grants.sql` through `psql` as the
   admin, as a start does. One of them grants `CREATE` back to `pgstac_ingest`
   first, to check that the file revokes it, and revokes it again in `finally`.
   Another seeds the direct grants a restored dump carries. They run the copy
   of the file baked into the image, so after editing it use
   `make test-stac-api` or `docker compose run --build`.
-- `stac_integration_client` skips only when the database is unreachable
-  (`OSError`). Any other startup failure fails the run on purpose.
+- A missing environment goes through `support.skip_or_fail()`: an
+  unreachable database (`OSError` in `stac_integration_client`) or unset admin
+  credentials skip locally, and fail under `REQUIRE_INTEGRATION=1`, which
+  `make test-stac-api` sets so CI never passes on skipped integration tests.
+  Any other startup failure fails the run on purpose.
 - Use `unique_suffix` for every id a test creates, so runs never collide.
+- `test_openapi_plan.py` fails when `create_app().openapi()` differs from
+  `test/openapi/stac-api.openapi.json`, and prints the regenerate command. Any
+  bump in `requirements-stac-api.txt` (notably `stac-fastapi*`, `fastapi`,
+  `pydantic`, `stac-pydantic`) regenerates the plan in the same PR, and the
+  PR reviews its diff: a removed route or a renamed parameter breaks STAC
+  Browser, the chatbot or the map. The plan is built from the compose env, so
+  it includes the Transactions routes.
+- `test_stac_conformance.py` runs the pinned `stac-api-validator` once per
+  conformance class the landing page advertises, on a seeded
+  `test-conformance-<suffix>` collection. The validator runs against
+  `create_app()` served in-process with no root path, because the container's
+  `--root-path` self-links do not resolve on the internal URL. After an
+  upgrade, a new validator error is fixed, or listed in `KNOWN_NONCONFORMANT`
+  as a pattern with its reason. A listed pattern that no longer matches fails
+  the test, so remove it. The docstring of `VALIDATOR_CLASSES` says why
+  `filter` and `item-search#query` are not run through the validator. The
+  classes clients rely on (`REQUIRED_URI_SUFFIXES`) must stay advertised, so
+  an upgrade that drops one fails instead of skipping its checks.
 - There is no i18n: stac-fastapi errors are English, and this service is not
   wired to `agri_i18n`.

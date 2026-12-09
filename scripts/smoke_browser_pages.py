@@ -15,10 +15,13 @@ this script asserts that:
    stays on the public HTTPS origin, under the page's prefix, and lands on a 200;
 6. every OpenAPI spec an API docs page loads answers 200 with JSON whose
    ``paths`` is not empty, so Swagger UI and ReDoc never show an empty page;
-7. write requests to the stac-api, and vector-api's Parquet ``/invalidate``,
-   answer 403: publishers and gis-pipeline use the internal URL;
-8. the public POST routes still reach their API through home, so the 403 rules
-   above stay narrow.
+7. write requests answer 403: every write operation the live stac-api OpenAPI
+   lists (``/stac-api/api``, path parameters filled in), slash and encoded
+   variants of the stac-api paths, and vector-api's Parquet ``/invalidate``.
+   Publishers and gis-pipeline use the internal URL. An unreadable spec, or
+   one that lists no write operation, fails rather than probing nothing;
+8. the public POST routes, ``POST /stac-api/search`` included, still reach
+   their API through home, so the 403 rules above stay narrow.
 
 Run it with ``make smoke-browser-pages``. It exits 1 and prints one line per
 failure when any check fails. Standard library only, so it runs in a bare
@@ -97,19 +100,33 @@ EXTERNAL_CORS_PAGES: list[str] = [
 ]
 
 # A missing id and an empty body: if home ever let them through, the API would
-# change nothing (stac-api answers 404 or 422; /invalidate of an id with
+# change nothing (stac-api answers 400, 404 or 422; /invalidate of an id with
 # nothing cached answers 200 and drops nothing).
+PROBE_ID: str = "smoke-read-only-probe"
 PUBLIC_WRITES: list[tuple[str, str]] = [
-    ("DELETE", "/stac-api/collections/smoke-read-only-probe"),
-    ("POST", "/stac-api/collections"),
-    ("POST", "/vector-api/parquet/collections/smoke-read-only-probe/invalidate"),
+    ("POST", f"/vector-api/parquet/collections/{PROBE_ID}/invalidate"),
 ]
 
-# An empty body: the API refuses it with 422 before any database query, so the
-# probe needs no data and changes nothing. Any other status means home stopped
-# passing the POST through, or the route moved.
+STAC_PREFIX: str = "/stac-api"
+STAC_OPENAPI: str = f"{STAC_PREFIX}/api"
+WRITE_METHODS: frozenset[str] = frozenset({"put", "post", "delete", "patch"})
+STAC_READ_POSTS: frozenset[tuple[str, str]] = frozenset({("post", "/search")})
+PATH_PARAMETER = re.compile(r"\{[^}/]+\}")
+
+# nginx decodes the URI before matching a location, and an exact-match block
+# such as ``location = /stac-api/search`` must not catch a trailing slash.
+STAC_WRITE_VARIANTS: list[tuple[str, str]] = [
+    ("POST", f"{STAC_PREFIX}/collections/"),
+    ("POST", f"{STAC_PREFIX}/%63ollections"),
+    ("POST", f"{STAC_PREFIX}/search/"),
+]
+
+# An empty body changes nothing: vector-api refuses it with 422 before any
+# database query, and stac-api runs an empty search (200), so no data is needed.
+# Any other status means home stopped passing the POST through, or the route moved.
 PUBLIC_POSTS: list[tuple[str, int]] = [
     ("/vector-api/pedo-properties", 422),
+    ("/stac-api/search", 200),
 ]
 
 SKIPPED_SCHEMES: tuple[str, ...] = ("data:", "blob:", "javascript:", "mailto:", "#")
@@ -193,10 +210,10 @@ def redirect_location(path: str) -> tuple[int, str]:
 
 
 def write_status(method: str, path: str) -> int:
-    """Send method to path (POST with body {}); return its status, 0 if unreachable."""
+    """Send method to path, with body {} unless DELETE; 0 if unreachable."""
     request = urllib.request.Request(
         f"{BASE_URL}{path}",
-        data=b"{}" if method == "POST" else None,
+        data=None if method == "DELETE" else b"{}",
         method=method,
         headers={"Content-Type": "application/json", "User-Agent": "smoke-browser"},
     )
@@ -217,6 +234,43 @@ def check_read_only(method: str, path: str) -> list[str]:
     if status != 403:
         return [f"{method} {path}: expected 403 on the public path, got HTTP {status}"]
     return []
+
+
+def stac_write_probes(spec: dict) -> list[tuple[str, str]]:
+    """Public write probes for every stac-api write operation the spec lists.
+
+    ``POST /search`` is a read and stays open. Path parameters get a probe id
+    that does not exist, so a request that home let through would change
+    nothing.
+    """
+    paths = spec.get("paths")
+    if not isinstance(paths, dict):
+        return []
+    probes: list[tuple[str, str]] = []
+    for path, operations in sorted(paths.items()):
+        if not isinstance(operations, dict):
+            continue
+        for method in sorted(operations):
+            if method not in WRITE_METHODS or (method, path) in STAC_READ_POSTS:
+                continue
+            filled = PATH_PARAMETER.sub(PROBE_ID, path)
+            probes.append((method.upper(), f"{STAC_PREFIX}{filled}"))
+    return probes
+
+
+def stac_read_only_probes() -> tuple[list[tuple[str, str]], list[str]]:
+    """Probes from the live stac-api spec, or a failure when there are none."""
+    status, _, _, body = fetch(STAC_OPENAPI, "application/json")
+    if status != 200:
+        return [], [f"{STAC_OPENAPI}: HTTP {status}, no stac-api write probe built"]
+    try:
+        spec = json.loads(body)
+    except ValueError:
+        return [], [f"{STAC_OPENAPI}: not JSON, no stac-api write probe built"]
+    probes = stac_write_probes(spec) if isinstance(spec, dict) else []
+    if not probes:
+        return [], [f"{STAC_OPENAPI}: lists no write operation to probe"]
+    return probes + STAC_WRITE_VARIANTS, []
 
 
 def check_public_post(path: str, expected: int) -> list[str]:
@@ -494,7 +548,9 @@ def main() -> int:
             continue
         failures += check_cors(path, acao)
 
-    for method, path in PUBLIC_WRITES:
+    stac_probes, stac_failures = stac_read_only_probes()
+    failures += stac_failures
+    for method, path in PUBLIC_WRITES + stac_probes:
         failures += check_read_only(method, path)
     for path, expected in PUBLIC_POSTS:
         failures += check_public_post(path, expected)
@@ -509,6 +565,7 @@ def main() -> int:
         + len(OPENAPI_SPECS)
         + len(EXTERNAL_CORS_PAGES)
         + len(PUBLIC_WRITES)
+        + len(stac_probes)
         + len(PUBLIC_POSTS)
     )
     if failures:

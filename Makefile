@@ -28,7 +28,8 @@ test-repo-consistency:
 
 test-scripts:
 	docker compose run --rm --no-deps -T -v $(CURDIR):/repo -w /repo \
-		process-api pytest scripts/test/test_release_notes.py -v \
+		process-api pytest scripts/test/test_release_notes.py \
+		scripts/test/test_smoke_browser_pages.py scripts/test/test_smoke_catalogs.py -v \
 		-o pythonpath=scripts -p no:cacheprovider
 
 # GitHub release body for the PRs merged between two refs, grouped by service.
@@ -59,8 +60,10 @@ generate-args:
 		-v $(CURDIR)/gis-pipeline/docs:/app/docs \
 		gis-pipeline python3 -m gis_pipeline.generate_args_md
 
+# REQUIRE_INTEGRATION=1 turns a skip for a missing database or missing admin
+# credentials into a failure, so CI cannot pass on skipped integration tests.
 test-stac-api:
-	docker compose run --build --rm \
+	docker compose run --build --rm -e REQUIRE_INTEGRATION=1 \
 		stac-api pytest stac_api/test/ -v --cov --cov-report=term-missing
 
 test-vector-api:
@@ -245,6 +248,7 @@ smoke-catalogs:
 		--network eoapi-network \
 		-v $(CURDIR)/scripts/smoke_catalogs.py:/smoke/smoke_catalogs.py:ro \
 		-e SMOKE_CATALOGS_ALL=$(if $(filter 1,$(ALL)),1,0) \
+		-e SMOKE_PUBLIC_ORIGIN=$$(docker compose exec -T home sh -c 'echo "$$HOST_PROTOCOL://$$HOST_URL"') \
 		python:3.13-slim \
 		python -I /smoke/smoke_catalogs.py; \
 	status=$$?; \
