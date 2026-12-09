@@ -15,7 +15,7 @@ from typing import Any
 import pygeoapi.api.processes as processes_api
 from flask import Flask, Response, make_response, request
 from processes.jobs.http import install_job_http_rules
-from pygeoapi.api import API, APIRequest
+from pygeoapi.api import API, APIRequest, landing_page
 from pygeoapi.util import yaml_load
 
 from agri_i18n.middleware import LocaleWSGIMiddleware
@@ -50,6 +50,10 @@ def build_app(config: dict[str, Any]) -> Flask:
         response = make_response(content, status)
         response.headers.update(headers)
         return response
+
+    @app.get("/")
+    def landing() -> Response:
+        return respond(landing_page)
 
     @app.get("/processes")
     def processes() -> Response:
