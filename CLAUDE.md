@@ -90,6 +90,7 @@ make smoke-browser-pages          # API HTML pages via home: one CORS header, pr
                                   # + 403 on every stac-api write the live OpenAPI lists
 make smoke-catalogs               # Open every listed PostGIS/Parquet/STAC collection and process via home
                                   # (Parquet: 25 spread out plus known heavy requests; ALL=1 walks all)
+                                  # + STAC asset hrefs on HOST_PROTOCOL://HOST_URL (read from home)
 make check-materialized           # List large GeoParquet collections whose .duckdb index is missing
                                   # or unreadable (exits 1 if any; above VECTOR_API_RAW_PARQUET_WARN_MB)
 make check-parquet-memory         # Peak RSS of each known heavy Parquet/PostGIS request, inside the
