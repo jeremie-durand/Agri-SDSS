@@ -64,7 +64,7 @@ curl -X POST https://<host>/process-api/processes/weather-timeseries/execution \
 
 `sentinel-fetch`, `lidar-fetch`, `lidar-flowpath`, `som-predict-soil`,
 `eodag-search`, `vegetation-indices` and `pavics-indicators` also run as jobs on the `process-worker` service. Send
-`Prefer: respond-async`: the answer is `201` with a `Location` header naming the job, and the HTTP request returns at once. Poll the
+`Prefer: respond-async`: the answer is `201` with a `Location` header naming the job and a statusInfo body (`{"jobID": "<job-id>", "type": "process", "status": "accepted"}`), and the HTTP request returns at once. Poll the
 job until its `status` is `successful` or `failed`, then read the results, which
 are the same body a synchronous execution returns. Other processes ignore the
 header and answer synchronously.

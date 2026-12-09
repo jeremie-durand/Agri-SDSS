@@ -150,6 +150,11 @@ def test_async_request_is_accepted_with_location(client: FlaskClient):
     assert response.headers["Preference-Applied"] == "respond-async"
     job_id = response.headers["Location"].rsplit("/", 1)[-1]
     assert response.headers["Location"] == f"{PUBLIC_URL}/jobs/{job_id}"
+    assert response.get_json() == {
+        "jobID": job_id,
+        "type": "process",
+        "status": "accepted",
+    }
 
 
 def test_accepted_job_status_and_results_not_ready(
@@ -218,6 +223,17 @@ def test_process_description_serves_declared_job_control(
     assert one["jobControlOptions"] == options
     assert listed[process_id] == options
     assert "job-list" not in str(one["links"])
+
+
+@pytest.mark.parametrize("fmt", ["json", "html"])
+def test_landing_page_does_not_link_the_job_list(client: FlaskClient, fmt: str):
+    response = client.get(f"/?f={fmt}")
+    body = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert f"{PUBLIC_URL}/processes" in body
+    assert "job-list" not in body
+    assert f"{PUBLIC_URL}/jobs" not in body
 
 
 def test_worker_runs_the_job_to_the_sync_result(

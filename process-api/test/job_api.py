@@ -19,7 +19,7 @@ from processes.response_format import (
     DefaultJsonFormatMiddleware,
     install_html_link_rule,
 )
-from pygeoapi.api import API, APIRequest
+from pygeoapi.api import API, APIRequest, landing_page
 from pygeoapi.util import yaml_load
 
 from agri_i18n.middleware import LocaleWSGIMiddleware
@@ -54,6 +54,10 @@ def build_app(config: dict[str, Any]) -> Flask:
         response = make_response(content, status)
         response.headers.update(headers)
         return response
+
+    @app.get("/")
+    def landing() -> Response:
+        return respond(landing_page)
 
     @app.get("/processes")
     def processes() -> Response:
