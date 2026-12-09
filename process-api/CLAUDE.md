@@ -199,7 +199,8 @@ Backends that call slow external services cache results in a module-level
   `data/output/raster_cog`), which must stay raster-api's mount for the `/cog`
   and TiTiler hrefs to resolve. They publish STAC items to
   `sentinel2_eo_products` / `lidar_quebec` / `lidar_flowpath` at
-  `ApiConfig.STAC_API_URL` ([internal STAC publishing](../.claude/rules/python.md#cross-service-contracts)). With
+  `ApiConfig.STAC_API_URL` ([internal STAC
+  publishing](../.claude/rules/python.md#cross-service-contracts)). With
   `STAC_PUBLISH_ENABLED=false` they send nothing to the STAC API and write no
   publish marker; the results are unchanged.
 - COG writers take a per-COG `flock` on `<cog>.tif.lock` through
@@ -209,7 +210,8 @@ Backends that call slow external services cache results in a module-level
   inside that lock. Lock files are never deleted by the code.
 - Build every public href with `asset_url_utils.py`. `COG_ROUTE` is one of the
   four `/cog` copies guarded by `test/test_cog_route_consistency.py`, and
-  `RASTER_API_DATA_DIR` is a [cross-service contract](../.claude/rules/python.md#cross-service-contracts).
+  `RASTER_API_DATA_DIR` is a [cross-service
+  contract](../.claude/rules/python.md#cross-service-contracts).
 - `som-predict-soil` reads `BareSoil_TOPCLI_*.parquet` from `DUCKDB_DATA_DIR`
   (ingested by gis-pipeline). It caches trained models keyed by a fingerprint
   of those files (`som_model_store.py`). `get_or_train()` holds an `flock` on

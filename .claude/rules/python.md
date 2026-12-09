@@ -79,7 +79,8 @@ These are written once here; the services that implement them link back.
   `make test-repo-consistency` guards them against drift.
 - **`RASTER_API_DATA_DIR = "/data"`** is raster-api's mount path, hard-coded in
   [gis-pipeline `core/config.py`](../../gis-pipeline/src/gis_pipeline/core/config.py),
-  [process-api `processes/asset_url_utils.py`](../../process-api/processes/asset_url_utils.py)
+  [process-api
+  `processes/asset_url_utils.py`](../../process-api/processes/asset_url_utils.py)
   and the `RASTER_COG_DIR` default in
   [raster-api `collections_router.py`](../../raster-api/src/collections_router.py).
   Renaming it breaks every published preview and TileJSON href. Unlike `/cog`,
@@ -93,7 +94,8 @@ These are written once here; the services that implement them link back.
 - **`materialize.py`** in
   [vector-api `src/materialize.py`](../../vector-api/src/materialize.py) is
   copied in
-  [gis-pipeline `modules/db/materialize.py`](../../gis-pipeline/src/gis_pipeline/modules/db/materialize.py)
+  [gis-pipeline
+  `modules/db/materialize.py`](../../gis-pipeline/src/gis_pipeline/modules/db/materialize.py)
   (the two images share no package). `materialize_collection` and
   `MATERIALIZED_TABLE_NAME` must stay identical, except for docstrings and
   logging (stdlib in vector-api, structlog in gis-pipeline);

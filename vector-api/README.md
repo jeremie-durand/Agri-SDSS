@@ -12,6 +12,11 @@ Interactive API docs: `http://<host>/vector-api/postgis/api.html` (PostGIS) · `
 docker compose up -d vector-api
 ```
 
+## Documentation
+
+- [docs/vector_endpoint.md](docs/vector_endpoint.md): endpoints, output formats and configuration
+- [docs/PARQUET_BACKEND.md](docs/PARQUET_BACKEND.md): Parquet backend mechanics, memory measurements and the history behind its rules
+
 ## Key endpoints
 
 | Endpoint | Description |

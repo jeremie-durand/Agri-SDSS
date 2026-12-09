@@ -135,7 +135,8 @@ Keep these invariants when changing processing code.
 - GPKG foreign keys are re-applied after all layers of the file are loaded.
 - After all vectors, `stamp_gee_flags_on_field_boundaries()` sets `gee_field_id`
   and `has_gee_data` on `som_field_boundaries` and rewrites its GeoParquet so
-  both stores agree ([`gid` is not `FIELD_ID`](../.claude/rules/python.md#cross-service-contracts)).
+  both stores agree ([`gid` is not
+  `FIELD_ID`](../.claude/rules/python.md#cross-service-contracts)).
   `scripts/build_field_id_map.py` regenerates the CSV from the source layers.
 - Tables are **replaced** each run, not upserted.
 
@@ -204,7 +205,8 @@ The `materialize.py` copy, `/invalidate` and internal STAC publishing are
 
 ## Logging
 
-This overrides the shared [logging rule](../.claude/rules/python.md#logging) on log formatting.
+This overrides the shared [logging rule](../.claude/rules/python.md#logging) on
+log formatting.
 
 - Use `structlog.get_logger()` at module level. `setup_logging()` is called
   **once**, in `main()`, which also binds `run_id`.
@@ -225,7 +227,8 @@ This overrides the shared [logging rule](../.claude/rules/python.md#logging) on 
 
 - DuckDB runs in-process against temp files.
 - The one live-database test is `test/modules/db/test_pg_utils_integration.py`
-  (`PostGISManager` writes on `zz_it_*` tables). It is what catches SQLAlchemy / GeoAlchemy2 / pandas / geopandas
+  (`PostGISManager` writes on `zz_it_*` tables). It is what catches SQLAlchemy /
+  GeoAlchemy2 / pandas / geopandas
   incompatibilities, which the mocked engine hides (SQLAlchemy 2.1 needs
   GeoAlchemy2 ≥ 0.20). Bump those libraries together and run it. Add a case
   there when a new write path reaches PostGIS.

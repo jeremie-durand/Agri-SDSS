@@ -88,7 +88,8 @@ What needs a rebuild:
 - `/cog/<file>.tif` is served statically from `./data/output/raster_cog`,
   mounted at `/usr/share/nginx/cog`. The regex admits only `.tif`/`.tiff`, and
   the location is rate-limited. The route string and the mount are one of the
-  [`/cog` copies](../../.claude/rules/python.md#cross-service-contracts), so run `make test-repo-consistency` after touching
+  [`/cog` copies](../../.claude/rules/python.md#cross-service-contracts), so run
+  `make test-repo-consistency` after touching
   either.
 - **CORS has one owner per location**, because browsers reject a response with
   two `Access-Control-Allow-Origin` values. stac-api (`CORS_ORIGINS`),
@@ -181,7 +182,8 @@ parcel centre when Finch fails or gives no total in 500–4000 °C·d),
 today), `vegetation-panel.test.mjs` (the vegetation tab, on a fake DOM with
 an injected job runner: one job per date range, nothing while a parcel's
 exact outline is loading, the stored parcel under the click once that lookup
-has ended without it, late answers for a previous parcel or date dropped, a single overlay,
+has ended without it, late answers for a previous parcel or date dropped, a
+single overlay,
 the cloud threshold it sends matches its source line, and the BDPPAD-only
 gate: nothing is sent for a parcel of another collection), `parcel-match.test.mjs`
 (`findParcelAtPoint` returns the parcel containing the click or `null`, never
@@ -190,7 +192,8 @@ panel's NDVI outline: a BDPPAD feature is sent as is, any other field is
 replaced by the BDPPAD parcel covering at least half of it, or nothing is
 sent; a click box, from an AAC cell or a feature whose exact outline never
 came, is replaced by the BDPPAD parcel under the click, and only a pending
-outline lookup asks for a retry), `chatbot-analyse.test.mjs` (`chatbot-bridge.js` in a sandbox: the
+outline lookup asks for a retry), `chatbot-analyse.test.mjs`
+(`chatbot-bridge.js` in a sandbox: the
 "Analyse" button injects a prompt for a BDPPAD parcel and fetches and injects
 nothing for a collection outside its public list), `chatbot-layout.test.mjs`
 (`nav-inject.js` publishes `--sdss-nav-height`, and `chatbot-bridge.js` reads

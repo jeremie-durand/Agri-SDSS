@@ -74,7 +74,8 @@ scripts/entrypoint.sh    Waits for the database, then execs uvicorn
 Every render href published in STAC points here as
 `/raster-api/cog/<endpoint>?url=/data/<file>.tif`. The `/data` part is this
 container's mount path, `RASTER_API_DATA_DIR = "/data"`: an unguarded
-[cross-service contract](../.claude/rules/python.md#cross-service-contracts) that also covers the `RASTER_COG_DIR` default in
+[cross-service contract](../.claude/rules/python.md#cross-service-contracts)
+that also covers the `RASTER_COG_DIR` default in
 `collections_router.py`.
 
 - COG producers: gis-pipeline (`*_cog.tif`) and process-api (LiDAR and

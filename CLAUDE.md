@@ -71,7 +71,8 @@ test and `make test-all`.
 ## Review Before Handoff
 
 After changing any file that is not Markdown documentation, Claude **MUST** run
-the `agri-reviewer` subagent ([.claude/agents/agri-reviewer.md](.claude/agents/agri-reviewer.md))
+the `agri-reviewer` subagent
+([.claude/agents/agri-reviewer.md](.claude/agents/agri-reviewer.md))
 on the uncommitted changes before reporting the work as done. Run the tests
 first. The reviewer judges them but never runs them.
 
@@ -138,13 +139,17 @@ make scan-secrets            # Trivy secret scan over the repo
   nav injection and the chatbot ↔ map `postMessage` bridge are documented in
   [frontend/home/README.md](frontend/home/README.md).
 
-Configuration lives in `.env` ([docker.md](.claude/rules/docker.md#configuration)); three contracts matter most:
+Configuration lives in `.env` ([docker.md](.claude/rules/docker.md#configuration)).
+Three contracts matter more than the rest:
 
-- **Public origin** — STAC hrefs come from `HOST_PROTOCOL://HOST_URL`, never container paths, and
-  `FORWARDED_ALLOW_IPS` stays set or uvicorn advertises `http://` ([python.md](.claude/rules/python.md#cross-service-contracts)).
+- **Public origin** — STAC hrefs come from `HOST_PROTOCOL://HOST_URL`, never
+  from container paths, and `FORWARDED_ALLOW_IPS` stays set or uvicorn
+  advertises `http://` ([python.md](.claude/rules/python.md#cross-service-contracts)).
 - **Database credentials** — backends use the least-privileged `DB_USER` role,
-  never the superuser; compose maps it onto each service's `POSTGRES_USER` ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#database-credential-model)).
-- **The `/cog` route** is duplicated across files ([python.md](.claude/rules/python.md#cross-service-contracts)).
+  never the superuser; compose maps it onto each service's `POSTGRES_USER`
+  ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#database-credential-model)).
+- **The `/cog` route** is duplicated across files
+  ([python.md](.claude/rules/python.md#cross-service-contracts)).
 
 ### Structure
 
