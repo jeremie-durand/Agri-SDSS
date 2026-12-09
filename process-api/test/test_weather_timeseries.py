@@ -558,6 +558,41 @@ class TestPAVICSBackendInternals:
         assert sorted(result.lat.values.tolist()) == [45.0, 45.25]
         assert list(result.lon.values) == [-72.0]
 
+    def test_subset_spatial_polygon_clips_to_the_polygon(self, pavics_backend):
+        """The polygon clip goes through the rioxarray ds.rio accessor, which the
+        module-level rioxarray import registers: a polygon over the western grid
+        column keeps that column only."""
+        ds = xr.Dataset(
+            {"tasmin": (["time", "lat", "lon"], np.ones((2, 3, 3), dtype="float32"))},
+            coords={
+                "time": pd.date_range("2020-01-01", periods=2, freq="D"),
+                "lat": [45.0, 45.25, 45.5],
+                "lon": [-72.0, -71.75, -71.5],
+            },
+        )
+
+        result = pavics_backend._subset_spatial(
+            ds,
+            bbox=(-72.1, 44.9, -71.4, 45.6),
+            polygon_geojson={
+                "type": "Polygon",
+                "coordinates": [
+                    [
+                        [-72.1, 44.9],
+                        [-71.85, 44.9],
+                        [-71.85, 45.6],
+                        [-72.1, 45.6],
+                        [-72.1, 44.9],
+                    ]
+                ],
+            },
+            lat_dim="lat",
+            lon_dim="lon",
+        )
+
+        assert result.lon.values.tolist() == [-72.0]
+        assert sorted(result.lat.values.tolist()) == [45.0, 45.25, 45.5]
+
     def test_aggregate_monthly(self, pavics_backend):
         times = pd.date_range("2020-01-01", periods=60, freq="D")
         lats = np.array([45.0])
