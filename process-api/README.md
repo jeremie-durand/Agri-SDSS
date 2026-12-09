@@ -1,6 +1,8 @@
 # process-api
 
 OGC API Processes service built on PyGeoAPI. Executes server-side geospatial processes: satellite imagery retrieval, LiDAR products, climate/weather timeseries, agronomic indicators, and soil organic matter prediction.
+Its callers are the home map, the chatbot's `/sdss/query` loop (through
+`PYGEOAPI_INTERNAL_URL`) and direct API users.
 
 **Port**: 5000 | **Requires**: `OPENEO_REFRESH_TOKEN` for Sentinel processes (expires ~30 days)
 
@@ -57,7 +59,7 @@ self-signed.
 ```bash
 curl -X POST https://<host>/process-api/processes/weather-timeseries/execution \
   -H "Content-Type: application/json" \
-  -d '{"inputs": {"bbox": [-72.5, 45.3, -72.0, 45.7], "start_date": "2023-01-01", "end_date": "2023-12-31"}}'
+  -d '{"inputs": {"location_type": "bbox", "bbox": [-72.5, 45.3, -72.0, 45.7], "variables": ["tas", "pr"], "start_date": "2023-01-01", "end_date": "2023-12-31"}}'
 ```
 
 ### Long processes as async jobs
