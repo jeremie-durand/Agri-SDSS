@@ -30,6 +30,9 @@ Applies to the Python test suites. The Node tests of `frontend/home` follow
   under `REQUIRE_INTEGRATION=1` where the make target sets it. Keep every
   other database access patched. The service guide names its tables.
 - New rules need the normal path, an edge case and the error path.
+- Open `patch(...)` context managers in the `with` header (several in one
+  parenthesised `with`), so the body holds only the call under test and its
+  asserts.
 
 ## Running
 

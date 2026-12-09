@@ -12,9 +12,31 @@ where it differs.
 
 ## Style
 
-- Use f-strings for formatting (except log calls and gettext msgids).
+- Use f-strings for formatting (except log calls and gettext msgids), instead
+  of `+` concatenation.
 - Always write `is not` (instead of `not ... is`).
+- Test for `None` explicitly (`if value is not None:`) whenever `0`, `""` or
+  `[]` is a valid value; keep truthiness checks for real booleans and for an
+  intended "empty or `None`".
 - All imports MUST be at the top level of the file.
+- Name constants `UPPER_CASE`, classes `CapWords`, functions and variables
+  `snake_case`, and always pick names distinct from builtins (`items`, instead
+  of `list`).
+- Keep each function under about 50 lines: split a longer one into named
+  helpers. Group modules by feature, one concern per module.
+- Validate inputs first, in a `validate_*()` function or a pydantic model, so
+  bad input stops the run before any expensive work.
+- Use `pathlib.Path` for filesystem paths (`base / "file.txt"`, `.exists()`,
+  `.iterdir()`), converting with `str()` only where an API needs a string.
+- Open files, connections and locks in a `with` block.
+- Prefer comprehensions, built-ins (`sum`, `any`, `zip`) and `enumerate()` to
+  manual loops and index counters (`range(len(...))`).
+- Service code reports through logging; `print()` is for the output of CLI
+  tools (`scripts/`, `make check-*`, `agri_i18n/check.py`).
+- Delete dead and commented-out code in the change that makes it dead, and turn
+  each new TODO, FIXME or BUG into a GitHub issue.
+- Docstrings follow PEP 257 in Google style: a one-line summary, then `Args:`,
+  `Returns:`, `Raises:` and `Notes:` as needed.
 - General Python style (PEP 8, 88-char lines, docstrings) is in
   [docs/CONTRIBUTING.md](../../docs/CONTRIBUTING.md#code-style) and enforced
   by pre-commit.
@@ -64,9 +86,18 @@ user-facing message.
 
 Each service pins its own `requirements-<service>.txt` and
 `requirements-<service>-test.txt`; there is no shared root requirements file.
+Choose maintained libraries (recent releases, active repository), and remove a
+requirement in the same change that drops its last import.
 Update automation lives in `.github/dependabot.yml` and `.github/workflows/`.
 The chatbot always runs on a cloned upstream with overrides — see
 [chatbot/docs/ARCHITECTURE.md](../../chatbot/docs/ARCHITECTURE.md).
+
+## Documentation
+
+- Every service README states what the service does, who uses it, how to run
+  it, and one working example.
+- Keep README and doc examples runnable: update them in the change that alters
+  the behaviour they show.
 
 ## Cross-service contracts
 
