@@ -310,6 +310,33 @@ class DuckDBManager:
                 or max_page_vertices (or their env var) is not a positive
                 integer, or if TIPG_DB_EXCLUDE_TABLES is invalid.
         """
+        self._resolve_settings(
+            data_dir,
+            memory_limit,
+            max_open,
+            max_queries,
+            raw_parquet_warn_mb,
+            max_page_vertices,
+            excluded_collections,
+        )
+        self._init_connection_and_caches()
+        self._init_extensions()
+
+    def _resolve_settings(
+        self,
+        data_dir: str | None,
+        memory_limit: str | None,
+        max_open: int | None,
+        max_queries: int | None,
+        raw_parquet_warn_mb: int | None,
+        max_page_vertices: int | None,
+        excluded_collections: frozenset[str] | None,
+    ) -> None:
+        """Set each setting from its argument, else its env var, else its default.
+
+        Raises:
+            DuckDBConfigError: See __init__.
+        """
         env_data_dir: str = os.getenv("DUCKDB_DATA_DIR", "/data/duckdb")
         self.data_dir = Path(data_dir or env_data_dir)
         self.memory_limit: str = (
@@ -336,6 +363,9 @@ class DuckDBManager:
             if excluded_collections is not None
             else excluded_parquet_collections()
         )
+
+    def _init_connection_and_caches(self) -> None:
+        """Open the in-memory connection, then the locks, caches and query slots."""
         self.conn = duckdb.connect(
             database=":memory:", config={"memory_limit": self.memory_limit}
         )
@@ -374,7 +404,6 @@ class DuckDBManager:
         self._cache_lock = threading.Lock()
         self._query_slots = threading.BoundedSemaphore(self.max_queries)
         self._warned_position_collisions: set[str] = set()
-        self._init_extensions()
 
     def __enter__(self):
         """Support for context manager."""
@@ -629,7 +658,7 @@ class DuckDBManager:
             ValueError: If collection_id is invalid.
         """
         parquet_path = self.get_parquet_path(collection_id)
-        if not parquet_path:
+        if parquet_path is None:
             raise FileNotFoundError(f"Collection not found: {collection_id}")
         return parquet_path
 
@@ -671,18 +700,33 @@ class DuckDBManager:
         Returns:
             (connection, lock) tuple, or None.
         """
+        entry, evicted, opened = self._cached_or_opened(collection_id)
+        if opened:
+            logger.info("Opened materialized DuckDB connection for %s.", collection_id)
+        self._close_evicted(evicted)
+        return entry
+
+    def _cached_or_opened(
+        self, collection_id: str
+    ) -> tuple[MaterializedEntry | None, list[tuple[str, MaterializedEntry]], bool]:
+        """Look up or open the collection's connection, all under _cache_lock.
+
+        Returns:
+            The entry or None, the least recently used entries evicted to make
+            room for it, and whether this call opened it.
+        """
         with self._cache_lock:
             entry = self._materialized_conns.get(collection_id)
             if entry is not None:
                 self._materialized_conns.move_to_end(collection_id)
-                return entry
+                return entry, [], False
 
             if collection_id in self._failed_materialized:
-                return None
+                return None, [], False
 
             db_path = self.data_dir / f"{collection_id}.duckdb"
             if not db_path.exists():
-                return None
+                return None, [], False
 
             try:
                 conn = open_materialized(db_path, self.memory_limit)
@@ -693,23 +737,26 @@ class DuckDBManager:
                     e,
                 )
                 self._failed_materialized.add(collection_id)
-                return None
+                return None, [], False
 
             entry = (conn, threading.Lock())
             self._materialized_conns[collection_id] = entry
             evicted: list[tuple[str, MaterializedEntry]] = []
             while len(self._materialized_conns) > self.max_open:
                 evicted.append(self._materialized_conns.popitem(last=False))
+        return entry, evicted, True
 
-        logger.info("Opened materialized DuckDB connection for %s.", collection_id)
+    @staticmethod
+    def _close_evicted(evicted: list[tuple[str, MaterializedEntry]]) -> None:
+        """Close evicted connections, each once its running query is done.
+
+        Called outside _cache_lock: waiting here for an evicted connection's
+        running query would otherwise block every cache lookup behind it.
+        """
         for evicted_id, (evicted_conn, evicted_lock) in evicted:
-            # Closed outside _cache_lock: waiting here for the evicted
-            # connection's running query would otherwise block every cache
-            # lookup behind it.
             with evicted_lock:
                 evicted_conn.close()
             logger.info("Evicted materialized DuckDB connection for %s.", evicted_id)
-        return entry
 
     def _run_materialized(
         self, collection_id: str, work: Callable[[duckdb.DuckDBPyConnection], T]
@@ -856,93 +903,92 @@ class DuckDBManager:
             The schema, and whether its bbox query raised (bbox is then None).
         """
         parquet_path = self._get_validated_parquet_path(collection_id)
-        path_str = str(parquet_path)
+        escaped_path = self._escape_sql_string(str(parquet_path))
+        columns = self._describe_columns(escaped_path)
+        column_names = [col["name"] for col in columns]
+        id_column = self._pick_column(
+            self.ID_COLUMN_CANDIDATES, column_names, "ID", collection_id
+        )
+        geometry_column = self._pick_column(
+            self.GEOMETRY_COLUMN_CANDIDATES, column_names, "geometry", collection_id
+        )
+        count_query = f"SELECT COUNT(*) FROM read_parquet('{escaped_path}')"
+        feature_count = self._count_from(self._fetchone(count_query), count_query)
+        bbox, bbox_failed = self._compute_bbox(
+            escaped_path, geometry_column, collection_id
+        )
+        schema_info: ParquetSchemaInfo = {
+            "columns": columns,
+            "id_column": id_column,
+            "geometry_column": geometry_column,
+            "has_geometry": geometry_column is not None,
+            "feature_count": feature_count,
+            "bbox": bbox,
+            "binary_columns": [
+                col["name"]
+                for col in columns
+                if col["name"] != geometry_column and is_binary_type(col["type"])
+            ],
+        }
+        return schema_info, bbox_failed
 
-        # Get column info
-        escaped_path = self._escape_sql_string(path_str)
+    def _describe_columns(self, escaped_path: str) -> list[ColumnInfo]:
+        """Return the name and DuckDB type of every column of the Parquet file."""
         describe_query = f"DESCRIBE SELECT * FROM read_parquet('{escaped_path}')"
         columns_result, _ = self._fetchall(describe_query)
-        columns: List[ColumnInfo] = [
+        return [
             {
                 "name": row[DuckDBDescribeColumn.NAME],
                 "type": row[DuckDBDescribeColumn.TYPE],
             }
             for row in columns_result
         ]
-        column_names = [col["name"] for col in columns]
 
-        # Detect ID column (use first match based on priority order)
-        id_column = None
-        matching_id_candidates = [
-            c for c in self.ID_COLUMN_CANDIDATES if c in column_names
-        ]
+    @staticmethod
+    def _pick_column(
+        candidates: list[str], column_names: list[str], kind: str, collection_id: str
+    ) -> str | None:
+        """Return the first candidate present, logging when several are."""
+        matching = [name for name in candidates if name in column_names]
+        if not matching:
+            return None
+        if len(matching) > 1:
+            logger.info(
+                "Multiple %s column candidates found in %s: %s. "
+                "Using '%s' (highest priority).",
+                kind,
+                collection_id,
+                matching,
+                matching[0],
+            )
+        return matching[0]
 
-        if matching_id_candidates:
-            id_column = matching_id_candidates[0]
-            if len(matching_id_candidates) > 1:
-                logger.info(
-                    f"Multiple ID column candidates found in {collection_id}: "
-                    f"{matching_id_candidates}. Using '{id_column}' (highest priority)."
-                )
-
-        # Detect geometry column (use first match based on priority order)
-        geometry_column = None
-        matching_geom_candidates = [
-            c for c in self.GEOMETRY_COLUMN_CANDIDATES if c in column_names
-        ]
-
-        if matching_geom_candidates:
-            geometry_column = matching_geom_candidates[0]
-            if len(matching_geom_candidates) > 1:
-                logger.info(
-                    f"Multiple geometry column candidates found in {collection_id}: "
-                    f"{matching_geom_candidates}. Using '{geometry_column}' (highest priority)."
-                )
-
-        has_geometry = geometry_column is not None
-        binary_columns = [
-            col["name"]
-            for col in columns
-            if col["name"] != geometry_column and is_binary_type(col["type"])
-        ]
-
-        # Get feature count
-        count_query = f"SELECT COUNT(*) FROM read_parquet('{escaped_path}')"
-        feature_count = self._count_from(self._fetchone(count_query), count_query)
-
-        schema_info: ParquetSchemaInfo = {
-            "columns": columns,
-            "id_column": id_column,
-            "geometry_column": geometry_column,
-            "has_geometry": has_geometry,
-            "feature_count": feature_count,
-            "bbox": None,
-            "binary_columns": binary_columns,
-        }
-
-        bbox_failed = False
-        if geometry_column is not None:
-            try:
-                escaped_geom_col = self.escape_identifier(geometry_column)
-                bbox_query = f"""
-                    SELECT 
-                        MIN(ST_XMin({escaped_geom_col})),
-                        MIN(ST_YMin({escaped_geom_col})),
-                        MAX(ST_XMax({escaped_geom_col})),
-                        MAX(ST_YMax({escaped_geom_col}))
-                    FROM read_parquet('{escaped_path}')
-                    WHERE {escaped_geom_col} IS NOT NULL
-                """
-                bbox_result = self._fetchone(bbox_query)
-                if bbox_result and all(v is not None for v in bbox_result):
-                    schema_info["bbox"] = list(bbox_result)
-            except duckdb.Error as e:
-                bbox_failed = True
-                logger.warning(
-                    "Could not compute bbox for %s, will retry: %s", collection_id, e
-                )
-
-        return schema_info, bbox_failed
+    def _compute_bbox(
+        self, escaped_path: str, geometry_column: str | None, collection_id: str
+    ) -> tuple[list[float] | None, bool]:
+        """Return the extent of the non-null geometries, and whether the scan raised."""
+        if geometry_column is None:
+            return None, False
+        try:
+            escaped_geom_col = self.escape_identifier(geometry_column)
+            bbox_query = f"""
+                SELECT 
+                    MIN(ST_XMin({escaped_geom_col})),
+                    MIN(ST_YMin({escaped_geom_col})),
+                    MAX(ST_XMax({escaped_geom_col})),
+                    MAX(ST_YMax({escaped_geom_col}))
+                FROM read_parquet('{escaped_path}')
+                WHERE {escaped_geom_col} IS NOT NULL
+            """
+            bbox_result = self._fetchone(bbox_query)
+        except duckdb.Error as e:
+            logger.warning(
+                "Could not compute bbox for %s, will retry: %s", collection_id, e
+            )
+            return None, True
+        if bbox_result and all(v is not None for v in bbox_result):
+            return list(bbox_result), False
+        return None, False
 
     def _can_page_by_position(
         self, schema: ParquetSchemaInfo, position_column: str, collection_id: str
