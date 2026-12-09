@@ -9,6 +9,7 @@ Markers:
 from __future__ import annotations
 
 import json
+import time
 from typing import Any, Dict
 from unittest.mock import MagicMock, patch
 
@@ -555,7 +556,6 @@ class TestCMIPCache:
         dummy = MagicMock(spec=ClimateTimeseriesFeature)
         _cache.set(key, dummy)
         monkeypatch.setattr(_cache, "_ttl", 0)
-        import time
 
         time.sleep(0.01)
         assert _cache.get(key) is None

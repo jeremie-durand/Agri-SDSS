@@ -447,8 +447,6 @@ def test_get_geometry_from_db_not_found(processor_instance):
 # ------------------------------------------
 def test_calculate_area_km2_small(processor_instance, sample_farm_geometry_small):
     """Test area calculation for small farm."""
-    from shapely.geometry import shape
-
     geom = shape(sample_farm_geometry_small)
     area = processor_instance._calculate_area_km2(geom.bounds)
 
@@ -459,8 +457,6 @@ def test_calculate_area_km2_small(processor_instance, sample_farm_geometry_small
 
 def test_calculate_area_km2_large(processor_instance, sample_farm_geometry_large):
     """Test area calculation for large farm."""
-    from shapely.geometry import shape
-
     geom = shape(sample_farm_geometry_large)
     area = processor_instance._calculate_area_km2(geom.bounds)
 
@@ -2001,8 +1997,6 @@ def test_multipolygon_geometry(processor_instance):
         ],
     }
 
-    from shapely.geometry import shape
-
     geom = shape(multipolygon_geometry)
     area = processor_instance._calculate_area_km2(geom.bounds)
     assert area > 0
@@ -2127,8 +2121,6 @@ def test_zero_area_geometry(processor_instance):
             ]
         ],
     }
-
-    from shapely.geometry import shape
 
     geom = shape(tiny_geometry)
     area = processor_instance._calculate_area_km2(geom.bounds)
@@ -2297,8 +2289,6 @@ def test_same_date_temporal_extent(processor_instance, sample_farm_geometry):
 
 def test_bbox_calculation_from_geometry(processor_instance, sample_farm_geometry):
     """Test that bbox is correctly calculated from geometry."""
-    from shapely.geometry import shape
-
     geom = shape(sample_farm_geometry)
     bounds = geom.bounds  # (minx, miny, maxx, maxy)
 
@@ -2329,8 +2319,6 @@ def test_geometry_with_holes(processor_instance):
             ],
         ],
     }
-
-    from shapely.geometry import shape
 
     geom = shape(geometry_with_hole)
     # Verify geometry is valid
@@ -2485,8 +2473,6 @@ def test_ensure_collection_exists_creates_new(processor_instance):
 
 def test_ensure_collection_exists_network_error(processor_instance):
     """Test _ensure_collection_exists handles network errors gracefully."""
-    import requests
-
     # Reset the class-level cache
     SentinelFetchProcessor._collection_checked = False
 
@@ -2613,8 +2599,6 @@ def test_post_to_stac_api_post_failure(processor_instance, sample_stac_item):
 
 def test_post_to_stac_api_timeout(processor_instance, sample_stac_item):
     """Test _post_to_stac_api handles timeout."""
-    import requests
-
     SentinelFetchProcessor._collection_checked = True
 
     with patch("requests.post", side_effect=requests.exceptions.Timeout()):
@@ -2626,8 +2610,6 @@ def test_post_to_stac_api_timeout(processor_instance, sample_stac_item):
 
 def test_post_to_stac_api_network_error(processor_instance, sample_stac_item):
     """Test _post_to_stac_api handles network errors."""
-    import requests
-
     SentinelFetchProcessor._collection_checked = True
 
     with patch(

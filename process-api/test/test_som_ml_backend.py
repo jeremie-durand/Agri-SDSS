@@ -1,5 +1,7 @@
 """Unit tests for SOM ML backend."""
 
+from unittest.mock import patch
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -8,6 +10,7 @@ from processes.som_backend.som_ml_backend import (
     _FeatureTransform,
     parse_soil_list,
 )
+from sklearn.ensemble import RandomForestRegressor
 from sklearn.preprocessing import StandardScaler
 
 
@@ -225,7 +228,6 @@ class TestSOMMLBackendPreprocess:
         assert len(under_natural_bounds) == len(one_field_raw)
 
         # Artificially narrow bounds that exclude every row's log_SOM value.
-        import numpy as np
 
         log_som_values = np.log10(one_field_raw["mean_SOM"])
         impossible_bounds = (
@@ -631,10 +633,6 @@ class TestRunScenarioProductionArtifacts:
         and not missing any test_data rows. Verified by capturing the actual
         row count RandomForestRegressor.fit() was called with, not just by
         smoke-testing that predict() runs."""
-        from unittest.mock import patch as mock_patch
-
-        from sklearn.ensemble import RandomForestRegressor
-
         backend = SOMMLBackend()
         df = self._make_df()
         data, _, _ = backend._preprocess(df)
@@ -666,7 +664,7 @@ class TestRunScenarioProductionArtifacts:
             fit_call_row_counts.append(len(X))
             return original_fit(self_rf, X, y, *args, **kwargs)
 
-        with mock_patch.object(RandomForestRegressor, "fit", spy_fit):
+        with patch.object(RandomForestRegressor, "fit", spy_fit):
             _, _, artifacts = backend._run_scenario(
                 train_data, test_data, feats, "S1_spec_soil"
             )

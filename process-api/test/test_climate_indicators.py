@@ -645,8 +645,6 @@ class TestNewIndicatorsProcessor:
         assert props["result"]["pr_days"] == 0  # nothing exceeds 30 mm/day
 
     def test_metadata_indicator_enum_includes_all_indicators(self):
-        from processes.climate_indicators_metadata import PROCESS_METADATA
-
         enum = PROCESS_METADATA["inputs"]["indicator"]["schema"]["enum"]
         for expected in (
             "gdd",
@@ -658,8 +656,6 @@ class TestNewIndicatorsProcessor:
             assert expected in enum
 
     def test_metadata_has_threshold_input(self):
-        from processes.climate_indicators_metadata import PROCESS_METADATA
-
         assert "threshold" in PROCESS_METADATA["inputs"]
         schema = PROCESS_METADATA["inputs"]["threshold"]["schema"]
         assert schema["minimum"] == 0.0

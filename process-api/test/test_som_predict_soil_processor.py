@@ -2,7 +2,10 @@
 
 from unittest.mock import MagicMock, patch
 
+import duckdb
+import numpy as np
 import pandas as pd
+import psycopg
 import pytest
 from processes.som_predict_soil import SOMPredictSoilProcessor
 from pydantic import ValidationError
@@ -41,8 +44,6 @@ def _minimal_preds_df() -> pd.DataFrame:
 
 
 def _minimal_feature_df() -> pd.DataFrame:
-    import numpy as np
-
     rng = np.random.default_rng(0)
     rows = []
     for fid in [416, 417]:
@@ -127,8 +128,6 @@ class TestSOMPredictSoilProcessorDuckDB:
 
     def test_duckdb_error_does_not_leak_internal_detail(self, tmp_path):
         """A DuckDB failure yields a generic message, not the raw driver error."""
-        import duckdb
-
         proc = _make_processor()
         (tmp_path / "BareSoil_TOPCLI_2019_Part01.parquet").write_bytes(b"not parquet")
         with patch.dict("os.environ", {"DUCKDB_DATA_DIR": str(tmp_path)}), patch(
@@ -147,7 +146,6 @@ class TestSOMPredictSoilProcessorDuckDB:
     def test_no_matching_rows_raises(self, tmp_path):
         proc = _make_processor()
         # Create a dummy parquet with different FIELD_IDs using duckdb (no pyarrow needed)
-        import duckdb
 
         con = duckdb.connect()
         con.execute(
@@ -163,8 +161,6 @@ class TestSOMPredictSoilProcessorDuckDB:
 @pytest.mark.mocked
 class TestSOMPredictSoilProcessorHappyPath:
     def _mock_bundle(self, scenario: str = "S1_spec_soil"):
-        from unittest.mock import MagicMock
-
         bundle = MagicMock()
         bundle.scenario = scenario
         bundle.global_metrics = {
@@ -439,8 +435,6 @@ class TestSOMPredictSoilFieldResolution:
                 proc._resolve_fields([999])
 
     def test_database_error_does_not_leak_internal_detail(self):
-        import psycopg
-
         proc = _make_processor()
         with patch(
             "processes.som_predict_soil.psycopg.connect",
@@ -485,8 +479,6 @@ class TestSOMPredictSoilFieldResolution:
 @pytest.mark.mocked
 def test_no_matching_rows_error_names_the_requested_gids(tmp_path):
     """The caller sent gid 195; GEE FIELD_ID 416 would mean nothing to them."""
-    import duckdb
-
     proc = _make_processor()
     con = duckdb.connect()
     con.execute(

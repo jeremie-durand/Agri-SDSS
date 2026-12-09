@@ -15,7 +15,9 @@ import pytest
 import requests
 from processes.msc_observations import MSCObservationsProcessor
 from processes.msc_observations_metadata import PROCESS_METADATA
+from processes.weather_backend.models import GeoJSONGeometry
 from processes.weather_backend.msc_backend import (
+    COLLECTION_CONFIG,
     MSCBackend,
     MSCObservationCollection,
     MSCObservationFeature,
@@ -587,8 +589,6 @@ class TestMSCBackendGroupByStation:
         variables: List[str],
         collection: str = "climate-daily",
     ) -> List[MSCObservationFeature]:
-        from processes.weather_backend.msc_backend import COLLECTION_CONFIG
-
         config = COLLECTION_CONFIG[collection]
         return backend._group_by_station(items, collection, config, variables)
 
@@ -646,7 +646,6 @@ class TestMSCBackendGroupByStation:
             _make_swob_feature("YUL", "MONTREAL", "2026-03-12T01:00:00.000Z"),
             _make_swob_feature("YUL", "MONTREAL", "2026-03-12T02:00:00.000Z"),
         ]
-        from processes.weather_backend.msc_backend import COLLECTION_CONFIG
 
         config = COLLECTION_CONFIG["swob-realtime"]
         features = msc_backend._group_by_station(
@@ -663,7 +662,6 @@ class TestMSCBackendGroupByStation:
 
     def test_province_not_included_for_swob(self, msc_backend: MSCBackend) -> None:
         items = [_make_swob_feature("YUL", "MONTREAL", "2026-03-12T01:00:00.000Z")]
-        from processes.weather_backend.msc_backend import COLLECTION_CONFIG
 
         config = COLLECTION_CONFIG["swob-realtime"]
         features = msc_backend._group_by_station(
@@ -743,8 +741,6 @@ class TestMSCBackendFetch:
 @pytest.mark.mocked
 class TestMSCObservationsProcessorExecute:
     def _sample_result(self) -> MSCObservationCollection:
-        from processes.weather_backend.models import GeoJSONGeometry
-
         return MSCObservationCollection(
             collection="climate-daily",
             temporal_extent=["2024-01-01", "2024-01-07"],

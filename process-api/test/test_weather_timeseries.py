@@ -9,6 +9,8 @@ Markers:
 from __future__ import annotations
 
 import json
+import time
+from datetime import date, timedelta
 from typing import Any, Dict
 from unittest.mock import MagicMock, patch
 
@@ -448,7 +450,6 @@ class TestCache:
 
         # Fast-forward time beyond TTL
         monkeypatch.setattr(_cache, "_ttl", 0)
-        import time
 
         time.sleep(0.01)
         assert _cache.get(key) is None
@@ -979,8 +980,6 @@ class TestWeatherTimeseriesProcessorExecute:
 @pytest.mark.unit
 class TestApplyRollingDates:
     def test_rolling_dataset_gets_dynamic_end_date(self):
-        from datetime import date, timedelta
-
         registry = {
             "era5_land": {
                 "rolling": True,
@@ -1002,8 +1001,6 @@ class TestApplyRollingDates:
         assert registry["rdrs_v2_1"]["valid_time_range"]["end"] == "2018-12-31"
 
     def test_custom_lag_days_applied(self):
-        from datetime import date, timedelta
-
         registry = {
             "era5_land_hourly": {
                 "rolling": True,
@@ -1016,8 +1013,6 @@ class TestApplyRollingDates:
         assert registry["era5_land_hourly"]["valid_time_range"]["end"] == expected_end
 
     def test_default_lag_is_90_when_missing(self):
-        from datetime import date, timedelta
-
         registry = {
             "era5_land": {
                 "rolling": True,
@@ -1030,8 +1025,6 @@ class TestApplyRollingDates:
         assert registry["era5_land"]["valid_time_range"]["end"] == expected_end
 
     def test_mixed_registry_only_patches_rolling(self):
-        from datetime import date, timedelta
-
         registry = {
             "era5_land": {
                 "rolling": True,
