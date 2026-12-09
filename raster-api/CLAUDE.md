@@ -78,10 +78,8 @@ container's mount path, `RASTER_API_DATA_DIR = "/data"`: an unguarded
 that also covers the `RASTER_COG_DIR` default in
 `collections_router.py`.
 
-- COG producers: gis-pipeline (`*_cog.tif`) and process-api (LiDAR and
-  Sentinel-2 outputs). Both write to `./data/output/raster_cog`. The same
-  folder also holds non-COG files (`*.stac.json`, `duckdb/`), which
-  `/collections` ignores by extension.
+- Which services write the files, and what else the folder holds:
+  [docs/raster_endpoint.md](docs/raster_endpoint.md#cog-producers-and-file-layout).
 - `bidx` and `rescale` are chosen by the publishers, not here. Rendering rules
   are in [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md#stac-asset-hrefs).
 - `GET /collections` returns `{id, title}` from the file stem. It is read by

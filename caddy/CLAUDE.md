@@ -104,11 +104,7 @@ the `Caddyfile` needs a restart, not a rebuild.
     Planetary Computer.
   - **API policy** (`/stac-api/*`, `/vector-api/*`, `/raster-api/*`,
     `/process-api/*`): the site policy plus what the upstream TiPg and TiTiler
-    HTML templates load. That is `files.dnr.state.mn.us` (Bootstrap JS),
-    `d3js.org` and `api.mapbox.com` (TiTiler viewers) in `script-src`, cdnjs
-    and `api.mapbox.com` in `style-src`, `api.mapbox.com` in `font-src`
-    (Assembly's Open Sans), `tile.openstreetmap.org` in `connect-src`, and
-    `worker-src 'self' blob:` for MapLibre.
+    HTML templates load ([origin list](README.md#api-page-csp-origins)).
   - A new CDN library or browser-side API origin must be added to the policy
     of the paths that use it, or the browser blocks it silently. When a TiPg or
     TiTiler bump stops loading one of the API-only origins, remove it.
@@ -122,17 +118,13 @@ the `Caddyfile` needs a restart, not a rebuild.
 
 ## Testing
 
-`make test-caddy` works against the **running** stack:
+`make test-caddy` works against the **running** stack: it hot-reloads Caddy
+with `Caddyfile.test`, runs `caddy/test/`, then reloads the production
+`Caddyfile` ([steps](README.md#rate-limit-tests)).
 
-1. It copies `Caddyfile.test` into the container and hot-reloads Caddy with it.
-2. It runs `caddy/test/` from a `python:3.13-slim` container on
-   `eoapi-network` against `https://caddy`.
-3. It reloads the production `Caddyfile`.
-
-- Step 3 runs even when tests fail, and the target still exits non-zero. If
-  `make` is interrupted (Ctrl-C) mid-run, Caddy is left on the test config
-  (5 s windows, **no security headers**). Restore it with
-  `docker compose restart caddy`.
+- The reload runs even when tests fail. If `make` is interrupted (Ctrl-C)
+  mid-run, Caddy is left on the test config (5 s windows, **no security
+  headers**). Restore it with `docker compose restart caddy`.
 - It is not part of `make test-all` or CI. Run it by hand after changing
   zones.
 - `Caddyfile.test` must keep the same zone names and matchers as the

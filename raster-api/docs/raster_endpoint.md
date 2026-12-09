@@ -84,6 +84,14 @@ curl -k "https://localhost/raster-api/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.png?
 PostGIS Integration
 Raster data is stored locally and their metadata is stored in PostGIS tables following STAC compliance.
 
+## COG producers and file layout
+
+The files behind the `url=/data/<file>.tif` contract come from gis-pipeline
+(`*_cog.tif`) and process-api (LiDAR and Sentinel-2 outputs). Both write to
+`./data/output/raster_cog`, mounted at `/data` here. The same folder also
+holds non-COG files (`*.stac.json`, `duckdb/`), which `/collections` ignores
+by extension.
+
 ## Standards Compliance
 
 OGC API - Tiles

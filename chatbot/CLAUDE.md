@@ -40,14 +40,15 @@ replaces upstream, a new path is additive.
     router agent;
   - fix generic bugs upstream and bump `CHATBOT_VERSION`.
 - One patch lives in `Dockerfile.chatbot-backend`, not `overrides/`: a `sed`
-  rewrite of `datetime.utcnow()` in upstream `fastapi_app.py`. Check it still
-  matches after an upgrade; `sed` fails silently.
+  on upstream `fastapi_app.py`
+  ([background](docs/ARCHITECTURE.md#dockerfile-sed-patch)). Check it still
+  matches after an upgrade: `sed` fails silently and ships the line unpatched.
 - Before relying on an upstream name, check it at the pinned tag (`git show
   <tag>:opengeo-ai-assistant/container-app/<file>`), not upstream `main`.
 
-`CHATBOT_VERSION` is pinned in four files (`.env.example`, `docker-compose.yml`,
-both Dockerfiles) plus your untracked `.env`; bump them together. The
-release-watcher PR and the upgrade checklist are in
+`CHATBOT_VERSION` is pinned in several files plus your untracked `.env`; bump
+them together, or the two images build from different upstream tags. The pin
+list, the release-watcher PR and the upgrade checklist are in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#upstream-upgrade-process).
 
 ## Common Commands
@@ -109,16 +110,15 @@ test/                        Copied to /app/chatbot/test in the test image
   private field data. An unlisted id gets a translated refusal and no request.
   A new process stays hidden until someone adds it on purpose.
 - Upstream's `/api/query` can route a message to `gis_feature_query`, which
-  fetches a vector-api feature and puts its attributes in the LLM prompt.
-  `sdss_main.py` wraps `routers.query.classify_router_action` with
-  `public_collections.gate_feature_lookup`: a collection outside
-  `PUBLIC_COLLECTION_PREFIXES`, or a collection or feature id that is not a
-  plain identifier (upstream puts both into the URL unescaped, and `..` would
-  reach a private table), is refused before any fetch, and the question the
-  LLM answers is replaced by a "not public" one. The list must match the one in
-  `frontend/home/html/js/chatbot-bridge.js`; `make test-repo-consistency`
-  checks it (`test_public_prefixes_consistency.py`, skipped inside the
-  chatbot image).
+  puts a vector-api feature's attributes in the LLM prompt. `sdss_main.py`
+  wraps `routers.query.classify_router_action` with
+  `public_collections.gate_feature_lookup`, which refuses a non-public
+  collection or a non-plain id before any fetch
+  ([how](docs/ARCHITECTURE.md#feature-lookup-gate)). Keep the gate, or private
+  field data reaches the external LLM. `PUBLIC_COLLECTION_PREFIXES` must match
+  the list in `frontend/home/html/js/chatbot-bridge.js`;
+  `make test-repo-consistency` checks it
+  (`test_public_prefixes_consistency.py`, skipped inside the chatbot image).
 - The `tools/` helpers and the four `NotImplementedError` stubs in
   `tools_registry.py` are not wired into any tool yet; do not assume they run.
 - Every server-side call to process-api forwards the request locale via
