@@ -38,6 +38,7 @@ from psycopg import sql
 pytestmark = pytest.mark.integration
 
 ASYNC: dict[str, str] = {"Prefer": "respond-async"}
+BROWSER: dict[str, str] = {"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
 BODY: dict[str, Any] = {"inputs": {"farm_id": 7}}
 PROCESSES: dict[str, dict[str, Any]] = processes_config(
     **{
@@ -249,6 +250,60 @@ def test_worker_runs_the_job_to_the_sync_result(
     assert status["status"] == "successful"
     assert results.status_code == 200
     assert results.get_json() == sync.get_json()
+
+
+def test_browser_gets_json_from_process_and_job_routes(
+    client: FlaskClient, store: JobStore, tmp_path: Path
+):
+    description = client.get("/processes/async-echo", headers=BROWSER)
+    job_id = _submit(client)
+    with store.connect(autocommit=True) as conn:
+        assert _worker(store, tmp_path).run_once(conn)
+
+    status = client.get(f"/jobs/{job_id}", headers=BROWSER)
+    results = client.get(f"/jobs/{job_id}/results", headers=BROWSER)
+    unknown = client.get("/jobs/does-not-exist", headers=BROWSER)
+
+    assert description.status_code == 200
+    assert description.get_json()["id"] == "async-echo"
+    assert status.get_json()["status"] == "successful"
+    assert results.get_json() == {"id": "result", "value": BODY["inputs"]}
+    assert unknown.status_code == 404
+    assert unknown.get_json()["code"]
+    for response in (description, status, results, unknown):
+        assert response.content_type.startswith("application/json")
+
+
+def test_browser_execution_answers_json(client: FlaskClient):
+    response = client.post(
+        "/processes/async-echo/execution", json=BODY, headers=BROWSER
+    )
+
+    assert response.status_code == 200
+    assert response.get_json() == {"id": "result", "value": BODY["inputs"]}
+
+
+def test_browser_still_gets_html_when_asked_and_on_the_process_list(
+    client: FlaskClient,
+):
+    page = client.get("/processes/async-echo?f=html", headers=BROWSER)
+    listing = client.get("/processes", headers=BROWSER)
+
+    for response in (page, listing):
+        assert response.status_code == 200
+        assert response.content_type.startswith("text/html")
+
+
+def test_html_process_list_links_to_the_html_process_page(client: FlaskClient):
+    listing = client.get("/processes", headers=BROWSER).get_data(as_text=True)
+    link = f"{PUBLIC_URL}/processes/async-echo?f=html"
+
+    page = client.get(link.removeprefix(PUBLIC_URL), headers=BROWSER)
+
+    assert f'href="{link}"' in listing
+    assert page.status_code == 200
+    assert page.content_type.startswith("text/html")
+    assert 'href="./async-echo?f=html"' in page.get_data(as_text=True)
 
 
 def test_two_workers_drain_two_jobs_once_each(

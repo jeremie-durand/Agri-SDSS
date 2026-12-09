@@ -64,7 +64,8 @@ docker compose up -d --scale process-worker=2
 
 ```text
 processes/
-  wsgi.py                  gunicorn target: LocaleWSGIMiddleware(pygeoapi APP)
+  wsgi.py                  gunicorn target: LocaleWSGIMiddleware(DefaultJsonFormatMiddleware(pygeoapi APP))
+  response_format.py       JSON by default on process and job routes; HTML pages link them as HTML
   config.py                Every env var, as pydantic-settings classes
   <process>.py             BaseProcessor subclass: validate → resolve → backend → output
   <process>_metadata.py    PROCESS_METADATA (pygeoapi schema, {"en", "fr"} texts)
@@ -161,6 +162,15 @@ Backends that call slow external services cache results in a module-level
   and from JSON process descriptions; HTML process pages keep pygeoapi's.
   pygeoapi's responses reach it without a mimetype, so it tries the body as
   JSON first.
+- pygeoapi picks the format from `f`, then from `Accept`, so a browser would
+  get HTML. `processes/response_format.py`, wrapped in `wsgi.py` and in the
+  test app of `test/job_api.py`, adds `f=json` to requests without an `f`
+  parameter on `/processes/{id}`, `/processes/{id}/execution`, `/jobs/{id}` and
+  `/jobs/{id}/results`. The landing page, the process list and `/openapi`
+  keep pygeoapi's negotiation, so a browser still gets their HTML pages.
+  pygeoapi's templates link those routes without `f`, so
+  `install_html_link_rule` (same module, installed next to the job rules) adds
+  `f=html` to such links in every HTML answer, and browsing stays HTML.
 - home nginx answers `404` to the public job list and `405` to any
   non-read method on `/process-api/jobs/…`. A job id is a capability link.
 - gunicorn still runs **one sync worker** (compose sets neither

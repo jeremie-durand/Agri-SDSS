@@ -6,6 +6,12 @@ OGC API Processes service built on PyGeoAPI. Executes server-side geospatial pro
 
 Interactive API docs: `http://<host>/process-api/openapi?f=html`
 
+Process descriptions (`/processes/<id>`), executions and jobs
+(`/jobs/<job-id>`, `/jobs/<job-id>/results`) answer JSON by default, in a
+browser too; add `?f=html` for the HTML page. The landing page and the process
+list keep the HTML page in a browser, and the HTML pages link processes and
+jobs with `?f=html`, so browsing stays in HTML.
+
 ## Start
 
 ```bash
@@ -70,8 +76,8 @@ curl -si -X POST https://<host>/process-api/processes/lidar-fetch/execution \
   | grep -i '^location'
 # location: https://<host>/process-api/jobs/<job-id>
 
-curl https://<host>/process-api/jobs/<job-id>?f=json           # accepted → running → successful | failed
-curl https://<host>/process-api/jobs/<job-id>/results?f=json   # once successful
+curl https://<host>/process-api/jobs/<job-id>           # accepted → running → successful | failed
+curl https://<host>/process-api/jobs/<job-id>/results   # once successful
 ```
 
 A failed job carries the error in its `message`, in the language of the
