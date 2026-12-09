@@ -28,6 +28,9 @@ make test-stac-api        # Rebuilds the image, runs the suite with coverage
 # Single test — test/ is bind-mounted, so no rebuild needed for test edits
 docker compose run --rm stac-api pytest stac_api/test/test_stac_app_routes.py -v
 
+# Regenerate the OpenAPI plan (test/openapi/stac-api.openapi.json), then review its diff
+docker compose run --rm --no-deps stac-api python -m stac_api.test.openapi_plan
+
 # Apply a src/ or requirements change, then restart home
 docker compose up -d --build stac-api
 docker compose restart home
@@ -46,6 +49,8 @@ test/                    Bind-mounted at /app/stac_api/test
   conftest.py            stac_integration_client + sample collection/item fixtures
   db_utils.py            Admin and app-role connections, admin cleanup of test collections
   support.py             skip_or_fail(): skip, or fail under REQUIRE_INTEGRATION=1
+  openapi_plan.py        render() of create_app().openapi(); `python -m` writes the plan
+  openapi/               stac-api.openapi.json, the committed OpenAPI plan
 .coveragerc              Coverage scoped to stac_api
 ```
 
@@ -121,7 +126,7 @@ Keep it that way:
 
 | Marker | File | What it needs |
 | --- | --- | --- |
-| `unit` | `test_stac_app_routes.py`, `test_conftest_behaviour.py`, `test_support.py`, `test_stac_conformance.py` (helpers) | nothing live |
+| `unit` | `test_stac_app_routes.py`, `test_conftest_behaviour.py`, `test_support.py`, `test_openapi_plan.py`, `test_stac_conformance.py` (helpers) | nothing live |
 | `integration` | `test_stac_integration.py`, `test_stac_conformance.py` | the **real** pgstac database |
 
 - Integration tests run against the same database the stack serves. They
@@ -140,6 +145,13 @@ Keep it that way:
   `make test-stac-api` sets so CI never passes on skipped integration tests.
   Any other startup failure fails the run on purpose.
 - Use `unique_suffix` for every id a test creates, so runs never collide.
+- `test_openapi_plan.py` fails when `create_app().openapi()` differs from
+  `test/openapi/stac-api.openapi.json`, and prints the regenerate command. Any
+  bump in `requirements-stac-api.txt` (notably `stac-fastapi*`, `fastapi`,
+  `pydantic`, `stac-pydantic`) regenerates the plan in the same PR, and the
+  PR reviews its diff: a removed route or a renamed parameter breaks STAC
+  Browser, the chatbot or the map. The plan is built from the compose env, so
+  it includes the Transactions routes.
 - `test_stac_conformance.py` runs the pinned `stac-api-validator` once per
   conformance class the landing page advertises, on a seeded
   `test-conformance-<suffix>` collection. The validator runs against
