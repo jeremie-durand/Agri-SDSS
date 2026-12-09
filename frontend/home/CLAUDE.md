@@ -168,48 +168,16 @@ What needs a rebuild:
 ## Testing
 
 `make test-home` runs `test/` with Node's test runner in a pinned
-`node:24.22.2-alpine` container (no `package.json`). It links every
-non-minified `.js` file of `html/js` with the real ES module linker without
-running any of them, so an import of a missing export or module fails the test
-the way it blanks the map in the browser. It does not check behaviour, apart
-from a few small tests: `map-i18n.test.mjs` (see [Language](#language-fren)),
-`map-zoom.test.mjs` (`formatZoom`), `gdd.test.mjs` (`gddYear` respects the
-ERA5-Land 90-day lag, `pickGddValue` returns only the requested year,
-`fetchGdd` falls back from `pavics-indicators` to `climate-indicators` at the
-parcel centre when Finch fails or gives no total in 500–4000 °C·d),
-`vegetation-season.test.mjs`
-(`defaultSeason` gives the latest growing season, April 1 to October 31 or
-today), `vegetation-panel.test.mjs` (the vegetation tab, on a fake DOM with
-an injected job runner: one job per date range, nothing while a parcel's
-exact outline is loading, the stored parcel under the click once that lookup
-has ended without it, late answers for a previous parcel or date dropped, a
-single overlay,
-the cloud threshold it sends matches its source line, and the BDPPAD-only
-gate: nothing is sent for a parcel of another collection), `parcel-match.test.mjs`
-(`findParcelAtPoint` returns the parcel containing the click or `null`, never
-a neighbour, with the vendored turf), `bdppad-outline.test.mjs` (the SOM
-panel's NDVI outline: a BDPPAD feature is sent as is, any other field is
-replaced by the BDPPAD parcel covering at least half of it, or nothing is
-sent; a click box, from an AAC cell or a feature whose exact outline never
-came, is replaced by the BDPPAD parcel under the click, and only a pending
-outline lookup asks for a retry), `chatbot-analyse.test.mjs`
-(`chatbot-bridge.js` in a sandbox: the
-"Analyse" button injects a prompt for a BDPPAD parcel and fetches and injects
-nothing for a collection outside its public list), `chatbot-layout.test.mjs`
-(`nav-inject.js` publishes `--sdss-nav-height`, and `chatbot-bridge.js` reads
-it and overrides the upstream full-height containers), `info-pages.test.mjs`
-(`welcome-modal.js` in a sandbox: the popup opens until it is dismissed by
-button, backdrop or Escape, ignores the old per-version key and shows no
-version number; `report-bug.html` shows no version number outside `src` and
-`href` attributes and no "Version actuelle" or "Current version" text, and
-every `data-i18n` key it uses exists in `T.en` and `T.fr`; `about.html`
-passes the same two checks and mentions "suivi des cultures" in French and
-"crop monitoring" in English) and
-`vendored-csp.test.mjs` (no `eval` or `Function` in `html/js/*.min.js`, and
-turf exposes the functions the map calls).
-`make test-all` (CI) runs it. The classic scripts in `html/js` (loaded with a
-plain `<script src>`, injected by `sub_filter`, or the service worker) are
-parsed as modules too, so they must also be valid module code (strict mode).
+`node:24.22.2-alpine` container (no `package.json`), and `make test-all` (CI)
+runs it. It links every non-minified `.js` file of `html/js` with the real ES
+module linker without running any of them, so an import of a missing export or
+module fails the test the way it blanks the map in the browser. Behaviour is
+checked only by a few small tests, listed in
+[README.md](README.md#testing).
+
+The classic scripts in `html/js` (loaded with a plain `<script src>`, injected
+by `sub_filter`, or the service worker) are parsed as modules too, so they must
+also be valid module code (strict mode).
 
 Verification:
 

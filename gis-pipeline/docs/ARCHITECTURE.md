@@ -131,6 +131,34 @@ graph TD
     R7 --> R8[STAC API ingestion<br/>POST collection/items]
 ```
 
+### Large Geometry Splitting
+
+`split_large_geometries_gdf` runs after `harmonize_crs_gdf` and before the
+PostGIS write (#292). It cuts each Polygon or MultiPolygon above
+`SPLIT_MAX_VERTICES` (100 000, `services/mapping.py`) into pieces of at most
+that many vertices. It halves the bounds with `clip_by_rect`, so every source
+vertex and the source area are kept, and only the cut lines add vertices.
+
+- **New columns.** A layer with at least one split gets `split_source_gid`
+  (the gid the feature would have had) and `split_part` (1 for an unsplit
+  feature). Its attributes are copied to every piece, and `gid` is dropped so
+  `insert_table_data()` numbers the rows again.
+- **Chunked layers are never split**, only logged (`feature_not_split`,
+  reason `chunked`): generated gids are offset by the source row
+  (`gid_offset`), so pieces would collide with the next chunk's gids.
+- **Column conflict.** A layer that already has one of the two column names
+  is left unsplit too (reason `column_conflict`). For both reasons the logged
+  `feature` is the gid stored for it, `gid_offset` included.
+- **Lines and points** are never split.
+- **GPKG foreign keys.** Pieces copy every attribute, so a GPKG parent layer
+  that gets split loses its unique key. A foreign key that targets one of its
+  attribute columns is then skipped
+  (`gpkg_fk_unique_skipped_duplicate_data`). One that targets `gid` is still
+  applied, but against the renumbered gids, so child rows that point at a
+  split parent reach the wrong rows; clients must use `split_source_gid`.
+- **Depth limit.** Recursion stops at `MAX_SPLIT_DEPTH`; a piece still above
+  the threshold then is kept and logged as `feature_split_incomplete`.
+
 ---
 
 ## Database Integration
