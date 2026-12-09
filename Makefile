@@ -59,8 +59,10 @@ generate-args:
 		-v $(CURDIR)/gis-pipeline/docs:/app/docs \
 		gis-pipeline python3 -m gis_pipeline.generate_args_md
 
+# REQUIRE_INTEGRATION=1 turns a skip for a missing database or missing admin
+# credentials into a failure, so CI cannot pass on skipped integration tests.
 test-stac-api:
-	docker compose run --build --rm \
+	docker compose run --build --rm -e REQUIRE_INTEGRATION=1 \
 		stac-api pytest stac_api/test/ -v --cov --cov-report=term-missing
 
 test-vector-api:

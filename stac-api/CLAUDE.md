@@ -45,6 +45,7 @@ scripts/apply_pgstac_grants.sql
 test/                    Bind-mounted at /app/stac_api/test
   conftest.py            stac_integration_client + sample collection/item fixtures
   db_utils.py            Admin and app-role connections, admin cleanup of test collections
+  support.py             skip_or_fail(): skip, or fail under REQUIRE_INTEGRATION=1
 .coveragerc              Coverage scoped to stac_api
 ```
 
@@ -120,22 +121,24 @@ Keep it that way:
 
 | Marker | File | What it needs |
 | --- | --- | --- |
-| `unit` | `test_stac_app_routes.py`, `test_conftest_behaviour.py` | nothing live |
+| `unit` | `test_stac_app_routes.py`, `test_conftest_behaviour.py`, `test_support.py` | nothing live |
 | `integration` | `test_stac_integration.py` | the **real** pgstac database |
 
 - Integration tests run against the same database the stack serves. They
   create `test-integration-*-<suffix>` collections with items, then clean up
   through `db_utils.admin_delete_collection()` with the admin credentials.
-  Tests that need cleanup skip when those credentials are unset. Never point
-  the suite at a production database.
+  Never point the suite at a production database.
 - The privilege tests run `apply_pgstac_grants.sql` through `psql` as the
   admin, as a start does. One of them grants `CREATE` back to `pgstac_ingest`
   first, to check that the file revokes it, and revokes it again in `finally`.
   Another seeds the direct grants a restored dump carries. They run the copy
   of the file baked into the image, so after editing it use
   `make test-stac-api` or `docker compose run --build`.
-- `stac_integration_client` skips only when the database is unreachable
-  (`OSError`). Any other startup failure fails the run on purpose.
+- A missing environment goes through `support.skip_or_fail()`: an
+  unreachable database (`OSError` in `stac_integration_client`) or unset admin
+  credentials skip locally, and fail under `REQUIRE_INTEGRATION=1`, which
+  `make test-stac-api` sets so CI never passes on skipped integration tests.
+  Any other startup failure fails the run on purpose.
 - Use `unique_suffix` for every id a test creates, so runs never collide.
 - There is no i18n: stac-fastapi errors are English, and this service is not
   wired to `agri_i18n`.

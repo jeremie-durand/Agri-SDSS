@@ -1,7 +1,8 @@
 """Real integration tests for the stac-api (stac-fastapi.pgstac).
 
 Uses FastAPI TestClient against the real stac-fastapi app backed by pgstac.
-All tests are automatically skipped when PostgreSQL is unavailable.
+All tests are skipped when PostgreSQL is unavailable, and fail instead under
+REQUIRE_INTEGRATION=1 (set by make test-stac-api).
 
 Test strategy: session-scoped fixtures create a collection and item once,
 run all read/search assertions against them, then clean up: items via the
@@ -27,6 +28,7 @@ from stac_api.test.db_utils import (
     admin_delete_collection,
     app_connection,
 )
+from stac_api.test.support import skip_or_fail
 
 PAGE_LIMIT = 3
 PAGING_ITEM_COUNT = 7
@@ -59,7 +61,7 @@ SELECT 'default privileges on ' || d.defaclobjtype::text
 def _created_collection(stac_integration_client, sample_stac_collection):
     """Create test collection; yield its ID; delete it after the session."""
     if not admin_credentials_available():
-        pytest.skip("PGSTAC admin credentials unset — cannot clean up; skipping")
+        skip_or_fail("PGSTAC admin credentials unset — cannot clean up")
     collection_id = sample_stac_collection["id"]
     resp = stac_integration_client.post("/collections", json=sample_stac_collection)
     if resp.status_code not in (200, 201):
@@ -103,7 +105,7 @@ def _paging_collection(
 ) -> Iterator[tuple[str, list[str]]]:
     """Collection holding more items than one page; yield its ID and item IDs."""
     if not admin_credentials_available():
-        pytest.skip("PGSTAC admin credentials unset — cannot clean up; skipping")
+        skip_or_fail("PGSTAC admin credentials unset — cannot clean up")
     collection_id = f"test-integration-paging-{unique_suffix}"
     resp = stac_integration_client.post(
         "/collections", json={**sample_stac_collection, "id": collection_id}
@@ -417,7 +419,7 @@ def test_delete_populated_collection_as_the_app_role(
 ) -> None:
     """DELETE /collections/{id} removes a collection that still has items."""
     if not admin_credentials_available():
-        pytest.skip("PGSTAC admin credentials unset — cannot clean up; skipping")
+        skip_or_fail("PGSTAC admin credentials unset — cannot clean up")
     collection_id = f"test-integration-delete-{unique_suffix}"
     item_id = f"test-integration-delete-item-{unique_suffix}"
     try:
@@ -454,7 +456,7 @@ def test_delete_populated_collection_as_the_app_role(
 def admin_db(stac_integration_client: TestClient) -> Iterator[psycopg.Connection]:
     """Admin connection for catalog checks; skipped without admin credentials."""
     if not admin_credentials_available():
-        pytest.skip("PGSTAC admin credentials unset — cannot inspect privileges")
+        skip_or_fail("PGSTAC admin credentials unset — cannot inspect privileges")
     with admin_connection() as conn:
         conn.autocommit = True
         yield conn
