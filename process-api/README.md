@@ -116,6 +116,7 @@ job time budget, retention, and worker polling and sweep intervals
 
 ## Docs
 
+→ [Execution model: sync runs, async jobs, worker](docs/EXECUTION_MODEL.md)  
 → [OpenEO token setup](docs/OPENEO_SETUP.md)  
 → [Sentinel fetch](docs/SENTINEL_FETCH_PROCESS.md)  
 → [Climate & weather specs](docs/CLIMATE_WEATHER_SPECS.md)  

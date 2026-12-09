@@ -28,6 +28,26 @@ chatbot/overrides/   ← layered on top (COPY runs after)
 
 Files in `overrides/` with the same relative path as an upstream file **replace** it. New files are additive.
 
+## Dockerfile sed patch
+
+One upstream patch lives in `Dockerfile.chatbot-backend`, not in `overrides/`:
+two `sed` commands rewrite the deprecated `datetime.utcnow()` calls in upstream
+`fastapi_app.py` to `datetime.now(timezone.utc)` and add the `timezone`
+import. Shadowing the whole module would freeze it at one upstream tag; the
+`sed` keeps upstream's file. `sed` exits 0 when its pattern no longer matches,
+so after an upgrade check that the rewritten lines are still present.
+
+## Feature-lookup gate
+
+Upstream's `/api/query` can route a message to `gis_feature_query`, which
+fetches a vector-api feature and puts its attributes in the LLM prompt.
+`sdss_main.py` wraps `routers.query.classify_router_action` with
+`public_collections.gate_feature_lookup`. A collection outside
+`PUBLIC_COLLECTION_PREFIXES`, or a collection or feature id that is not a plain
+identifier, is refused before any fetch. Upstream puts both ids into the URL
+unescaped, so an id with `..` would reach a private table. On a refusal, the
+question the LLM answers is replaced by a "not public" one.
+
 ## Override layout
 
 ```text

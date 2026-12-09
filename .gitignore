@@ -215,6 +215,7 @@ process-api/processes/hamed_functions/
 # AI development tools
 .claude/*
 !.claude/agents/
+!.claude/rules/
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/github-issues/

@@ -11,9 +11,7 @@ the shared PostgreSQL. It runs on Python 3.13, port 8081 (`expose:` only), with
 public prefix `/stac-api`. The only custom code is `src/app.py`, which re-exports
 the upstream `create_app` factory that uvicorn starts with `--factory`.
 
-- Endpoints and search examples: [README.md](README.md). Where it disagrees
-  with the code or the live OpenAPI at `/stac-api/api`, trust those, and fix
-  the doc when you touch that area.
+- Endpoints and search examples: [README.md](README.md); routes: the live OpenAPI.
 - Publishers: gis-pipeline (`StacApiClient`) and process-api (Sentinel-2 and
   LiDAR processes) call `http://stac-api:8081` directly. Readers: STAC
   Browser, the chatbot, the home map.
@@ -82,18 +80,19 @@ test/                    Bind-mounted at /app/stac_api/test
   superuser (`PGSTAC_ADMIN_USER`/`PGSTAC_ADMIN_PASS`), in one transaction. It
   grants `pgstac_ingest`, revokes `CREATE ON SCHEMA pgstac` from
   `pgstac_ingest`, and revokes every direct `pgstac` grant and default
-  privilege of the app role, which older releases and restored dumps carry. It
-  is idempotent. A failure only prints a warning, so check the logs when the
-  API cannot read pgstac.
-- `CREATE` stays revoked because pgSTAC calls PostGIS unqualified under
-  `search_path pgstac, public`. A role that can create in `pgstac` can shadow
-  those functions and run code with the rights of pgSTAC's functions or of a
-  migration. A pgSTAC migration grants `CREATE` back, so the revoke runs at
-  every start. `scripts/create_app_role.sh` applies the same membership and
-  revoke at first init.
+  privilege of the app role
+  ([history](docs/SECURITY.md#grants-restored-dumps-carry)). It is idempotent.
+  A failure only prints a warning, so check the logs when the API cannot read
+  pgstac.
+- `CREATE` stays revoked: a role that can create in `pgstac` can shadow the
+  PostGIS functions pgSTAC calls and run code with pgSTAC's rights
+  ([why](docs/SECURITY.md#why-create-stays-revoked-on-pgstac)). A pgSTAC
+  migration grants it back, so the revoke runs at every start.
+  `scripts/create_app_role.sh` applies the same membership and revoke at first
+  init.
 - The app role can delete a populated collection, as publishers need. The
   integration tests still clean up through `db_utils.admin_delete_collection()`,
-  so a failed test never leaks a collection.
+  so a failed test always leaves the database clean.
 
 ## Security
 
@@ -115,12 +114,14 @@ public path is made read-only in home nginx (`frontend/home/scripts/entrypoint.s
 
 Keep it that way:
 
-- Publishers must use the internal URL (`http://stac-api:8081`). A publisher
+- Publishers must use the internal URL (`http://stac-api:8081`,
+  [contract](../.claude/rules/python.md#cross-service-contracts)); a publisher
   pointed at the public origin gets 403.
 - A new **read** route that needs `POST` needs its own exact-match `location`
-  in home nginx, like `/search`. Never loosen the `/stac-api/` block.
-- Anything on the Docker network can still write, so never widen what the app
-  role can do in `apply_pgstac_grants.sql` or `entrypoint.sh`.
+  in home nginx, like `/search`. Keep the `/stac-api/` block read-only.
+- Anything on the Docker network can still write, so keep the app role's
+  rights in `apply_pgstac_grants.sql` and `entrypoint.sh` exactly as narrow as
+  they are.
 - `make smoke-browser-pages` guards this. It probes, through home, every write
   operation the live OpenAPI (`/stac-api/api`) lists, plus the slash and
   encoded variants (`/stac-api/collections/`, `/stac-api/%63ollections`,
@@ -138,7 +139,7 @@ Keep it that way:
 - Integration tests run against the same database the stack serves. They
   create `test-integration-*-<suffix>` collections with items, then clean up
   through `db_utils.admin_delete_collection()` with the admin credentials.
-  Never point the suite at a production database.
+  Always point the suite at a local or CI database: it writes real rows.
 - The privilege tests run `apply_pgstac_grants.sql` through `psql` as the
   admin, as a start does. One of them grants `CREATE` back to `pgstac_ingest`
   first, to check that the file revokes it, and revokes it again in `finally`.
@@ -148,26 +149,23 @@ Keep it that way:
 - A missing environment goes through `support.skip_or_fail()`: an
   unreachable database (`OSError` in `stac_integration_client`) or unset admin
   credentials skip locally, and fail under `REQUIRE_INTEGRATION=1`, which
-  `make test-stac-api` sets so CI never passes on skipped integration tests.
+  `make test-stac-api` sets so CI only passes when integration tests really ran.
   Any other startup failure fails the run on purpose.
-- Use `unique_suffix` for every id a test creates, so runs never collide.
+- Use `unique_suffix` for every id a test creates, so every run stays separate.
 - `test_openapi_plan.py` fails when `create_app().openapi()` differs from
   `test/openapi/stac-api.openapi.json`, and prints the regenerate command. Any
-  bump in `requirements-stac-api.txt` (notably `stac-fastapi*`, `fastapi`,
-  `pydantic`, `stac-pydantic`) regenerates the plan in the same PR, and the
-  PR reviews its diff: a removed route or a renamed parameter breaks STAC
-  Browser, the chatbot or the map. The plan is built from the compose env, so
-  it includes the Transactions routes.
+  bump in `requirements-stac-api.txt` regenerates the plan in the same PR, and
+  the PR reviews its diff: a removed route or a renamed parameter breaks STAC
+  Browser, the chatbot or the map
+  ([details](docs/SECURITY.md#openapi-plan)).
 - `test_stac_conformance.py` runs the pinned `stac-api-validator` once per
   conformance class the landing page advertises, on a seeded
-  `test-conformance-<suffix>` collection. The validator runs against
-  `create_app()` served in-process with no root path, because the container's
-  `--root-path` self-links do not resolve on the internal URL. After an
-  upgrade, a new validator error is fixed, or listed in `KNOWN_NONCONFORMANT`
-  as a pattern with its reason. A listed pattern that no longer matches fails
-  the test, so remove it. The docstring of `VALIDATOR_CLASSES` says why
-  `filter` and `item-search#query` are not run through the validator. The
-  classes clients rely on (`REQUIRED_URI_SUFFIXES`) must stay advertised, so
-  an upgrade that drops one fails instead of skipping its checks.
+  `test-conformance-<suffix>` collection
+  ([how](docs/SECURITY.md#conformance-validator)). After an upgrade, a new
+  validator error is fixed, or listed in `KNOWN_NONCONFORMANT` as a pattern
+  with its reason, so every real regression stays visible. A listed pattern that
+  no longer matches fails the test, so remove it. The classes clients rely on
+  (`REQUIRED_URI_SUFFIXES`) must stay advertised, so an upgrade that drops one
+  fails instead of skipping its checks.
 - There is no i18n: stac-fastapi errors are English, and this service is not
   wired to `agri_i18n`.

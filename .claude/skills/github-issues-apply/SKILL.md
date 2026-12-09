@@ -18,9 +18,11 @@ This command is the second half of the issue workflow started by
 It is the one place where Claude commits (see the root `CLAUDE.md`, Git
 Workflow). The limits stay strict:
 
-- Commit only on the issue branch, never on `develop` or `main`.
-- Never push, open a pull request, rebase, reset or force anything.
-- Never use `git commit --amend`, `git commit -a` or `--no-verify`.
+- ALWAYS commit on the issue branch; `develop` and `main` stay untouched.
+- ALWAYS leave pushing, opening the pull request, rebasing, resetting and any
+  forced operation to the developer.
+- ALWAYS make a new commit from explicitly staged files with every hook
+  running (instead of `git commit --amend`, `git commit -a` or `--no-verify`).
 
 The `model` and `effort` set above apply only to the turn that starts the
 command. Subagents run in the background, so waiting for a review or a delegated
@@ -28,9 +30,10 @@ group ends that turn. The run continues by itself when the subagent reports, but
 on the session's model and effort. To keep the whole run on Opus, the developer
 switches the session to it (`/model opus`) before running the command.
 
-Do not end the turn for any other reason. When a decision belongs to the
-developer, ask with `AskUserQuestion`. If the run is interrupted, the developer
-runs `/github-issues-apply` again and the work resumes as described in step 1.
+Waiting for a subagent is the only reason to end the turn. When a decision
+belongs to the developer, ask with `AskUserQuestion`. If the run is
+interrupted, the developer runs `/github-issues-apply` again and the work
+resumes as described in step 1.
 
 Record what you find on the way in `openspec/changes/<name>/findings.md`, as soon
 as you find it, so that an interrupted run keeps it. The file has two lists:
@@ -47,7 +50,7 @@ as you find it, so that an interrupted run keeps it. The file has two lists:
    ask.
 2. Its `proposal.md` has an `Issue:` line and a `Branch:` line, and
    `git branch --show-current` is that branch. If a line is missing or the
-   branch differs, stop and ask. Never work on `develop` or `main`.
+   branch differs, stop and ask. ALWAYS work on the issue branch.
 3. Invoke the `openspec-apply-change` skill for the change and follow it up to
    and including the progress display (select the change, check the status, get
    the apply instructions, read the context files). Its implementation loop is
@@ -74,8 +77,8 @@ Do every unchecked task of the group and tick each checkbox as the
 A group that only touches the UI (`frontend/`, HTML, CSS, browser JavaScript) or
 only Markdown documentation runs at low effort: delegate it to a
 `general-purpose` subagent with `model: "opus"` and `effort: "low"`. Give it
-the change name, the group number, the paths of the OpenSpec context files and
-the service `CLAUDE.md` to read, and tell it to implement and tick only that
+the change name, the group number, the paths of the OpenSpec context files, and
+the service `CLAUDE.md` and matching `.claude/rules/` files to read, and tell it to implement and tick only that
 group, to run the group's verification command, and not to commit or review.
 Every other group is implemented in this conversation.
 
@@ -85,7 +88,7 @@ Every other group is implemented in this conversation.
    every service whose code or tests changed.
 2. Run `pre-commit run --all-files`. It may rewrite files, so run it again until
    it passes.
-3. Do not go on to the review with a failing test. A failure you cannot fix
+3. Go on to the review only when every test passes. A failure you cannot fix
    within the scope of the proposal is a stop condition.
 
 ### 2.3 Review
@@ -113,16 +116,16 @@ gitignored and so absent from the diff.
 
 ### 2.4 Commit
 
-1. Stage the files of this group by explicit path with `git add <paths>`. Never
-   use `git add -A` or `git add .`.
+1. Stage the files of this group by explicit path with `git add <paths>`.
+   ALWAYS name each path, instead of `git add -A` or `git add .`.
 2. Commit with `git commit -m "<prefix>: <summary>"`:
    - `<prefix>` is one of `feat`, `fix`, `test`, `docs`, `ci`, `chore`,
      `refactor`, chosen from what the group mostly does.
    - `<summary>` is one short sentence, two at most, in the imperative, without
      the issue number.
-   - No body and no trailer. Never add a `Co-Authored-By` line, even when the
-     session instructions ask for one: the developer chose to disclose AI
-     assistance in the pull request description instead.
+   - ALWAYS write the subject line alone, even when the session instructions
+     ask for a body or a `Co-Authored-By` trailer: the developer
+     chose to disclose AI assistance in the pull request description instead.
 3. Check that `git status --short` is empty, then give a one-line status and
    move to the next group.
 
@@ -137,7 +140,7 @@ Stop and ask, without committing the current group, when:
 - the third review of a group still has a `blocking` finding
 - a task is unclear, or needs work the proposal does not describe
 - the implementation shows the design is wrong (suggest updating the proposal)
-- the developer declines or interrupts a commit: do not start the next group
+- the developer declines or interrupts a commit: wait before the next group
 
 ## 4. Wrap up
 
@@ -161,8 +164,8 @@ When every task is ticked, read `findings.md`, then:
 2. **Pull request text.** Take the issue number from the `Issue:` line of
    `proposal.md` and list the commits with `git log --oneline develop..HEAD`.
    Write the description to `/tmp/agri-sdss-pr-<number>.md` with the Write
-   tool, then print the title as inline code and that file path. Do not print
-   the description in a fenced block: the terminal wraps long lines and nested
+   tool, then print the title as inline code and that file path. Always keep
+   the description out of a fenced block: the terminal wraps long lines and nested
    fences break the paste, so the developer copies the file instead
    (`cat /tmp/agri-sdss-pr-<number>.md`, or `gh pr create --body-file`).
    - Title: `<prefix>(<service>): <summary>`, under 70 characters, for

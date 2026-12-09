@@ -31,6 +31,30 @@ docker compose up -d caddy
 `Caddyfile` — production config  
 `Caddyfile.test` — shorter rate-limit windows for integration tests
 
+## API page CSP origins
+
+The API policy (`/stac-api/*`, `/vector-api/*`, `/raster-api/*`,
+`/process-api/*`) adds to the site policy what the upstream TiPg and TiTiler
+HTML templates load:
+
+- `script-src`: `files.dnr.state.mn.us` (Bootstrap JS), `d3js.org` and
+  `api.mapbox.com` (TiTiler viewers)
+- `style-src`: cdnjs and `api.mapbox.com`
+- `font-src`: `api.mapbox.com` (Assembly's Open Sans)
+- `connect-src`: `tile.openstreetmap.org`
+- `worker-src 'self' blob:` for MapLibre
+
+## Rate-limit tests
+
+`make test-caddy` works against the running stack:
+
+1. It copies `Caddyfile.test` into the container and hot-reloads Caddy with it.
+2. It runs `caddy/test/` from a `python:3.13-slim` container on
+   `eoapi-network` against `https://caddy`.
+3. It reloads the production `Caddyfile`.
+
+Step 3 runs even when tests fail, and the target still exits non-zero.
+
 ## Docs
 
 → [Deployment guide](../docs/DEPLOYMENT.md)
