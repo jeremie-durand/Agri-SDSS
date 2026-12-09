@@ -16,13 +16,14 @@ Applies to the Python test suites. The Node tests of `frontend/home` follow
 
 - Tests are plain pytest: write module-level `def test_*` functions, and group
   related tests in a `class Test*` (no `__init__`) only when they share fixtures
-  or setup. Never subclass `unittest.TestCase`.
+  or setup. Tests are always plain pytest, instead of `unittest.TestCase`
+  subclasses.
 - Marker conventions (`unit`, `mocked`, `integration`) are in
   [docs/CONTRIBUTING.md](../../docs/CONTRIBUTING.md#testing-guidelines).
 - Mark new tests `@pytest.mark.unit` (pure logic) or `@pytest.mark.mocked`
   (I/O replaced with `unittest.mock`/`monkeypatch`). Many existing tests are
-  unmarked; do not bulk-add markers.
-- A test must never reach a live external service (or a real LLM): patch it.
+  unmarked; add markers only to tests you write or change.
+- Always patch live external services (and real LLMs) in tests.
 - Live-database tests (`integration`) are the exception and are kept to what
   cannot be mocked. Each runs on a throwaway table (`zz_it_*` or similar)
   dropped afterwards, and skips when PostgreSQL is unreachable, or fails

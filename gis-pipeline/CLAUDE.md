@@ -13,7 +13,8 @@ metadata + the STAC API. It has no HTTP server; the container idles
 
 - Diagrams, module map and extension examples:
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- CLI arguments: [docs/ARGS.md](docs/ARGS.md) — generated, never edit by hand.
+- CLI arguments: [docs/ARGS.md](docs/ARGS.md) — generated; always regenerate it
+  with `make generate-args`.
 - PostGIS table layouts: [docs/data/postgis_schema.md](../docs/data/postgis_schema.md).
 
 ## Common Commands
@@ -76,11 +77,11 @@ config.yaml               Pipeline defaults: GLOBAL_CRS, collection ID, paths
 - Environment variables are validated at import time by pydantic-settings in
   `core/config.py`. `POSTGRES_PASS` is required, so importing `Config` fails
   without it.
-- Read settings through `Config`, not `os.getenv`. The only exception is
+- Always read settings through `Config` instead of `os.getenv`. The only exception is
   `LOG_LEVEL` in `logging_setup.py`.
 - **Public URLs**: STAC hrefs come only from `public_cog_url`,
-  `public_preview_url` and `public_tilejson_url` in `core/config.py`. Never
-  build a URL from a container path. `public_cog_url` is part of the `/cog`
+  `public_preview_url` and `public_tilejson_url` in `core/config.py`, always
+  instead of a URL built from a container path. `public_cog_url` is part of the `/cog`
   route contract guarded by `make test-repo-consistency`.
 - `VECTOR_API_URL` unset means the materialize trigger is silently skipped.
 
@@ -100,7 +101,8 @@ Keep these invariants when changing processing code.
   - chunk GeoParquet parts are staged under `.chunks/<table>/`, then combined by
     `DuckDBManager.finalize_chunked_geoparquet()`.
 - `insert_table_data()` mutates `gid` in place to apply the offset. The
-  GeoParquet export relies on that, so do not add a defensive `.copy()`.
+  GeoParquet export relies on that, so keep the frame shared (no defensive
+  `.copy()`).
 - Per-table steps, in order: `validate_vector_data` → `harmonize_gdf` →
   `clean_geometries_gdf` → `harmonize_crs_gdf` →
   `split_large_geometries_gdf` → PostGIS → GeoParquet →
@@ -110,7 +112,7 @@ Keep these invariants when changing processing code.
   splitting](docs/ARCHITECTURE.md#large-geometry-splitting)):
   - only a Polygon or MultiPolygon above `SPLIT_MAX_VERTICES` is split, and
     every source vertex and the source area are kept;
-  - never split a chunked layer (`feature_not_split`, reason `chunked`): its
+  - a chunked layer always stays whole (`feature_not_split`, reason `chunked`): its
     gids are offset by the source row, so pieces would collide with the next
     chunk's gids;
   - a split layer gets `split_source_gid` and `split_part`, and its `gid` is
@@ -119,7 +121,7 @@ Keep these invariants when changing processing code.
   - a split GPKG parent loses its unique key: an FK on one of its attributes
     is skipped and one on `gid` reaches the wrong rows, so children must use
     `split_source_gid`;
-  - lines and points are never split;
+  - lines and points always stay whole;
   - recursion stops at `MAX_SPLIT_DEPTH`, keeping an oversized piece and
     logging `feature_split_incomplete`.
 - `is_ingested_layer()` (`io_tools/input_data.py`) decides which layers are
@@ -128,7 +130,7 @@ Keep these invariants when changing processing code.
   system tables: non-spatial `N_<number>_<name>` layers of a `.gdb`
   (`EsriSystemLayerPatterns`). They carry no geometry, and their `BLOB`
   pages broke vector-api (#289). A skipped layer is logged as `layer_skipped`
-  and changes no report counter. Add a new rule there, not at a call site.
+  and changes no report counter. Always add a new rule there, instead of at a call site.
 - GPKG foreign keys are re-applied after all layers of the file are loaded.
 - After all vectors, `stamp_gee_flags_on_field_boundaries()` sets `gee_field_id`
   and `has_gee_data` on `som_field_boundaries` and rewrites its GeoParquet so
@@ -153,7 +155,7 @@ Keep these invariants when changing processing code.
   filename (`YYYYMMDD[_T-]HHMMSS`, `YYYYMMDD`, bare `19xx`/`20xx` year) →
   `Config.DEFAULT_DATETIME` (1950-01-01 UTC).
 - The collection is POSTed once per run. Each item is POSTed, then PUT on
-  `409`, so re-runs do not duplicate.
+  `409`, so every re-run updates in place.
 - Every STAC payload goes through `_clean_metadata()`, which converts numpy
   scalars, NaN/Inf and dates to JSON-safe values.
 
@@ -166,10 +168,10 @@ Keep these invariants when changing processing code.
   `POSTGRES_MAX_NAME_LENGTH` (50) and appends `_` plus 6 MD5 hex characters.
 - **Geometry repair**: `shapely.make_valid`, keeping only parts of the input
   dimension. A geometry left with none is dropped with a warning. Overlaps are
-  logged, never dropped.
+  logged and kept.
 - `services/mapping.py` enums are the single source of truth for formats,
   column aliases, null tokens, CSV source CRS, raster CRS overrides, naming
-  patterns and SQL types. Extend them there, never inline.
+  patterns and SQL types. Always extend them there, instead of inline.
 - **Vector column types** come from `VectorSqlTypes` and
   `VECTOR_SQL_TYPE_BY_KIND` in `mapping.py`: `TypeMapper.postgres_dtypes()`
   passes them as `dtype=` to every `to_postgis`/`to_sql` call. The table copies
@@ -179,12 +181,12 @@ Keep these invariants when changing processing code.
 
 ### Failure model
 
-- One bad file or layer must not abort the run. `main.py` catches per-layer
+- The run always continues past one bad file or layer. `main.py` catches per-layer
   and per-file errors and counts them in the run report.
 - A raster batch fails (`RasterProcessingError`) only if **every** raster
   fails.
 - STAC publishing, the materialize trigger, the vector-api notification and
-  GEE stamping are best-effort: they log and continue, never raise.
+  GEE stamping are best-effort: they always log and continue.
 - Raise the service hierarchy in `core/exceptions.py` (`GISPipelineError` →
   `VectorProcessingError`, `RasterProcessingError`, `ConfigurationError`).
   Wrap unexpected errors at the pipeline boundary with `raise … from e`.
@@ -208,14 +210,14 @@ log formatting.
 - Use `structlog.get_logger()` at module level. `setup_logging()` is called
   **once**, in `main()`, which also binds `run_id`.
 - For new and changed code, the event is a snake_case name and the context goes
-  in kwargs. Do not use f-strings or `%s`:
+  in kwargs, instead of f-strings or `%s`:
 
   ```python
   logger.warning("stac_publish_failed", item=item_id, error=str(exc))
   ```
 
 - Bind per-item context with
-  `structlog.contextvars.bound_contextvars(file=…)` inside loops, not by
+  `structlog.contextvars.bound_contextvars(file=…)` inside loops, instead of
   repeating kwargs.
 - Logs go to stdout and to a rotating `app.log` under `Config.LOG_DIR`. That
   file handler is silently skipped when the directory is not writable (CI).
@@ -246,7 +248,7 @@ log formatting.
 - Use the context managers for DB access: `with PostGISManager() as pg:` and
   `with DuckDBManager() as db:`.
 - Run GDAL work through the existing command builders (`_build_gdalwarp_command`,
-  `_build_gdaltranslate_cog_command`) and `_warp_raster`. Do not add new
-  subprocess call sites.
-- No i18n here: the pipeline has no user-facing API, so messages stay in
-  English and never go through `agri_i18n`.
+  `_build_gdaltranslate_cog_command`) and `_warp_raster`, so every
+  subprocess call goes through them.
+- The pipeline is English-only: it has no user-facing API, so messages stay in
+  English and stay outside `agri_i18n`.

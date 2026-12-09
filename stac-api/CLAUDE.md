@@ -92,7 +92,7 @@ test/                    Bind-mounted at /app/stac_api/test
   init.
 - The app role can delete a populated collection, as publishers need. The
   integration tests still clean up through `db_utils.admin_delete_collection()`,
-  so a failed test never leaks a collection.
+  so a failed test always leaves the database clean.
 
 ## Security
 
@@ -118,9 +118,10 @@ Keep it that way:
   [contract](../.claude/rules/python.md#cross-service-contracts)); a publisher
   pointed at the public origin gets 403.
 - A new **read** route that needs `POST` needs its own exact-match `location`
-  in home nginx, like `/search`. Never loosen the `/stac-api/` block.
-- Anything on the Docker network can still write, so never widen what the app
-  role can do in `apply_pgstac_grants.sql` or `entrypoint.sh`.
+  in home nginx, like `/search`. Keep the `/stac-api/` block read-only.
+- Anything on the Docker network can still write, so keep the app role's
+  rights in `apply_pgstac_grants.sql` and `entrypoint.sh` exactly as narrow as
+  they are.
 - `make smoke-browser-pages` guards this. It probes, through home, every write
   operation the live OpenAPI (`/stac-api/api`) lists, plus the slash and
   encoded variants (`/stac-api/collections/`, `/stac-api/%63ollections`,
@@ -138,7 +139,7 @@ Keep it that way:
 - Integration tests run against the same database the stack serves. They
   create `test-integration-*-<suffix>` collections with items, then clean up
   through `db_utils.admin_delete_collection()` with the admin credentials.
-  Never point the suite at a production database.
+  Always point the suite at a local or CI database: it writes real rows.
 - The privilege tests run `apply_pgstac_grants.sql` through `psql` as the
   admin, as a start does. One of them grants `CREATE` back to `pgstac_ingest`
   first, to check that the file revokes it, and revokes it again in `finally`.
@@ -148,9 +149,9 @@ Keep it that way:
 - A missing environment goes through `support.skip_or_fail()`: an
   unreachable database (`OSError` in `stac_integration_client`) or unset admin
   credentials skip locally, and fail under `REQUIRE_INTEGRATION=1`, which
-  `make test-stac-api` sets so CI never passes on skipped integration tests.
+  `make test-stac-api` sets so CI only passes when integration tests really ran.
   Any other startup failure fails the run on purpose.
-- Use `unique_suffix` for every id a test creates, so runs never collide.
+- Use `unique_suffix` for every id a test creates, so every run stays separate.
 - `test_openapi_plan.py` fails when `create_app().openapi()` differs from
   `test/openapi/stac-api.openapi.json`, and prints the regenerate command. Any
   bump in `requirements-stac-api.txt` regenerates the plan in the same PR, and
@@ -162,7 +163,7 @@ Keep it that way:
   `test-conformance-<suffix>` collection
   ([how](docs/SECURITY.md#conformance-validator)). After an upgrade, a new
   validator error is fixed, or listed in `KNOWN_NONCONFORMANT` as a pattern
-  with its reason, so a real regression is never hidden. A listed pattern that
+  with its reason, so every real regression stays visible. A listed pattern that
   no longer matches fails the test, so remove it. The classes clients rely on
   (`REQUIRED_URI_SUFFIXES`) must stay advertised, so an upgrade that drops one
   fails instead of skipping its checks.

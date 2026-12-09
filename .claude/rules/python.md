@@ -13,7 +13,7 @@ where it differs.
 ## Style
 
 - Use f-strings for formatting (except log calls and gettext msgids).
-- Use `is not`, never `not ... is`.
+- Always write `is not` (instead of `not ... is`).
 - All imports MUST be at the top level of the file.
 - General Python style (PEP 8, 88-char lines, docstrings) is in
   [docs/CONTRIBUTING.md](../../docs/CONTRIBUTING.md#code-style) and enforced
@@ -42,13 +42,13 @@ where it differs.
   service uses stdlib logging with a module-level
   `logger = logging.getLogger(__name__)`.
 - **Log in English**, always, even when the raised message is translated.
-- Use lazy `%s` interpolation, not f-strings:
+- Always use lazy `%s` interpolation instead of f-strings:
   `logger.warning("STAC publish failed: %s", exc)`. gis-pipeline overrides this
   with structlog key-values — see
   [gis-pipeline/CLAUDE.md](../../gis-pipeline/CLAUDE.md#logging).
-- Existing f-string log calls are debt. Convert them on the lines you touch,
-  not in drive-by sweeps.
-- Never log secrets, credentials or API keys.
+- Existing f-string log calls are debt. Convert them only on the lines a
+  change already touches.
+- Keep secrets, credentials and API keys out of every log line.
 
 ## Internationalization
 
@@ -57,22 +57,24 @@ contract — msgid rules, locale resolution, scope and the authoring loop — is
 [docs/I18N.md](../../docs/I18N.md); read it before adding or changing a
 user-facing message.
 
-- Never use f-strings inside `_()`: use a literal msgid plus `.format()`.
+- Always pass `_()` a literal msgid and fill values with `.format()` (f-strings
+  inside `_()` break extraction).
 
 ## Dependencies
 
 Each service pins its own `requirements-<service>.txt` and
 `requirements-<service>-test.txt`; there is no shared root requirements file.
 Update automation lives in `.github/dependabot.yml` and `.github/workflows/`.
-The chatbot is never forked — see
+The chatbot always runs on a cloned upstream with overrides — see
 [chatbot/docs/ARCHITECTURE.md](../../chatbot/docs/ARCHITECTURE.md).
 
 ## Cross-service contracts
 
 These are written once here; the services that implement them link back.
 
-- **Public origin.** STAC asset hrefs are built from `HOST_PROTOCOL://HOST_URL`,
-  never from container-local paths: process-api `processes/asset_url_utils.py`,
+- **Public origin.** STAC asset hrefs are always built from
+  `HOST_PROTOCOL://HOST_URL`, instead of container-local paths: process-api
+  `processes/asset_url_utils.py`,
   gis-pipeline `core/config.py`. See
   [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md#stac-asset-hrefs).
 - **The `/cog` route** is duplicated across files with no shared package;
@@ -87,7 +89,7 @@ These are written once here; the services that implement them link back.
   no consistency test guards this; change all three places together. See
   [raster-api/CLAUDE.md](../../raster-api/CLAUDE.md#the-url-contract).
 - **STAC publishing** goes only through the internal `STAC_API_URL`
-  (`http://stac-api:8081`), never through the public origin: the public
+  (`http://stac-api:8081`), always instead of the public origin: the public
   `/stac-api/` path is read-only and rejects writes with 403. Publishers:
   gis-pipeline `StacApiClient`, process-api `ApiConfig.STAC_API_URL`. See
   [stac-api/CLAUDE.md](../../stac-api/CLAUDE.md#security).
@@ -104,16 +106,17 @@ These are written once here; the services that implement them link back.
 - **`/invalidate`.** After rebuilding `<table>.duckdb`, gis-pipeline
   `materialize_trigger.py` POSTs
   `{VECTOR_API_URL}/parquet/collections/{table}/invalidate` on the internal
-  URL. Do not rename the route in vector-api `parquet_router.py` without
-  changing `materialize_trigger.py`.
+  URL. Rename the route in vector-api `parquet_router.py` only together with
+  `materialize_trigger.py`.
 - **`gid` is not GEE `FIELD_ID`.** gis-pipeline
   `stamp_gee_flags_on_field_boundaries()` stamps `gee_field_id` (and
   `has_gee_data`) on `som_field_boundaries`, translating through
   `resources/som_field_id_to_gid.csv`; process-api `som_predict_soil.py`
   receives `gid` and translates it through `gee_field_id`. The two identifiers
-  differ, so never compare them directly.
-- **Bound SQL parameters.** Bind request values as `$1` parameters, never
-  interpolation; a GeoJSON input is always bound as `$1`. Escape identifiers
+  differ, so always translate one into the other before comparing.
+- **Bound SQL parameters.** Always bind request values as `$1` parameters
+  instead of interpolating them; a GeoJSON input is always bound as `$1`. Escape
+  identifiers
   (vector-api `escape_identifier()`) and path literals
   (`_escape_sql_string()`). Spatial overlap filters use `ST_Intersects` so the
   GiST index is used (vector-api `/pedo-properties`); keep that when editing.

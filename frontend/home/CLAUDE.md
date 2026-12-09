@@ -19,7 +19,8 @@ three jobs:
    (`/sdss-nav.js`) in STAC Browser and the chatbot, and `chatbot-bridge.js` in
    the chatbot.
 
-No Python here: the Python, typing and i18n rules are path-scoped to Python
+This service is nginx and browser JavaScript: the Python, typing and i18n rules
+are path-scoped to Python
 files in `.claude/rules/`. The shared rules that still bind: no `ports:`
 mapping, service names on `eoapi-network`, and the `/cog` route contract.
 
@@ -61,13 +62,13 @@ What needs a rebuild:
   the script. Compose still passes `STAC_BROWSER_PORT`, `PROCESS_API_PORT`,
   `HOST_PROTOCOL` and `HOST_URL` to `home`, but nothing reads them.
 - **Upstream IPs are resolved once, at startup.** `proxy_pass` uses literal
-  hostnames, so `resolver 127.0.0.11 valid=5s` never applies. Recreating any
+  hostnames, so `resolver 127.0.0.11 valid=5s` has no effect. Recreating any
   proxied container therefore needs `docker compose restart home` (see the
   root Ops note). Moving to variable-based `proxy_pass` would fix it, but it
   changes how the URI is forwarded, so every location would need rewriting.
 - `/stac-api/` is **read-only**: `limit_except GET OPTIONS`, with a separate
-  exact `location = /stac-api/search` that also allows `POST`. Do not loosen
-  it; add an exact-match location for any new read-only `POST`. See
+  exact `location = /stac-api/search` that also allows `POST`. Keep it
+  that strict; add an exact-match location for any new read-only `POST`. See
   [stac-api/CLAUDE.md](../../stac-api/CLAUDE.md#security).
 - `/vector-api/parquet/collections/{id}/invalidate` answers 403 through a
   regex location, which nginx prefers to the `/vector-api/` prefix: only gis-pipeline and
@@ -84,7 +85,7 @@ What needs a rebuild:
 - `/process-api/jobs` and `/process-api/jobs/` answer `404`, and
   `/process-api/jobs/…` admits only `GET`, `HEAD` and `OPTIONS` (`405`
   otherwise). A job id is the only key to a job's inputs and results, so
-  never open the listing or `DELETE` publicly.
+  keep the listing and `DELETE` closed to the public.
 - `/cog/<file>.tif` is served statically from `./data/output/raster_cog`,
   mounted at `/usr/share/nginx/cog`. The regex admits only `.tif`/`.tiff`, and
   the location is rate-limited. The route string and the mount are one of the
@@ -117,12 +118,13 @@ What needs a rebuild:
   `window.AGRI_CONFIG` over its defaults, and `state.js` holds the shared
   map instance and API bases.
 - Call backends only through the same-origin proxy paths (`/vector-api/`,
-  `/raster-api/`, `/stac-api/`, `/process-api/`, `/aac-identify/`). Never use a
-  service host or port.
-- `chart.umd.min.js` and `turf.min.js` are vendored minified builds. Replace
-  them wholesale; never edit them. `turf.min.js` is `@turf/turf` 7.4.0 from
+  `/raster-api/`, `/stac-api/`, `/process-api/`, `/aac-identify/`), always
+  instead of a service host or port.
+- `chart.umd.min.js` and `turf.min.js` are vendored minified builds. Always
+  replace them wholesale, leaving their content untouched. `turf.min.js` is
+  `@turf/turf` 7.4.0 from
   jsDelivr (`sha256-XbXdpQIQ+g8lOUZyODukoub83jyela4OIdYtMn/GbQU=`). A
-  replacement must not use `eval` or `new Function`: Caddy's CSP has no
+  replacement must be free of `eval` and `new Function`: Caddy's CSP has no
   `'unsafe-eval'`, so such a build loads half-initialised in the browser.
   `test/vendored-csp.test.mjs` checks this.
 - `data-catalog.js` drives `/data` from `catalog.json` plus the live
@@ -153,7 +155,7 @@ What needs a rebuild:
 - The chatbot UI follows the same key through upstream `I18nContext`, and
   `chatbot-bridge.js` rewrites the greeting. See
   [chatbot/docs/ARCHITECTURE.md](../../chatbot/docs/ARCHITECTURE.md#language-fren).
-  Do not add a second mechanism.
+  Keep it the only mechanism.
 
 ## Chatbot ↔ Map Bridge
 

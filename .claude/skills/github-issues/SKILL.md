@@ -21,12 +21,12 @@ The `model` and `effort` set above last for this turn only. Do every step in thi
 one turn, and ask questions with `AskUserQuestion` instead of ending the turn, so
 the analysis and the proposal both run on this model.
 
-Do not edit project code in this command.
+This command ALWAYS leaves project code untouched.
 
 ## 1. Sync develop
 
 1. Run `git status --short`. If the working tree is not clean, stop and show the
-   output. Never stash or discard the developer's changes.
+   output. ALWAYS leave the developer's changes in place.
 2. Pick the remote: `upstream` when `git remote` lists it, otherwise `origin`.
 3. Run `git fetch <remote>` and `git switch develop`.
 4. Run `git rev-list --left-right --count develop...<remote>/develop`. The first
@@ -51,8 +51,8 @@ Do not edit project code in this command.
    ```
 
    When 100 comments come back, fetch the next page too. The requests are
-   unauthenticated: never add a token or any other credential, and never send a
-   local file.
+   unauthenticated: ALWAYS send them as plain `curl -s <url>` calls, with
+   neither a credential nor a local file.
 4. If the API does not return the issue (private repository, rate limit, no
    network), ask the developer to paste the issue text. If the issue is closed
    or is a pull request, say so and ask before going on.
@@ -103,9 +103,9 @@ description built from the analysis. On top of that skill's own rules:
   implements, tests, reviews and commits together. A group must leave the test
   suite passing, so the tests go in the same group as the code they cover. Every
   group names the command that verifies it.
-- Do not add tasks for running `agri-reviewer`, committing, pushing or opening
-  the pull request. `/github-issues-apply` does the first two, and the developer
-  does the rest.
+- Keep `tasks.md` to implementation and verification. `/github-issues-apply`
+  runs `agri-reviewer` and commits, and the developer pushes and opens the
+  pull request.
 
 ## 6. Hand off
 

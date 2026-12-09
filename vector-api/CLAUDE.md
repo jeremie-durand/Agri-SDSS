@@ -70,9 +70,8 @@ The image is `ghcr.io/developmentseed/tipg`, currently Python 3.14. Inside
 
 ## URLs and Mounting
 
-- Build every href with `external_base_url(request)` from `config.py`, never
-  `request.base_url`: an href without the public prefix is a dead link behind
-  home.
+- Build every href with `external_base_url(request)` (`config.py`), instead of
+  `request.base_url`: an href missing the public prefix is dead behind home.
 - Keep TiPg mounted at `/postgis` through `MountRootPathMiddleware`, which sets
   `root_path` to the mount prefix, rewrites JSON and HTML bodies to insert
   `APP_ROOT_PATH` and points `scope["router"]` at TiPg's router. Widening
@@ -83,8 +82,8 @@ The image is `ghcr.io/developmentseed/tipg`, currently Python 3.14. Inside
 - A new HTML page may need a matching rule in
   `frontend/home/scripts/entrypoint.sh`: home nginx strips `/vector-api/`,
   `sub_filter`s the Swagger HTML and rewrites slash-redirect `Location`s.
-- Generate `/parquet/openapi.json` from `parquet_router.routes`, never by
-  filtering `app.routes`: since FastAPI 0.141 an included router is one
+- Generate `/parquet/openapi.json` from `parquet_router.routes`,
+  instead of filtering `app.routes`: since FastAPI 0.141 an included router is one
   `_IncludedRouter` entry there and the spec came back empty. A route defined in
   `app.py` does not appear in it.
   [History](docs/PARQUET_BACKEND.md#parquet-openapi).
@@ -97,9 +96,9 @@ The image is `ghcr.io/developmentseed/tipg`, currently Python 3.14. Inside
   [History](docs/PARQUET_BACKEND.md#tipg-settings).
 - `TIPG_DB_EXCLUDE_TABLES` (compose default: `som_field_boundaries`,
   `som_soil_samples`, `som_soil_analysis`) hides private tables from both
-  backends: they hold producers' personal data and private soil samples. Do not
-  remove an entry without the data owner's agreement, and never serve
-  `DUCKDB_DATA_DIR` another way, since gis-pipeline still writes their Parquet
+  backends: they hold producers' personal data and private soil samples. Remove
+  an entry only with the data owner's agreement, and serve `DUCKDB_DATA_DIR`
+  only through this backend, since gis-pipeline still writes their Parquet
   files. [How each backend hides them](docs/PARQUET_BACKEND.md#private-tables).
 - CORS belongs to the parent app alone (`VECTOR_API_CORS_ORIGINS`). Keep
   `app.py` removing TiPg's own `CORSMiddleware`: it reflects any origin on
@@ -121,36 +120,36 @@ changing one.
   `schema["columns"]` complete, or `_can_page_by_position()` misses a source
   column. [Details](docs/PARQUET_BACKEND.md#binary-columns).
 - `open_materialized()` is the single probe of a usable `.duckdb`; change it
-  there, never in one caller, or `make check-materialized` and the server
+  there, instead of in one caller, or `make check-materialized` and the server
   disagree. [Details](docs/PARQUET_BACKEND.md#materialized-files).
 - Keep `_warn_if_large_raw_parquet()` where `query_items()` and
   `get_item_by_id()` fall back, not in `_run_materialized()`: `query_items()`
-  skips that call when the file is missing, so the warning would never fire.
+  skips that call when the file is missing, so the warning would stay silent.
   [Details](docs/PARQUET_BACKEND.md#raw-parquet-fallback).
 - Keep the `.duckdb` connection LRU capped (`VECTOR_API_MAX_OPEN_DUCKDB`,
   default 2), and raise the cap only together with the container memory: each
   connection is its own DuckDB instance with its own cache, and an unbounded
   cache got the container OOM-killed after about 40 collections.
   [Sizing](docs/PARQUET_BACKEND.md#connection-cache-sizing).
-- The schema warm-up computes one collection per gate acquisition. Do not fold
-  the loop into one `run_duckdb_request` call or run it outside the gate: a
-  request arriving mid warm-up would wait for the whole catalog instead of one
-  scan. Log its failures, never raise them, so start-up and `/postgis` never
-  depend on it. [Timings](docs/PARQUET_BACKEND.md#schema-warm-up).
+- The schema warm-up makes one `run_duckdb_request` call per collection, inside
+  the gate, so a request arriving mid warm-up waits for one scan, not the whole
+  catalog. It logs failures and carries on, so start-up and `/postgis` proceed.
+  [Timings](docs/PARQUET_BACKEND.md#schema-warm-up).
 - Keep the lock-free schema cache lookup a single `get()`: a membership test
   then a read raises `KeyError` when an `/invalidate` drop lands in between.
-  Never cache a schema whose bbox scan raised, so that request serves the
+  Cache only schemas whose bbox scan succeeded, so that request serves the
   collection without an extent and the next one computes the schema again.
   [Details](docs/PARQUET_BACKEND.md#schema-cache).
 - Run materialized queries only through `_run_materialized(collection_id,
-  work)`; never use the pair `_get_materialized_connection()` returns, because
+  work)`, instead of the pair `_get_materialized_connection()` returns,
+  because
   eviction or `/invalidate` can close it mid-query. Run count, sizing and select
   in one `work`. In-memory queries go through `_fetchone`/`_fetchall`.
   [Locking](docs/PARQUET_BACKEND.md#connection-locking).
 - Lock rules, or the manager deadlocks
   ([details](docs/PARQUET_BACKEND.md#connection-locking)):
   - order: query slot, then connection lock;
-  - never hold `_cache_lock` while waiting for a connection lock: pop under
+  - release `_cache_lock` before waiting for a connection lock: pop under
     `_cache_lock`, release it, then close under the connection's own lock;
   - `_cache_lock` guards only the cache dicts (and `_run_materialized`'s
     identity check);
@@ -173,7 +172,8 @@ changing one.
   `/parquet/openapi.json`) and render in the worker through `_render` and
   `_encode_json`, or decimals and dates change shape.
   [Details](docs/PARQUET_BACKEND.md#response-rendering).
-- Splice item geometry as `RawGeoJSON` text, never parse and re-serialize it:
+- Splice item geometry as `RawGeoJSON` text, instead of parsing and
+  re-serializing it:
   that made one 54 MiB polygon peak at 1023 MB, at the edge of the 1 GiB
   container. [Evidence](docs/PARQUET_BACKEND.md#geometry-passthrough).
 - Keep the page vertex budget (`VECTOR_API_MAX_PAGE_VERTICES`) and its sizing
@@ -191,13 +191,14 @@ changing one.
   `./data/duckdb` mount read-write: heavy queries spill to `<id>.duckdb.tmp`
   next to the data. [Details](docs/PARQUET_BACKEND.md#memory-limit).
 - The memory defaults, the cap, the page budget and `memswap_limit` (equal to
-  the memory limit, so the container never swaps) are one measured set: change
+  the memory limit, so the container always stays out of swap) are one measured
+  set: change
   one only after re-running `make check-parquet-memory`. A lower
   `DUCKDB_MEMORY_LIMIT` makes the largest features answer 500.
   [Measurements](docs/PARQUET_BACKEND.md#memory-measurements), [known probe
   edge](docs/PARQUET_BACKEND.md#known-probe-edge-case),
   [swap](docs/PARQUET_BACKEND.md#swap-limit).
-- Never mount a volume or `tmpfs` over `/tmp`: the `spatial` extension is baked
+- Keep `/tmp` free of volume and `tmpfs` mounts: the `spatial` extension is baked
   into `/tmp/.duckdb/extensions`, so the manager would download it again or fail
   to start offline. [Details](docs/PARQUET_BACKEND.md#spatial-extension).
 - SQL follows the [bound SQL
@@ -208,8 +209,8 @@ changing one.
 ## The `/pedo-properties` Endpoint
 
 - The polygon table comes from `PEDO_POLYGON_TABLE_NAME` (set in
-  `docker-compose.yml`) and is interpolated into SQL. It is operator config,
-  never request input.
+  `docker-compose.yml`) and is interpolated into SQL. It is always operator
+  config, kept apart from request input.
 - The GeoJSON input and the `ST_Intersects` filter follow the
   [bound SQL parameters](../.claude/rules/python.md#cross-service-contracts)
   contract. Queries are read-only DML (app role).
@@ -222,7 +223,7 @@ changing one.
   same gate as `/parquet`. The asyncpg overlap query stays on the event loop.
 - IRDA `couverture_pps` lacks every `numero_composante = 1` row (the dominant
   soil), so `described_pct` is low and the dominant hydrologic group can be
-  wrong until a re-import. Report the gap; never rescale `share_pct` to 100.
+  wrong until a re-import. Report the gap; keep `share_pct` unscaled.
 
 ## Cross-Service Coupling
 
@@ -233,7 +234,7 @@ The `materialize.py` copy and the `/invalidate` route are
   outside (`make smoke-browser-pages` probes it). Callers use the internal URL
   `http://vector-api:8083`. It also clears the failed-`.duckdb` memory and
   re-arms the raw-Parquet warning, so a public loop could force reopens of
-  the largest files. Do not add anything destructive behind it.
+  the largest files. Keep everything behind it non-destructive.
 
 ## Internationalization
 
@@ -241,14 +242,15 @@ The `materialize.py` copy and the `/invalidate` route are
 - Translate 4xx validation and not-found `detail`s with `_()`. The 500
   `"Internal server error"` detail is already translated; follow it.
 - `DuckDBManager` raises plain English exceptions. The router maps them to
-  translated `HTTPException`s, so translate at the router, not in the manager.
+  translated `HTTPException`s, so always translate at the router, instead of in
+  the manager.
 
 ## Logging
 
 - Follow the shared [logging rule](../.claude/rules/python.md#logging). Much of
   `app.py`, `duckdb_manager.py` and `parquet_router.py` still uses f-strings
   in log calls.
-- `app.py` calls `logging.basicConfig` at import; do not add another.
+- `app.py` calls `logging.basicConfig` at import; keep it the only call.
 
 ## Testing
 
@@ -264,7 +266,7 @@ The `materialize.py` copy and the `/invalidate` route are
   waits. [What each probes](docs/PARQUET_BACKEND.md#integration-tests).
 - Build Parquet fixtures with the `sample_geoparquet` and `temp_parquet_dir`
   fixtures in `conftest.py`.
-- Do not touch the real singleton. Patch
+- Always leave the real singleton alone. Patch
   `vector_api.parquet_router.get_shared_manager` to return a
   `DuckDBManager(data_dir=tmp_path)`, as `conftest.py` does.
 - Keep the autouse fixture that replaces `vector_api.app.warm_schema_cache` with

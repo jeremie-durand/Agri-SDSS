@@ -23,15 +23,15 @@ Both use `expose:` only; users reach the UI through Caddy → `home` at
 
 ## The Override Rule
 
-The chatbot is **never forked**. Both Dockerfiles clone upstream at
+The chatbot **always runs on a cloned upstream**. Both Dockerfiles clone upstream at
 `CHATBOT_VERSION`, then `COPY chatbot/overrides/` on top: a same-path file
 replaces upstream, a new path is additive.
 
 - **Backend overrides are all additive.** No file in `overrides/backend/`
-  shadows an upstream path. Keep it that way — never add a same-name copy of an
-  upstream module (e.g. `fastapi_app.py`, `geoint/router_agent.py`).
+  shadows an upstream path. Keep it that way: every new backend override gets a
+  path upstream lacks (unlike `fastapi_app.py` or `geoint/router_agent.py`).
 - `overrides/frontend/nginx.conf` is the only file that replaces upstream.
-- Change upstream behaviour without shadowing it:
+- Change upstream behaviour while keeping every upstream path intact:
   - wrap it at startup, as `sdss_main.py` does (mounts `/sdss`, adds
     `LocaleASGIMiddleware`, hoists CORS outside the API-key middleware, gates
     upstream's feature lookup on public collections);
@@ -120,7 +120,7 @@ test/                        Copied to /app/chatbot/test in the test image
   `make test-repo-consistency` checks it
   (`test_public_prefixes_consistency.py`, skipped inside the chatbot image).
 - The `tools/` helpers and the four `NotImplementedError` stubs in
-  `tools_registry.py` are not wired into any tool yet; do not assume they run.
+  `tools_registry.py` are not wired into any tool yet; treat them as dormant.
 - Every server-side call to process-api forwards the request locale via
   `_locale_headers()`; new internal calls must do the same.
 
@@ -128,11 +128,11 @@ test/                        Copied to /app/chatbot/test in the test image
 
 - Internal URLs come from env vars set in `docker-compose.yml`
   (`STAC_API_URL`, `RASTER_API_INTERNAL_URL`, `VECTOR_API_INTERNAL_URL`,
-  `VECTOR_API_URL`, `PYGEOAPI_INTERNAL_URL`). Read them with `os.environ`;
-  never hard-code a host or port in an override.
+  `VECTOR_API_URL`, `PYGEOAPI_INTERNAL_URL`). Always read them with
+  `os.environ` in an override, instead of hard-coding a host or port.
 - Ports must match each target's `expose:` (stac-api 8081, raster-api 8082,
   vector-api 8083, process-api 5000). `test/conftest.py` sets its own values,
-  so the suite never sees the compose URLs; `make test-repo-consistency`
+  so the suite only sees its own URLs; `make test-repo-consistency`
   checks them instead (`test_compose_urls_consistency.py`, skipped inside the
   chatbot image).
 - `nginx.conf` proxies only `/api/*`, `/sdss/*` and three root JSON documents,
@@ -150,15 +150,15 @@ test/                        Copied to /app/chatbot/test in the test image
 - Translate validation/auth errors and user-visible fallbacks with `_()`.
   Server misconfiguration (e.g. missing `LLM_API_KEY`) stays English.
 - UI language comes from upstream `I18nContext` reading `sdss-lang` — see
-  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#language-fren). Do not add a
-  second mechanism.
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#language-fren). Keep it the only
+  mechanism.
 
 ## Security
 
 - `/sdss/*` requires `X-API-Key` when `ENABLE_AUTH=true`; keep
   `Depends(_verify_api_key)` on every new `/sdss` route.
-- Never log `LLM_API_KEY`, `API_KEY`, or full LLM payloads that may contain
-  them.
+- Keep `LLM_API_KEY`, `API_KEY`, and full LLM payloads that may contain them,
+  out of every log line.
 - Keep the security headers and `limit_conn` in `nginx.conf` when editing it.
 
 ## Testing

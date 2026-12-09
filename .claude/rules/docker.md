@@ -18,9 +18,9 @@ rules; this file adds what applies when editing these files.
 
 ## Security
 
-- Never add a `ports:` mapping to a backend service; use `expose:` only.
-- Secrets (`LLM_API_KEY`, `OPENEO_REFRESH_TOKEN`, DB passwords) go in `.env`,
-  never in compose files, Dockerfiles or `.env.example`.
+- Backend services always use `expose:` only; `ports:` belongs to Caddy alone.
+- Secrets (`LLM_API_KEY`, `OPENEO_REFRESH_TOKEN`, DB passwords) always go in
+  `.env`, and compose files, Dockerfiles and `.env.example` reference them by name.
 - Containers run with `no-new-privileges:true` and explicit CPU/memory limits;
   keep both on any service you add or change.
 - CORS, rate limiting, auth and the pre-deploy checklist are in

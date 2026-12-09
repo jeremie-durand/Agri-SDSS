@@ -23,7 +23,7 @@ opening any file.
 
 A `—` means no service guide yet: fall back to this file plus the linked README.
 When a service gains rules of its own, create its `CLAUDE.md` and update this
-table — do not add service-specific rules here.
+table — service-specific rules always go in that service's guide.
 
 Shared rules live in `.claude/rules/` and load only when a matching file is
 read or edited. Read the matching ones up front when planning a change:
@@ -57,7 +57,7 @@ Branches and commit prefixes are in
 [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md#submitting-changes); PRs target
 `develop`.
 
-- **Claude never commits, pushes or opens PRs.** Leave changes uncommitted in the
+- **The developer commits, pushes and opens PRs.** Leave changes uncommitted in the
   working tree and let the developer do it; create a branch only when asked in
   that turn.
 - **The issue workflow is the one exception.** `/github-issues` writes an
@@ -74,10 +74,10 @@ After changing any file that is not Markdown documentation, Claude **MUST** run
 the `agri-reviewer` subagent
 ([.claude/agents/agri-reviewer.md](.claude/agents/agri-reviewer.md))
 on the uncommitted changes before reporting the work as done. Run the tests
-first. The reviewer judges them but never runs them.
+first. The reviewer only judges them; running them is your job.
 
 - Fix every `blocking` finding, then run `agri-reviewer` once more.
-- Do not loop beyond that second pass. List any finding still open in the
+- Stop after that second pass. List any finding still open in the
   handoff message, and the developer decides before committing.
 - A diff that touches only Markdown documentation is exempt.
 - `/github-issues-apply` follows its own per-group review rules (its `SKILL.md`).
@@ -134,7 +134,7 @@ make scan-secrets            # Trivy secret scan over the repo
 
 - Services talk to each other over the `eoapi-network` Compose network using
   **service names** (`database`, `stac-api`, …) and the internal ports listed in
-  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#services), never host ports.
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#services), always instead of host ports.
 - The `home` nginx is the single entry point for all frontends — proxy routes,
   nav injection and the chatbot ↔ map `postMessage` bridge are documented in
   [frontend/home/README.md](frontend/home/README.md).
@@ -142,11 +142,11 @@ make scan-secrets            # Trivy secret scan over the repo
 Configuration lives in `.env` ([docker.md](.claude/rules/docker.md#configuration)).
 Three contracts matter more than the rest:
 
-- **Public origin** — STAC hrefs come from `HOST_PROTOCOL://HOST_URL`, never
-  from container paths, and `FORWARDED_ALLOW_IPS` stays set or uvicorn
+- **Public origin** — STAC hrefs always come from `HOST_PROTOCOL://HOST_URL`,
+  instead of container paths, and `FORWARDED_ALLOW_IPS` stays set or uvicorn
   advertises `http://` ([python.md](.claude/rules/python.md#cross-service-contracts)).
-- **Database credentials** — backends use the least-privileged `DB_USER` role,
-  never the superuser; compose maps it onto each service's `POSTGRES_USER`
+- **Database credentials** — backends always use the least-privileged `DB_USER`
+  role instead of the superuser; compose maps it onto each service's `POSTGRES_USER`
   ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#database-credential-model)).
 - **The `/cog` route** is duplicated across files
   ([python.md](.claude/rules/python.md#cross-service-contracts)).
@@ -156,7 +156,7 @@ Three contracts matter more than the rest:
 ```text
 agri_i18n/        Shared gettext package (catalogs, middleware, CI check)
 caddy/            Caddyfile, rate-limit test config
-chatbot/          Upstream overrides + tests (never a fork)
+chatbot/          Overrides on a cloned upstream + tests
 data/             input/, output/raster_cog/, duckdb/ — gitignored payloads
 docs/             ARCHITECTURE, DEPLOYMENT, I18N, data catalog and guides
 frontend/home/    Nginx entry point + Leaflet map page
@@ -191,13 +191,13 @@ Service boundaries are hard:
 - Always update or add tests when modifying logic — unit tests for pure logic,
   integration tests for API endpoints, mocked tests when external services are
   involved.
-- No inline comments unless a reader would otherwise delete or break the code:
-  if you cannot name what goes wrong without it, delete it. Name things instead.
+- Write an inline comment only when a reader would otherwise delete or break the
+  code, and name what would go wrong; otherwise let naming carry the meaning.
 
 ## Security Considerations
 
 - **Only `80`/`443` (Caddy) are public**, and secrets live only in the
-  gitignored `.env`: never commit them or put them in logs or tests.
+  gitignored `.env`: keep them out of commits, logs and tests.
 - Container rules (`expose:` only, `no-new-privileges`, CPU/memory limits) are
   in [docker.md](.claude/rules/docker.md#security); the pre-deploy checklist is
   in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#6-security-checklist).

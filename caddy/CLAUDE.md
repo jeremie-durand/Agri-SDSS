@@ -45,7 +45,7 @@ Dockerfile.caddy    xcaddy build adding github.com/mholt/caddy-ratelimit
 test/               pytest suite run from a throwaway python container
 ```
 
-The image only adds the plugin. Configuration is never baked in, so editing
+The image only adds the plugin. Configuration is always bind-mounted, so editing
 the `Caddyfile` needs a restart, not a rebuild.
 
 ## Configuration
@@ -60,8 +60,8 @@ the `Caddyfile` needs a restart, not a rebuild.
 - **Rate limits are hard-coded** in the `Caddyfile`. No env var changes them.
   To tune a zone, edit its `window`/`events`, mirror the change in
   `Caddyfile.test` if the zone's matcher changes, then restart.
-- `caddy_data` holds the certificates and ACME account. Never delete it, or
-  Let's Encrypt rate limits can lock the domain out.
+- `caddy_data` holds the certificates and ACME account. Always keep it: losing
+  it can get the domain locked out by Let's Encrypt rate limits.
 - Global `servers.timeouts` bound only how long a client may take to send its
   request (`read_header` 10 s, `read_body` 30 s, `idle` 2 min). There is
   deliberately **no write timeout**, because chat turns and process runs

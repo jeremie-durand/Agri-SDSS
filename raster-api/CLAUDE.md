@@ -53,7 +53,7 @@ scripts/entrypoint.sh    Waits for the database, then execs uvicorn
 - `main.py` mutates `titiler.application.main.app` in place. It does not wrap
   or copy it, so TiTiler's routes, middleware and OpenAPI entries stay as they
   are. Extend the same way: add a router in `src/` and `include_router` it.
-  Do not fork TiTiler's factories.
+  Always reuse TiTiler's factories as they are.
 - TiTiler behaviour, TiTiler settings and the TiTiler version come from the
   base image tag. `requirements-raster-api.txt` only pins `numpy`,
   `rasterio` and `certifi` (the base image's CA bundle can lag). A
@@ -66,8 +66,8 @@ scripts/entrypoint.sh    Waits for the database, then execs uvicorn
 - Home nginx proxies `/raster-api/` to this service. The home map's offline
   service worker caches tiles only under `/raster-api/`.
 - The entrypoint waits for PostgreSQL and the service has `POSTGRES_*` env,
-  but nothing in the app uses the database. Do not add a database dependency
-  here; COG metadata lives in PostGIS via gis-pipeline.
+  but nothing in the app uses the database. Keep the app database-free: COG
+  metadata lives in PostGIS via gis-pipeline.
 
 ## The `url` Contract
 
@@ -89,8 +89,8 @@ that also covers the `RASTER_COG_DIR` default in
 
 - TiTiler opens whatever `url` it is given, and GDAL can follow remote schemes
   (`/vsicurl/`, `http(s)://`, `s3://`), so a caller can make this container
-  fetch arbitrary URLs. Do not widen that: add no credentials, cloud env vars
-  or extra volume mounts to this service without restricting `url` first.
+  fetch arbitrary URLs. Keep that surface as small as it is: restrict `url`
+  first, before adding any credential, cloud env var or extra volume mount.
 - The container's only data mount is the COG folder. Keep it that way.
 
 ## Internationalization and Logging
@@ -113,7 +113,7 @@ that also covers the `RASTER_COG_DIR` default in
   process.
 - The `tmp_raster_valid_fixture` in `conftest.py` is a 10×10 uint8 EPSG:4326
   GeoTIFF. Pass it as `url=<path>.as_uri()`.
-- Point `RASTER_COG_DIR` at `tmp_path` with `monkeypatch.setenv`; never scan
-  the real `/data`.
+- Point `RASTER_COG_DIR` at `tmp_path` with `monkeypatch.setenv`, so tests
+  always scan a temporary folder instead of the real `/data`.
 - When adding a route, add it to the route-contract test so a base-image bump
   that drops it fails loudly.

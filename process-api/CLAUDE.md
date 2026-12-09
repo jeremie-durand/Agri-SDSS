@@ -125,8 +125,8 @@ Backends that call slow external services cache results in a module-level
 Detail and the full route lists: [docs/EXECUTION_MODEL.md](docs/EXECUTION_MODEL.md).
 
 - Set the manager (`processes.jobs.manager.AgriJobManager`) under
-  `server.manager` in `pygeoapi-config.yaml`, never in a top-level `manager:`
-  block: pygeoapi ignores that block
+  `server.manager` in `pygeoapi-config.yaml`, always instead of a top-level
+  `manager:` block: pygeoapi ignores that block
   ([job manager](docs/EXECUTION_MODEL.md#job-manager)).
 - **Sync** runs (no `Prefer: respond-async`, or no `async-execute`) behave as
   under pygeoapi's `Dummy` manager and write no job row, so they must keep
@@ -144,8 +144,8 @@ Detail and the full route lists: [docs/EXECUTION_MODEL.md](docs/EXECUTION_MODEL.
 - pygeoapi serves `jobControlOptions` from `manager.is_async` and adds
   `Location` to every answer; `processes/jobs/http.py` corrects both and
   hides job-list links. Keep it installed in `wsgi.py`, or every process
-  advertises `async-execute` and sync answers link a job that was never
-  recorded
+  advertises `async-execute` and sync answers link a job that has no
+  record
   ([job control options](docs/EXECUTION_MODEL.md#job-control-options-and-location)).
 - `processes/response_format.py` makes process and job routes default to
   JSON, and `install_html_link_rule` keeps HTML pages linking HTML. Keep both
@@ -188,7 +188,7 @@ Detail and the full route lists: [docs/EXECUTION_MODEL.md](docs/EXECUTION_MODEL.
   `processes/file_lock.py` (`_get_or_build_cog` for LiDAR, `_generate_assets`
   for Sentinel), so concurrent runs on one host build each COG once. Keep
   every write to the fixed `.partial` path, and its rename onto the COG,
-  inside that lock. Lock files are never deleted by the code.
+  inside that lock. The code always leaves lock files in place.
 - Build every public href with `asset_url_utils.py`. `COG_ROUTE` is one of the
   four `/cog` copies guarded by `test/test_cog_route_consistency.py`, and
   `RASTER_API_DATA_DIR` is a [cross-service
@@ -205,14 +205,14 @@ Detail and the full route lists: [docs/EXECUTION_MODEL.md](docs/EXECUTION_MODEL.
   - `som-field-match`, and `som-predict-soil` given a location, rank fields by
     `som_field_boundaries.has_gee_data`, which gis-pipeline stamps at the end
     of each run.
-  - Known fields are served field-grouped cross-validated predictions, never
-    out-of-bag ones. Bump `BUNDLE_FORMAT_VERSION` whenever cached bundles
+  - Known fields are served field-grouped cross-validated predictions, always
+    instead of out-of-bag ones. Bump `BUNDLE_FORMAT_VERSION` whenever cached bundles
     become wrong to serve.
 
 ## Internationalization
 
-- `wsgi.py` wraps pygeoapi in `LocaleWSGIMiddleware`, because pygeoapi never
-  passes its negotiated locale to `execute()`. `lang` and `Accept-Language`
+- `wsgi.py` wraps pygeoapi in `LocaleWSGIMiddleware`, because pygeoapi keeps
+  its negotiated locale away from `execute()`. `lang` and `Accept-Language`
   both work.
 - `ProcessorExecuteError` messages and pydantic validator messages go through
   `_()`. Process titles and descriptions
