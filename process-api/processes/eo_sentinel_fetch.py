@@ -16,9 +16,10 @@ import shutil
 import subprocess
 import tempfile
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 import numpy as np
 import openeo
@@ -67,6 +68,19 @@ def _extract_cog_stats(cog_path: Path) -> list[dict[str, float]]:
                 }
             )
     return stats
+
+
+@dataclass(frozen=True)
+class _SentinelRequest:
+    """The request inputs of one sentinel-fetch run, as the caller sent them."""
+
+    farm_geometry: dict[str, Any] | None
+    farm_id: int | None
+    temporal_extent: list[str]
+    output_products: list[str]
+    aggregation_method: str
+    cloud_cover_max: float
+    cloud_mask: Any
 
 
 class SentinelFetchProcessor(BaseProcessor):
@@ -921,47 +935,78 @@ class SentinelFetchProcessor(BaseProcessor):
         marker_path: Path,
         cloud_mask: bool = True,
     ) -> Dict[str, Any]:
-        """
-        Create and publish STAC item to STAC API
+        """Build the STAC item, publish it, and mark a successful publish.
 
         Args:
-            item_id: Unique STAC item identifier (e.g., "sentinel2_farm_123_2024-06-01_2024-08-31")
-            geometry: GeoJSON geometry dict with 'type' and 'coordinates' keys
-                Example: {"type": "Polygon", "coordinates": [[[lon, lat], ...]]}
-            bbox: Bounding box (west, south, east, north) in decimal degrees
-                Example: (-73.5, 45.4, -73.3, 45.6)
-            temporal_extent: [start_date, end_date] in ISO 8601 format (YYYY-MM-DD)
-                Example: ["2024-06-01", "2024-08-31"]
-            assets: Dictionary mapping product names to STAC asset metadata
-                Each asset must include: href, type, roles, title, bands
-                Each also gains a raster-api preview and TileJSON sibling
-                (see _render_assets) so the item is viewable without a download
-            cloud_cover_max: Maximum cloud cover percentage used for filtering (0-100)
-                Example: 20.0
-            marker_path: Path to the cache marker written on a successful
-                publish, so a later call with an identical cached product
-                set can skip republishing (see _stac_marker_path)
-            cloud_mask: Whether the products were SCL cloud-masked; recorded
-                in the item properties so clients reusing published items can
-                tell masked from unmasked ones
+            item_id: Unique STAC item identifier
+                (e.g. "sentinel2_farm_123_2024-06-01_2024-08-31").
+            geometry: GeoJSON Polygon or MultiPolygon of the farm.
+            bbox: (west, south, east, north) in decimal degrees.
+            temporal_extent: [start_date, end_date] as ISO 8601 dates.
+            assets: Product name to STAC asset (href, type, roles, title,
+                bands). Each also gains a raster-api preview and TileJSON
+                sibling (see _render_assets).
+            cloud_cover_max: Maximum cloud cover percentage used (0-100).
+            marker_path: Cache marker written on a successful publish, so a
+                later call with an identical cached product set can skip
+                republishing (see _stac_marker_path).
+            cloud_mask: Whether the products were SCL cloud-masked.
 
         Returns:
-            STAC Item compliant with STAC v1.1.0 specification, including:
-                - type: "Feature"
-                - stac_version: STAC specification version
-                - stac_extensions: List of extension schemas used
-                - id: Unique item identifier
-                - geometry: GeoJSON geometry
-                - bbox: Bounding box coordinates
-                - properties: Temporal and platform metadata
-                - assets: Product asset dictionary
-                - links: Related resource links (initially empty)
+            The STAC 1.1.0 item, whether or not its publish succeeded.
         """
+        stac_item = self._build_stac_item(
+            item_id,
+            geometry,
+            bbox,
+            temporal_extent,
+            assets,
+            cloud_cover_max,
+            cloud_mask,
+        )
 
-        start: datetime = datetime.fromisoformat(temporal_extent[0])
-        end: datetime = datetime.fromisoformat(temporal_extent[1])
-        midpoint: datetime = start + (end - start) / 2
+        # Post to STAC API. On success, write a cache marker so a later call
+        # with an identical (fully-cached) product set can skip
+        # republishing; a failed publish leaves no marker, so it's retried
+        # on the next call instead of staying unpublished forever.
+        if self._post_to_stac_api(stac_item):
+            self._write_stac_marker(marker_path, stac_item)
 
+        return stac_item
+
+    def _build_stac_item(
+        self,
+        item_id: str,
+        geometry: dict[str, Any],
+        bbox: tuple[float, float, float, float],
+        temporal_extent: list[str],
+        assets: dict[str, dict[str, Any]],
+        cloud_cover_max: float,
+        cloud_mask: bool,
+    ) -> dict[str, Any]:
+        """Return the STAC item for one farm and period, with render assets.
+
+        Arguments are those of _create_stac_item. The item records
+        cloud_mask in its properties so clients reusing published items can
+        tell masked from unmasked ones.
+        """
+        return {
+            "type": "Feature",
+            "stac_version": self.STAC_VERSION,
+            "stac_extensions": self._stac_extensions(assets),
+            "id": item_id,
+            "geometry": geometry,
+            "bbox": list(bbox),
+            "properties": self._stac_properties(
+                temporal_extent, cloud_cover_max, cloud_mask
+            ),
+            "assets": {**assets, **self._render_assets(assets)},
+            "links": [],
+        }
+
+    @staticmethod
+    def _stac_extensions(assets: dict[str, dict[str, Any]]) -> list[str]:
+        """Return the extension schemas the item uses; eo only when a band has eo:*."""
         stac_extensions: list[str] = [
             "https://stac-extensions.github.io/projection/v2.0.0/schema.json"
         ]
@@ -977,45 +1022,32 @@ class SentinelFetchProcessor(BaseProcessor):
         stac_extensions.append(
             "https://stac-extensions.github.io/processing/v1.2.0/schema.json"
         )
+        return stac_extensions
 
-        stac_item: Dict[str, Any] = {
-            "type": "Feature",
-            "stac_version": self.STAC_VERSION,
-            "stac_extensions": stac_extensions,
-            "id": item_id,
-            "geometry": geometry,
-            "bbox": list(bbox),
-            "properties": {
-                "datetime": midpoint.isoformat() + "Z",
-                "start_datetime": temporal_extent[0] + "T00:00:00Z",
-                "end_datetime": temporal_extent[1] + "T23:59:59Z",
-                "created": datetime.now(timezone.utc)
-                .isoformat()
-                .replace("+00:00", "Z"),
-                "platform": "sentinel-2",
-                "instruments": ["msi"],
-                "constellation": "sentinel-2",
-                "mission": "copernicus",
-                "processing:level": "L2A",
-                "proj:code": "EPSG:4326",
-                "agri_sdss:cloud_cover_max": cloud_cover_max,
-                "agri_sdss:cloud_mask": cloud_mask,
-                "agri_sdss:scl_masked_classes": (
-                    list(self.SCL_MASKED_CLASSES) if cloud_mask else []
-                ),
-            },
-            "assets": {**assets, **self._render_assets(assets)},
-            "links": [],
+    def _stac_properties(
+        self, temporal_extent: list[str], cloud_cover_max: float, cloud_mask: bool
+    ) -> dict[str, Any]:
+        """Return the item properties: period, platform and masking settings."""
+        start: datetime = datetime.fromisoformat(temporal_extent[0])
+        end: datetime = datetime.fromisoformat(temporal_extent[1])
+        midpoint: datetime = start + (end - start) / 2
+        return {
+            "datetime": midpoint.isoformat() + "Z",
+            "start_datetime": temporal_extent[0] + "T00:00:00Z",
+            "end_datetime": temporal_extent[1] + "T23:59:59Z",
+            "created": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "platform": "sentinel-2",
+            "instruments": ["msi"],
+            "constellation": "sentinel-2",
+            "mission": "copernicus",
+            "processing:level": "L2A",
+            "proj:code": "EPSG:4326",
+            "agri_sdss:cloud_cover_max": cloud_cover_max,
+            "agri_sdss:cloud_mask": cloud_mask,
+            "agri_sdss:scl_masked_classes": (
+                list(self.SCL_MASKED_CLASSES) if cloud_mask else []
+            ),
         }
-
-        # Post to STAC API. On success, write a cache marker so a later call
-        # with an identical (fully-cached) product set can skip
-        # republishing; a failed publish leaves no marker, so it's retried
-        # on the next call instead of staying unpublished forever.
-        if self._post_to_stac_api(stac_item):
-            self._write_stac_marker(marker_path, stac_item)
-
-        return stac_item
 
     def _stac_marker_path(self, stac_item_id: str) -> Path:
         """Path to the sidecar marker recording a successful STAC publish."""
@@ -1203,186 +1235,7 @@ class SentinelFetchProcessor(BaseProcessor):
         mimetype = "application/json"
 
         try:
-            farm_geometry: Optional[Dict[str, Any]] = data.get("farm_geometry")
-            farm_id: Optional[int] = data.get("farm_id")
-            temporal_extent: List[str] = data["temporal_extent"]
-            output_products: List[str] = data["output_products"]
-            aggregation_method: str = data.get("aggregation_method", "median")
-            cloud_cover_max: float = data.get("cloud_cover_max", 20)
-            cloud_mask: Any = data.get("cloud_mask", True)
-
-            if not isinstance(cloud_mask, bool):
-                raise ProcessorExecuteError(
-                    _("'cloud_mask' must be true or false, got: {value}").format(
-                        value=cloud_mask
-                    )
-                )
-
-            if not 0 <= cloud_cover_max <= 100:
-                raise ProcessorExecuteError(
-                    _(
-                        "'cloud_cover_max' must be between 0 and 100, got: {value}"
-                    ).format(value=cloud_cover_max)
-                )
-
-            # Validate that exactly one geometry source is provided
-            if farm_geometry is None and farm_id is None:
-                raise ProcessorExecuteError(
-                    _("Either 'farm_geometry' or 'farm_id' must be provided")
-                )
-            if farm_geometry is not None and farm_id is not None:
-                raise ProcessorExecuteError(
-                    _("Provide only one of 'farm_geometry' or 'farm_id', not both")
-                )
-
-            if farm_id is not None and farm_id <= 0:
-                raise ProcessorExecuteError(
-                    _("'farm_id' must be a positive integer, got: {value}").format(
-                        value=farm_id
-                    )
-                )
-
-            # Validate temporal extent
-            try:
-                start_date: datetime = datetime.fromisoformat(temporal_extent[0])
-                end_date: datetime = datetime.fromisoformat(temporal_extent[1])
-                if start_date > end_date:
-                    raise ProcessorExecuteError(
-                        _(
-                            "Start date ({start}) must be before or equal to "
-                            "end date ({end})"
-                        ).format(start=temporal_extent[0], end=temporal_extent[1])
-                    )
-            except (ValueError, IndexError) as e:
-                raise ProcessorExecuteError(
-                    _("Invalid temporal extent format: {error}").format(error=e)
-                ) from e
-
-            # Get farm geometry
-            geometry_geojson: Dict[str, Any]
-            farm_identifier: str
-
-            if farm_id:
-                geometry_geojson = self._get_geometry_from_db(farm_id)
-            else:
-                geometry_geojson = farm_geometry  # type: ignore
-
-            geom_shape: Union[Polygon, MultiPolygon] = shape(geometry_geojson)
-
-            # Validate geometry
-            if not geom_shape.is_valid:
-                raise ProcessorExecuteError(
-                    _(
-                        "Invalid geometry provided. Geometry must be a valid "
-                        "Polygon or MultiPolygon."
-                    )
-                )
-            if geom_shape.is_empty:
-                raise ProcessorExecuteError(
-                    _("Empty geometry provided. Geometry must contain coordinates.")
-                )
-
-            # Validate farm size before the parcel probe, which unions the
-            # outline with every BDPPAD parcel it overlaps.
-            area_km2: float = self._calculate_area_km2(geom_shape.bounds)
-            if area_km2 > self.MAX_FARM_AREA_KM2:
-                raise ProcessorExecuteError(
-                    _(
-                        "Farm area ({area} km²) exceeds maximum allowed "
-                        "({maximum} km²). Please use a smaller polygon or "
-                        "contact administrator for async processing."
-                    ).format(area=f"{area_km2:.2f}", maximum=self.MAX_FARM_AREA_KM2)
-                )
-
-            geometry_geojson = self._ensure_parcel(geometry_geojson)
-            geom_shape = shape(geometry_geojson)
-
-            # Named after the stored parcel, whatever the input, so no product
-            # built from a caller's outline before the BDPPAD rule is reused.
-            bbox_key = "_".join(f"{v:.4f}" for v in geom_shape.bounds)
-            farm_identifier = f"geom_{hashlib.md5(bbox_key.encode()).hexdigest()[:8]}"
-            # Masked products get their own COG and STAC item names, so the
-            # unmasked ones cached before masking existed are never served for
-            # a masked request (and still are for cloud_mask=false).
-            if cloud_mask:
-                farm_identifier = f"{farm_identifier}_scl"
-
-            bbox: Tuple[float, float, float, float] = (
-                geom_shape.bounds
-            )  # (west, south, east, north)
-
-            # Fetch and process Sentinel-2 data
-            assets: Dict[str, Dict[str, Any]]
-            all_cached: bool
-            assets, all_cached = self._process_sentinel_data(
-                bbox=bbox,
-                geometry=geometry_geojson,
-                temporal_extent=temporal_extent,
-                output_products=output_products,
-                aggregation_method=aggregation_method,
-                cloud_cover_max=cloud_cover_max,
-                farm_identifier=farm_identifier,
-                cloud_mask=cloud_mask,
-            )
-
-            # Create (or reuse) the STAC item. The cache marker is only
-            # trusted when every requested product was itself served from
-            # the on-disk cache AND the marker holds exactly the assets this
-            # call would publish. Two things fall out of that: a call
-            # requesting a different product mix for the same farm/dates
-            # republishes, since the item's `assets` must reflect that mix;
-            # and a marker written before the raster-api render assets
-            # existed no longer matches, so the item it points at is
-            # republished with corrected hrefs instead of staying broken.
-            stac_item_id: str = (
-                f"sentinel2_{farm_identifier}_{temporal_extent[0]}_{temporal_extent[1]}"
-            )
-            marker_path: Path = self._stac_marker_path(stac_item_id)
-            cached_item: Optional[Dict[str, Any]] = (
-                self._load_cached_stac_item(marker_path) if all_cached else None
-            )
-            expected_assets: set = set(assets) | set(self._render_assets(assets))
-            stac_result: Dict[str, Any]
-            if (
-                cached_item is not None
-                and set(cached_item.get("assets", {})) == expected_assets
-            ):
-                logger.info(
-                    "STAC cache hit: '%s' already published with matching assets",
-                    stac_item_id,
-                )
-                stac_result = cached_item
-            else:
-                stac_result = self._create_stac_item(
-                    item_id=stac_item_id,
-                    geometry=geometry_geojson,
-                    bbox=bbox,
-                    temporal_extent=temporal_extent,
-                    assets=assets,
-                    cloud_cover_max=cloud_cover_max,
-                    marker_path=marker_path,
-                    cloud_mask=cloud_mask,
-                )
-
-            # Generate preview URL for TiTiler
-            preview_asset: Dict[str, Any] = (
-                assets.get("ndvi")
-                or assets.get("true_color")
-                or list(assets.values())[0]
-            )
-            preview_url: str = self._generate_preview_url(preview_asset)
-
-            result: Dict[str, Any] = {
-                "stac_item_id": stac_item_id,
-                "stac_item": stac_result,
-                "assets": {k: v["href"] for k, v in assets.items()},
-                "preview_url": preview_url,
-                "bbox": list(bbox),
-                "temporal_extent": temporal_extent,
-                "area_km2": round(area_km2, 2),
-            }
-
-            return mimetype, {"id": "result", "value": result}
+            return mimetype, {"id": "result", "value": self._run(data)}
 
         except ProcessorExecuteError:
             # Re-raise our own errors without wrapping
@@ -1404,6 +1257,237 @@ class SentinelFetchProcessor(BaseProcessor):
             raise ProcessorExecuteError(
                 _("Unexpected error processing Sentinel-2 data.")
             )
+
+    def _run(self, data: dict[str, Any]) -> dict[str, Any]:
+        """Validate, fetch or reuse the products, publish, and build the result."""
+        request = self._parse_inputs(data)
+        geometry_geojson, geom_shape, area_km2 = self._resolve_geometry(request)
+        farm_identifier = self._farm_identifier(geom_shape, request.cloud_mask)
+        # (west, south, east, north)
+        bbox: tuple[float, float, float, float] = geom_shape.bounds
+
+        assets, all_cached = self._process_sentinel_data(
+            bbox=bbox,
+            geometry=geometry_geojson,
+            temporal_extent=request.temporal_extent,
+            output_products=request.output_products,
+            aggregation_method=request.aggregation_method,
+            cloud_cover_max=request.cloud_cover_max,
+            farm_identifier=farm_identifier,
+            cloud_mask=request.cloud_mask,
+        )
+
+        start, end = request.temporal_extent[0], request.temporal_extent[1]
+        stac_item_id = f"sentinel2_{farm_identifier}_{start}_{end}"
+        stac_result = self._stac_item_for(
+            stac_item_id, request, geometry_geojson, bbox, assets, all_cached
+        )
+        return self._build_result(
+            stac_item_id, stac_result, assets, bbox, request, area_km2
+        )
+
+    def _parse_inputs(self, data: dict[str, Any]) -> _SentinelRequest:
+        """Read and validate the request inputs, before any expensive work.
+
+        Raises:
+            ProcessorExecuteError: On an invalid value. A missing required
+                key raises KeyError, which execute() reports as invalid input.
+        """
+        request = _SentinelRequest(
+            farm_geometry=data.get("farm_geometry"),
+            farm_id=data.get("farm_id"),
+            temporal_extent=data["temporal_extent"],
+            output_products=data["output_products"],
+            aggregation_method=data.get("aggregation_method", "median"),
+            cloud_cover_max=data.get("cloud_cover_max", 20),
+            cloud_mask=data.get("cloud_mask", True),
+        )
+        self._validate_cloud_options(request.cloud_mask, request.cloud_cover_max)
+        self._validate_geometry_source(request.farm_geometry, request.farm_id)
+        self._validate_temporal_extent(request.temporal_extent)
+        return request
+
+    @staticmethod
+    def _validate_cloud_options(cloud_mask: Any, cloud_cover_max: float) -> None:
+        """Require a boolean cloud_mask and a cloud_cover_max within 0-100."""
+        if not isinstance(cloud_mask, bool):
+            raise ProcessorExecuteError(
+                _("'cloud_mask' must be true or false, got: {value}").format(
+                    value=cloud_mask
+                )
+            )
+
+        if not 0 <= cloud_cover_max <= 100:
+            raise ProcessorExecuteError(
+                _("'cloud_cover_max' must be between 0 and 100, got: {value}").format(
+                    value=cloud_cover_max
+                )
+            )
+
+    @staticmethod
+    def _validate_geometry_source(
+        farm_geometry: dict[str, Any] | None, farm_id: int | None
+    ) -> None:
+        """Require exactly one geometry source, and a positive farm_id."""
+        if farm_geometry is None and farm_id is None:
+            raise ProcessorExecuteError(
+                _("Either 'farm_geometry' or 'farm_id' must be provided")
+            )
+        if farm_geometry is not None and farm_id is not None:
+            raise ProcessorExecuteError(
+                _("Provide only one of 'farm_geometry' or 'farm_id', not both")
+            )
+
+        if farm_id is not None and farm_id <= 0:
+            raise ProcessorExecuteError(
+                _("'farm_id' must be a positive integer, got: {value}").format(
+                    value=farm_id
+                )
+            )
+
+    @staticmethod
+    def _validate_temporal_extent(temporal_extent: list[str]) -> None:
+        """Require two ISO dates, the start on or before the end."""
+        try:
+            start_date: datetime = datetime.fromisoformat(temporal_extent[0])
+            end_date: datetime = datetime.fromisoformat(temporal_extent[1])
+            if start_date > end_date:
+                raise ProcessorExecuteError(
+                    _(
+                        "Start date ({start}) must be before or equal to "
+                        "end date ({end})"
+                    ).format(start=temporal_extent[0], end=temporal_extent[1])
+                )
+        except (ValueError, IndexError) as e:
+            raise ProcessorExecuteError(
+                _("Invalid temporal extent format: {error}").format(error=e)
+            ) from e
+
+    def _resolve_geometry(
+        self, request: _SentinelRequest
+    ) -> tuple[dict[str, Any], Polygon | MultiPolygon, float]:
+        """Return the stored-parcel geometry, its shape and the input's area.
+
+        The area (km²) is that of the input outline's bounding box, checked
+        before the parcel probe, which unions the outline with every BDPPAD
+        parcel it overlaps.
+        """
+        geometry_geojson: dict[str, Any]
+        if request.farm_id is not None:
+            geometry_geojson = self._get_geometry_from_db(request.farm_id)
+        else:
+            # _parse_inputs guarantees exactly one geometry source.
+            geometry_geojson = cast(dict[str, Any], request.farm_geometry)
+
+        geom_shape: Polygon | MultiPolygon = shape(geometry_geojson)
+
+        if not geom_shape.is_valid:
+            raise ProcessorExecuteError(
+                _(
+                    "Invalid geometry provided. Geometry must be a valid "
+                    "Polygon or MultiPolygon."
+                )
+            )
+        if geom_shape.is_empty:
+            raise ProcessorExecuteError(
+                _("Empty geometry provided. Geometry must contain coordinates.")
+            )
+
+        area_km2: float = self._calculate_area_km2(geom_shape.bounds)
+        if area_km2 > self.MAX_FARM_AREA_KM2:
+            raise ProcessorExecuteError(
+                _(
+                    "Farm area ({area} km²) exceeds maximum allowed "
+                    "({maximum} km²). Please use a smaller polygon or "
+                    "contact administrator for async processing."
+                ).format(area=f"{area_km2:.2f}", maximum=self.MAX_FARM_AREA_KM2)
+            )
+
+        geometry_geojson = self._ensure_parcel(geometry_geojson)
+        return geometry_geojson, shape(geometry_geojson), area_km2
+
+    @staticmethod
+    def _farm_identifier(geom_shape: Polygon | MultiPolygon, cloud_mask: bool) -> str:
+        """Name the products after the stored parcel, whatever the input.
+
+        This way, no product built from a caller's outline before the BDPPAD
+        rule is reused. Masked products get their own COG and STAC item names, so the
+        unmasked ones cached before masking existed are never served for a
+        masked request (and still are for cloud_mask=false).
+        """
+        bbox_key = "_".join(f"{v:.4f}" for v in geom_shape.bounds)
+        farm_identifier = f"geom_{hashlib.md5(bbox_key.encode()).hexdigest()[:8]}"
+        if cloud_mask:
+            farm_identifier = f"{farm_identifier}_scl"
+        return farm_identifier
+
+    def _stac_item_for(
+        self,
+        stac_item_id: str,
+        request: _SentinelRequest,
+        geometry_geojson: dict[str, Any],
+        bbox: tuple[float, float, float, float],
+        assets: dict[str, dict[str, Any]],
+        all_cached: bool,
+    ) -> dict[str, Any]:
+        """Reuse the published STAC item when its marker matches, else publish.
+
+        The cache marker is only trusted when every requested product was
+        itself served from the on-disk cache AND the marker holds exactly the
+        assets this call would publish. Two things fall out of that: a call
+        requesting a different product mix for the same farm/dates
+        republishes, since the item's `assets` must reflect that mix; and a
+        marker written before the raster-api render assets existed no longer
+        matches, so the item it points at is republished with corrected hrefs
+        instead of staying broken.
+        """
+        marker_path: Path = self._stac_marker_path(stac_item_id)
+        cached_item: dict[str, Any] | None = (
+            self._load_cached_stac_item(marker_path) if all_cached else None
+        )
+        expected_assets: set[str] = set(assets) | set(self._render_assets(assets))
+        if (
+            cached_item is not None
+            and set(cached_item.get("assets", {})) == expected_assets
+        ):
+            logger.info(
+                "STAC cache hit: '%s' already published with matching assets",
+                stac_item_id,
+            )
+            return cached_item
+        return self._create_stac_item(
+            item_id=stac_item_id,
+            geometry=geometry_geojson,
+            bbox=bbox,
+            temporal_extent=request.temporal_extent,
+            assets=assets,
+            cloud_cover_max=request.cloud_cover_max,
+            marker_path=marker_path,
+            cloud_mask=request.cloud_mask,
+        )
+
+    def _build_result(
+        self,
+        stac_item_id: str,
+        stac_result: dict[str, Any],
+        assets: dict[str, dict[str, Any]],
+        bbox: tuple[float, float, float, float],
+        request: _SentinelRequest,
+        area_km2: float,
+    ) -> dict[str, Any]:
+        """Return the process result, with a TiTiler preview of one product."""
+        preview_asset: dict[str, Any] = (
+            assets.get("ndvi") or assets.get("true_color") or list(assets.values())[0]
+        )
+        return {
+            "stac_item_id": stac_item_id,
+            "stac_item": stac_result,
+            "assets": {k: v["href"] for k, v in assets.items()},
+            "preview_url": self._generate_preview_url(preview_asset),
+            "bbox": list(bbox),
+            "temporal_extent": request.temporal_extent,
+            "area_km2": round(area_km2, 2),
+        }
 
     def __repr__(self) -> str:
         return f"<SentinelFetchProcessor> {self.name}"
