@@ -19,7 +19,6 @@ from agri_i18n import _
 
 from .config import PARQUET_COLLECTIONS, PARQUET_PREFIX, external_base_url
 from .duckdb_manager import (
-    ColumnInfo,
     DuckDBManager,
     DuckDBSpatialExtensionError,
     FeatureTooLargeError,
@@ -39,6 +38,23 @@ router = APIRouter(prefix=PARQUET_PREFIX, tags=["Parquet Collections"])
 
 _JSON_ADAPTER: TypeAdapter[Any] = TypeAdapter(Any)
 JSON_MEDIA_TYPE: str = "application/json"
+
+# Matched by substring in this order, first hit wins, so reordering changes the
+# type of composite columns such as "STRUCT(n INTEGER, s VARCHAR)".
+DUCKDB_JSON_SCHEMA_TYPES: tuple[tuple[str, str], ...] = (
+    ("INTEGER", "integer"),
+    ("BIGINT", "integer"),
+    ("SMALLINT", "integer"),
+    ("TINYINT", "integer"),
+    ("DOUBLE", "number"),
+    ("FLOAT", "number"),
+    ("DECIMAL", "number"),
+    ("VARCHAR", "string"),
+    ("BOOLEAN", "boolean"),
+    ("DATE", "string"),
+    ("TIMESTAMP", "string"),
+    ("TIME", "string"),
+)
 
 
 def validate_collection_exists(collection_id: str) -> Path:
@@ -70,7 +86,7 @@ def validate_collection_exists(collection_id: str) -> Path:
             ),
         )
     except DuckDBSpatialExtensionError as e:
-        logger.error(f"Failed to initialize DuckDB manager: {e}")
+        logger.error("Failed to initialize DuckDB manager: %s", e)
         raise HTTPException(
             status_code=503,
             detail=_(
@@ -125,7 +141,7 @@ def get_duckdb_manager() -> DuckDBManager:
     try:
         return get_shared_manager()
     except DuckDBSpatialExtensionError as e:
-        logger.error(f"Failed to initialize DuckDB manager: {e}")
+        logger.error("Failed to initialize DuckDB manager: %s", e)
         raise HTTPException(
             status_code=503,
             detail=_(
@@ -287,46 +303,10 @@ def _collections_body(request: Request) -> dict[str, Any]:
     """Build the GET /parquet/collections response body."""
     try:
         manager = get_duckdb_manager()
-        parquet_files = manager.list_parquet_files()
-
-        collections = []
-        for pf in parquet_files:
-            collection_id = pf["id"]
-            try:
-                schema: ParquetSchemaInfo = manager.get_parquet_schema(collection_id)
-                extent = None
-                if schema.get("bbox"):
-                    extent = {
-                        "spatial": {
-                            "bbox": [schema["bbox"]],
-                            "crs": OGC_CRS84,
-                        }
-                    }
-
-                collections.append(
-                    {
-                        "id": collection_id,
-                        "title": pf["title"],
-                        "description": f"GeoParquet collection: {collection_id}",
-                        "extent": extent,
-                        "itemType": "feature",
-                        "crs": [OGC_CRS84],
-                        "links": build_links(request, collection_id),
-                    }
-                )
-            except Exception as e:
-                logger.warning(
-                    "Could not get schema for %s: %s", collection_id, e, exc_info=True
-                )
-                collections.append(
-                    {
-                        "id": collection_id,
-                        "title": pf["title"],
-                        "description": f"Parquet file: {collection_id}",
-                        "links": build_links(request, collection_id),
-                    }
-                )
-
+        collections = [
+            _collection_entry(request, manager, parquet_file)
+            for parquet_file in manager.list_parquet_files()
+        ]
         return {
             "collections": collections,
             "links": build_links(request),
@@ -338,6 +318,37 @@ def _collections_body(request: Request) -> dict[str, Any]:
     except Exception as e:
         logger.error("Error listing collections: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail=_("Internal server error"))
+
+
+def _collection_entry(
+    request: Request, manager: DuckDBManager, parquet_file: dict[str, Any]
+) -> dict[str, Any]:
+    """Build one collection of the listing, without an extent if its schema fails."""
+    collection_id = parquet_file["id"]
+    try:
+        schema: ParquetSchemaInfo = manager.get_parquet_schema(collection_id)
+    except Exception as e:
+        logger.warning(
+            "Could not get schema for %s: %s", collection_id, e, exc_info=True
+        )
+        return {
+            "id": collection_id,
+            "title": parquet_file["title"],
+            "description": f"Parquet file: {collection_id}",
+            "links": build_links(request, collection_id),
+        }
+    extent = None
+    if schema.get("bbox"):
+        extent = {"spatial": {"bbox": [schema["bbox"]], "crs": OGC_CRS84}}
+    return {
+        "id": collection_id,
+        "title": parquet_file["title"],
+        "description": f"GeoParquet collection: {collection_id}",
+        "extent": extent,
+        "itemType": "feature",
+        "crs": [OGC_CRS84],
+        "links": build_links(request, collection_id),
+    }
 
 
 @router.get(
@@ -500,51 +511,10 @@ def _items_body(
             raw_geometry=True,
         )
 
-        base_url = external_base_url(request)
-
-        # Build query params string preserving bbox filter
-        query_params = f"limit={limit}"
-        if bbox:
-            query_params += f"&bbox={bbox}"
-
-        links = [
-            {
-                "href": f"{base_url}{PARQUET_COLLECTIONS}/{collection_id}/items?{query_params}&offset={offset}",
-                "rel": "self",
-                "type": "application/geo+json",
-            },
-            {
-                "href": f"{base_url}{PARQUET_COLLECTIONS}/{collection_id}",
-                "rel": "collection",
-                "type": "application/json",
-            },
-        ]
-
-        # Add pagination links (preserving query params)
-        if offset > 0:
-            prev_offset = max(0, offset - limit)
-            links.append(
-                {
-                    "href": f"{base_url}{PARQUET_COLLECTIONS}/{collection_id}/items?{query_params}&offset={prev_offset}",
-                    "rel": "prev",
-                    "type": "application/geo+json",
-                }
-            )
-
-        if offset + result["numberReturned"] < result["numberMatched"]:
-            next_offset = offset + result["numberReturned"]
-            links.append(
-                {
-                    "href": f"{base_url}{PARQUET_COLLECTIONS}/{collection_id}/items?{query_params}&offset={next_offset}",
-                    "rel": "next",
-                    "type": "application/geo+json",
-                }
-            )
-
         return {
             "type": "FeatureCollection",
             "features": result["features"],
-            "links": links,
+            "links": _items_links(request, collection_id, limit, offset, bbox, result),
             "numberMatched": result["numberMatched"],
             "numberReturned": result["numberReturned"],
         }
@@ -555,6 +525,56 @@ def _items_body(
     except Exception as e:
         logger.error("Error getting items from %s: %s", collection_id, e, exc_info=True)
         raise HTTPException(status_code=500, detail=_("Internal server error"))
+
+
+def _items_links(
+    request: Request,
+    collection_id: str,
+    limit: int,
+    offset: int,
+    bbox: str | None,
+    result: dict[str, Any],
+) -> list[dict[str, str]]:
+    """Build the self, collection, prev and next links of an items page.
+
+    The paging links keep the page's limit and bbox filter.
+    """
+    base_url = external_base_url(request)
+    query_params = f"limit={limit}"
+    if bbox:
+        query_params += f"&bbox={bbox}"
+    items_url = f"{base_url}{PARQUET_COLLECTIONS}/{collection_id}/items?{query_params}"
+
+    links: list[dict[str, str]] = [
+        {
+            "href": f"{items_url}&offset={offset}",
+            "rel": "self",
+            "type": "application/geo+json",
+        },
+        {
+            "href": f"{base_url}{PARQUET_COLLECTIONS}/{collection_id}",
+            "rel": "collection",
+            "type": "application/json",
+        },
+    ]
+    if offset > 0:
+        links.append(
+            {
+                "href": f"{items_url}&offset={max(0, offset - limit)}",
+                "rel": "prev",
+                "type": "application/geo+json",
+            }
+        )
+    next_offset = offset + result["numberReturned"]
+    if next_offset < result["numberMatched"]:
+        links.append(
+            {
+                "href": f"{items_url}&offset={next_offset}",
+                "rel": "next",
+                "type": "application/geo+json",
+            }
+        )
+    return links
 
 
 @router.get(
@@ -593,28 +613,14 @@ def _item_body(request: Request, collection_id: str, item_id: str) -> dict[str, 
 
         manager = get_duckdb_manager()
         feature = manager.get_item_by_id(collection_id, parsed_id, raw_geometry=True)
-        if not feature:
+        if feature is None:
             raise HTTPException(
                 status_code=404,
                 detail=_("Item not found: {item} in collection {collection}").format(
                     item=item_id, collection=collection_id
                 ),
             )
-
-        base_url = external_base_url(request)
-        feature["links"] = [
-            {
-                "href": f"{base_url}/parquet/collections/{collection_id}/items/{item_id}",
-                "rel": "self",
-                "type": "application/geo+json",
-            },
-            {
-                "href": f"{base_url}/parquet/collections/{collection_id}",
-                "rel": "collection",
-                "type": "application/json",
-            },
-        ]
-
+        feature["links"] = _item_links(request, collection_id, item_id)
         return feature
     except HTTPException:
         raise
@@ -629,6 +635,25 @@ def _item_body(request: Request, collection_id: str, item_id: str) -> dict[str, 
             exc_info=True,
         )
         raise HTTPException(status_code=500, detail=_("Internal server error"))
+
+
+def _item_links(
+    request: Request, collection_id: str, item_id: str
+) -> list[dict[str, str]]:
+    """Build the self and collection links of a single item."""
+    base_url = external_base_url(request)
+    return [
+        {
+            "href": f"{base_url}/parquet/collections/{collection_id}/items/{item_id}",
+            "rel": "self",
+            "type": "application/geo+json",
+        },
+        {
+            "href": f"{base_url}/parquet/collections/{collection_id}",
+            "rel": "collection",
+            "type": "application/json",
+        },
+    ]
 
 
 @router.get(
@@ -660,34 +685,10 @@ def _queryables_body(request: Request, collection_id: str) -> dict[str, Any]:
         manager = get_duckdb_manager()
         schema: ParquetSchemaInfo = manager.get_parquet_schema(collection_id)
 
-        # Map DuckDB types to JSON Schema types
-        type_mapping = {
-            "INTEGER": "integer",
-            "BIGINT": "integer",
-            "SMALLINT": "integer",
-            "TINYINT": "integer",
-            "DOUBLE": "number",
-            "FLOAT": "number",
-            "DECIMAL": "number",
-            "VARCHAR": "string",
-            "BOOLEAN": "boolean",
-            "DATE": "string",
-            "TIMESTAMP": "string",
-            "TIME": "string",
+        properties = {
+            column["name"]: {"type": _json_schema_type(column["type"])}
+            for column in property_columns(schema)
         }
-
-        properties = {}
-        col: ColumnInfo
-        for col in property_columns(schema):
-            col_type = col["type"].upper()
-            json_type = "string"  # default
-            for duckdb_type, jtype in type_mapping.items():
-                if duckdb_type in col_type:
-                    json_type = jtype
-                    break
-
-            properties[col["name"]] = {"type": json_type}
-
         base_url = external_base_url(request)
 
         return {
@@ -704,6 +705,19 @@ def _queryables_body(request: Request, collection_id: str) -> dict[str, Any]:
             "Error getting queryables for %s: %s", collection_id, e, exc_info=True
         )
         raise HTTPException(status_code=500, detail=_("Internal server error"))
+
+
+def _json_schema_type(duckdb_type: str) -> str:
+    """Return the JSON Schema type of a DuckDB column type, "string" by default."""
+    upper = duckdb_type.upper()
+    return next(
+        (
+            json_type
+            for duckdb_name, json_type in DUCKDB_JSON_SCHEMA_TYPES
+            if duckdb_name in upper
+        ),
+        "string",
+    )
 
 
 @router.post("/collections/{collection_id}/invalidate", response_class=JSONResponse)
