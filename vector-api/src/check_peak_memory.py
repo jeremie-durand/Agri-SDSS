@@ -97,7 +97,7 @@ def problems(measurement: Measurement, max_mb: int) -> list[str]:
         found.append(f"status {measurement.status}")
     if measurement.peak_rss_mb > max_mb:
         found.append(f"peak {measurement.peak_rss_mb} MB above {max_mb} MB")
-    if measurement.swap_mb:
+    if measurement.swap_mb > 0:
         found.append(f"{measurement.swap_mb} MB swapped")
     return found
 

@@ -247,9 +247,7 @@ The `materialize.py` copy and the `/invalidate` route are
 
 ## Logging
 
-- Follow the shared [logging rule](../.claude/rules/python.md#logging). Much of
-  `app.py`, `duckdb_manager.py` and `parquet_router.py` still uses f-strings
-  in log calls.
+- Follow the shared [logging rule](../.claude/rules/python.md#logging).
 - `app.py` calls `logging.basicConfig` at import; keep it the only call.
 
 ## Testing

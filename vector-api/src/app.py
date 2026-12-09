@@ -173,8 +173,11 @@ async def lifespan(app: FastAPI):
                 pass
             if attempt < _DB_INIT_RETRIES:
                 logger.warning(
-                    f"DB init attempt {attempt}/{_DB_INIT_RETRIES} failed: {exc}. "
-                    f"Retrying in {_DB_INIT_RETRY_DELAY_SECONDS}s..."
+                    "DB init attempt %s/%s failed: %s. Retrying in %ss...",
+                    attempt,
+                    _DB_INIT_RETRIES,
+                    exc,
+                    _DB_INIT_RETRY_DELAY_SECONDS,
                 )
                 await asyncio.sleep(_DB_INIT_RETRY_DELAY_SECONDS)
             else:
@@ -234,8 +237,8 @@ app.include_router(parquet_router)
 app.include_router(pedo_properties_router)
 
 logger.info("Vector API initialized with TiPg + Parquet router")
-logger.info(f"PostGIS collections available at: {POSTGIS_COLLECTIONS}")
-logger.info(f"Parquet collections available at: {PARQUET_COLLECTIONS}")
+logger.info("PostGIS collections available at: %s", POSTGIS_COLLECTIONS)
+logger.info("Parquet collections available at: %s", PARQUET_COLLECTIONS)
 
 
 @app.get("/", tags=["Landing"])

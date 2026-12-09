@@ -261,7 +261,7 @@ def _feature_collection_response(body: dict[str, Any]) -> Response:
     """
     parts = [b'{"type":', _encode_json(body["type"]), b',"features":[']
     for index, feature in enumerate(body["features"]):
-        if index:
+        if index > 0:
             parts.append(b",")
         parts += _feature_parts(feature)
     parts += [

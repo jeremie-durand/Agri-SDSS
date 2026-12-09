@@ -438,7 +438,7 @@ class DuckDBManager:
             self.conn.execute("LOAD spatial")
             logger.info("DuckDB spatial extension loaded.")
         except duckdb.Error as e:
-            logger.error(f"Failed to load spatial extension in DuckDB: {e}")
+            logger.error("Failed to load spatial extension in DuckDB: %s", e)
             raise DuckDBSpatialExtensionError(
                 "Failed to load spatial extension in DuckDB"
             ) from e
@@ -585,7 +585,7 @@ class DuckDBManager:
         """
         collections: list[dict[str, Any]] = []
         if not self.data_dir.exists():
-            logger.warning(f"Data directory does not exist: {self.data_dir}")
+            logger.warning("Data directory does not exist: %s", self.data_dir)
             return collections
 
         for parquet_file in sorted(self.data_dir.glob("*.parquet")):
@@ -600,7 +600,7 @@ class DuckDBManager:
                 }
             )
 
-        logger.info(f"Found {len(collections)} Parquet files in {self.data_dir}")
+        logger.info("Found %s Parquet files in %s", len(collections), self.data_dir)
         return collections
 
     def get_parquet_path(self, collection_id: str) -> Optional[Path]:
@@ -617,7 +617,7 @@ class DuckDBManager:
         """
         # Validate collection_id against strict pattern to prevent path traversal
         if not collection_id or not COLLECTION_ID_PATTERN.fullmatch(collection_id):
-            logger.warning(f"Invalid collection_id rejected: {collection_id!r}")
+            logger.warning("Invalid collection_id rejected: %r", collection_id)
             raise ValueError(
                 "Invalid collection ID. Only alphanumeric characters, "
                 "underscores, and hyphens are allowed."
@@ -633,11 +633,13 @@ class DuckDBManager:
             resolved_path = parquet_path.resolve()
             if not str(resolved_path).startswith(str(self.data_dir.resolve()) + os.sep):
                 logger.warning(
-                    f"Path traversal attempt detected: {collection_id!r} -> {resolved_path}"
+                    "Path traversal attempt detected: %r -> %s",
+                    collection_id,
+                    resolved_path,
                 )
                 return None
         except (OSError, ValueError) as e:
-            logger.warning(f"Error resolving path for {collection_id}: {e}")
+            logger.warning("Error resolving path for %s: %s", collection_id, e)
             return None
 
         if resolved_path.exists():
