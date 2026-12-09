@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 from processes.som_backend.som_ml_backend import (
     SOMMLBackend,
+    _FeatureTransform,
     parse_soil_list,
 )
 from sklearn.preprocessing import StandardScaler
@@ -615,10 +616,12 @@ class TestRunScenarioProductionArtifacts:
             SOMMLBackend._grouped_cv_predictions(
                 one_field,
                 one_field,
-                ["BI_mean", "CI_mean"],
-                StandardScaler().fit(one_field[["BI_mean", "CI_mean"]].values),
-                [0, 1],
-                one_field[["BI_mean", "CI_mean"]].mean(),
+                _FeatureTransform(
+                    ["BI_mean", "CI_mean"],
+                    one_field[["BI_mean", "CI_mean"]].mean(),
+                    StandardScaler().fit(one_field[["BI_mean", "CI_mean"]].values),
+                    [0, 1],
+                ),
             )
 
     def test_production_model_trained_on_test_data_plus_good_train_images(self):

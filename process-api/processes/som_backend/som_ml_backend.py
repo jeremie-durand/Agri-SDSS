@@ -670,12 +670,7 @@ class SOMMLBackend:
             the production rows, the Duan smearing factor of those rows).
         """
         cv_pred, cv_folds = self._grouped_cv_predictions(
-            production_data,
-            labelled_data,
-            transform.independent_vars,
-            transform.scaler,
-            transform.feat_idx,
-            transform.col_means,
+            production_data, labelled_data, transform
         )
         production_cv_pred = cv_pred.loc[production_data.index].to_numpy()
         smearing_factor = float(np.mean(10.0 ** (y_production - production_cv_pred)))
@@ -742,10 +737,7 @@ class SOMMLBackend:
     def _grouped_cv_predictions(
         production_data: pd.DataFrame,
         labelled_data: pd.DataFrame,
-        independent_vars: list[str],
-        scaler: StandardScaler,
-        feat_idx: list[int],
-        col_means: pd.Series,
+        transform: _FeatureTransform,
     ) -> tuple[pd.Series, list[dict[str, set[int]]]]:
         """Field-grouped cross-validated log-SOM predictions for labelled rows.
 
@@ -756,8 +748,8 @@ class SOMMLBackend:
         filter left out of production_data. No returned value therefore comes
         from a RandomForest that saw any image of its field.
 
-        The preprocessing is not re-fitted per fold: scaler, feat_idx,
-        col_means and the image selection come from the whole training split,
+        The preprocessing is not re-fitted per fold: the transform's scaler,
+        feature subset and column means, and the image selection, come from the whole training split,
         which includes the train_data fields being held out. The estimate is
         therefore field-independent for the RandomForest but not for feature
         and image selection, and may be slightly optimistic.
@@ -765,10 +757,8 @@ class SOMMLBackend:
         Args:
             production_data: Rows rf_production is trained on.
             labelled_data: Every labelled row (train_data and test_data).
-            independent_vars: Scenario feature columns, before selection.
-            scaler: Scaler fitted on the inner-train split.
-            feat_idx: Indices of the LASSO-selected features.
-            col_means: Column means used to fill missing values.
+            transform: Scaler, LASSO-selected features and column means
+                fitted on the inner-train split.
 
         Returns:
             (predictions indexed like labelled_data, one
@@ -778,12 +768,6 @@ class SOMMLBackend:
             ValueError: If fewer than two fields are labelled, or if
                 labelled_data has a duplicated row index.
         """
-
-        def features(df: pd.DataFrame) -> np.ndarray:
-            return scaler.transform(df[independent_vars].fillna(col_means).values)[
-                :, feat_idx
-            ]
-
         if not labelled_data.index.is_unique:
             raise ValueError("Grouped cross-validation needs a unique row index.")
         groups = labelled_data["FIELD_ID"].to_numpy()
@@ -791,7 +775,7 @@ class SOMMLBackend:
         if n_splits < 2:
             raise ValueError("Grouped cross-validation needs at least two fields.")
 
-        X_labelled = features(labelled_data)
+        X_labelled = transform.features(labelled_data)
         cv_pred = np.full(len(labelled_data), np.nan)
         folds: list[dict[str, set[int]]] = []
         for _fit_idx, held_idx in GroupKFold(n_splits=n_splits).split(
@@ -802,7 +786,7 @@ class SOMMLBackend:
             rf_fold = RandomForestRegressor(
                 n_estimators=200, random_state=RANDOM_STATE, n_jobs=1
             )
-            rf_fold.fit(features(fit_rows), fit_rows["log_SOM"].values)
+            rf_fold.fit(transform.features(fit_rows), fit_rows["log_SOM"].values)
             cv_pred[held_idx] = rf_fold.predict(X_labelled[held_idx])
             folds.append(
                 {
