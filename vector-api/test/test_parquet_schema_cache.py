@@ -258,3 +258,35 @@ def test_cache_lookup_survives_concurrent_invalidation(
     schema = manager.get_parquet_schema(COLLECTION_ID)
 
     assert schema["feature_count"] == cached["feature_count"]
+
+
+def test_schema_picks_highest_priority_id_and_geometry_columns(
+    manager: DuckDBManager, temp_parquet_dir: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Among several candidates, the first of each priority list wins."""
+    gpd.GeoDataFrame(
+        {
+            "objectid": [10],
+            "id": [1],
+            "fid": [5],
+            "shape": [b"\x00"],
+            "geom": [Point(-73.5, 45.5)],
+        },
+        geometry="geom",
+        crs="EPSG:4326",
+    ).to_parquet(temp_parquet_dir / "many_candidates.parquet")
+
+    with caplog.at_level("INFO", logger="vector_api.duckdb_manager"):
+        schema = manager.get_parquet_schema("many_candidates")
+
+    assert schema["id_column"] == "id"
+    assert schema["geometry_column"] == "geom"
+    assert schema["bbox"] == pytest.approx([-73.5, 45.5, -73.5, 45.5])
+    assert (
+        "Multiple ID column candidates found in many_candidates: "
+        "['id', 'fid', 'objectid']. Using 'id' (highest priority)." in caplog.text
+    )
+    assert (
+        "Multiple geometry column candidates found in many_candidates: "
+        "['geom', 'shape']. Using 'geom' (highest priority)." in caplog.text
+    )

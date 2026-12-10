@@ -253,7 +253,7 @@ def _dominant_group(components: List[Dict[str, Any]]) -> Optional[str]:
     totals: Dict[str, float] = {}
     for component in components:
         group = component["hydrologic_group"]
-        if group:
+        if group is not None:
             totals[group] = totals.get(group, 0.0) + component["share_pct"]
     return max(totals, key=totals.__getitem__) if totals else None
 
