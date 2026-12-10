@@ -21,9 +21,8 @@ Routing to individual services is home nginx's job
 ([frontend/home/CLAUDE.md](../frontend/home/CLAUDE.md)), not Caddy's.
 
 - Overview: [README.md](README.md). Deployment and TLS:
-  [docs/DEPLOYMENT.md](../docs/DEPLOYMENT.md#3-tls--caddy). Where they
-  disagree with the `Caddyfile`, trust the `Caddyfile`, and fix the doc when
-  you touch that area.
+  [docs/DEPLOYMENT.md](../docs/DEPLOYMENT.md#3-tls--caddy). The `Caddyfile` is
+  the reference.
 
 ## Common Commands
 
@@ -46,7 +45,7 @@ Dockerfile.caddy    xcaddy build adding github.com/mholt/caddy-ratelimit
 test/               pytest suite run from a throwaway python container
 ```
 
-The image only adds the plugin. Configuration is never baked in, so editing
+The image only adds the plugin. Configuration is always bind-mounted, so editing
 the `Caddyfile` needs a restart, not a rebuild.
 
 ## Configuration
@@ -61,8 +60,8 @@ the `Caddyfile` needs a restart, not a rebuild.
 - **Rate limits are hard-coded** in the `Caddyfile`. No env var changes them.
   To tune a zone, edit its `window`/`events`, mirror the change in
   `Caddyfile.test` if the zone's matcher changes, then restart.
-- `caddy_data` holds the certificates and ACME account. Never delete it, or
-  Let's Encrypt rate limits can lock the domain out.
+- `caddy_data` holds the certificates and ACME account. Always keep it: losing
+  it can get the domain locked out by Let's Encrypt rate limits.
 - Global `servers.timeouts` bound only how long a client may take to send its
   request (`read_header` 10 s, `read_body` 30 s, `idle` 2 min). There is
   deliberately **no write timeout**, because chat turns and process runs
@@ -105,11 +104,7 @@ the `Caddyfile` needs a restart, not a rebuild.
     Planetary Computer.
   - **API policy** (`/stac-api/*`, `/vector-api/*`, `/raster-api/*`,
     `/process-api/*`): the site policy plus what the upstream TiPg and TiTiler
-    HTML templates load. That is `files.dnr.state.mn.us` (Bootstrap JS),
-    `d3js.org` and `api.mapbox.com` (TiTiler viewers) in `script-src`, cdnjs
-    and `api.mapbox.com` in `style-src`, `api.mapbox.com` in `font-src`
-    (Assembly's Open Sans), `tile.openstreetmap.org` in `connect-src`, and
-    `worker-src 'self' blob:` for MapLibre.
+    HTML templates load ([origin list](README.md#api-page-csp-origins)).
   - A new CDN library or browser-side API origin must be added to the policy
     of the paths that use it, or the browser blocks it silently. When a TiPg or
     TiTiler bump stops loading one of the API-only origins, remove it.
@@ -123,17 +118,13 @@ the `Caddyfile` needs a restart, not a rebuild.
 
 ## Testing
 
-`make test-caddy` works against the **running** stack:
+`make test-caddy` works against the **running** stack: it hot-reloads Caddy
+with `Caddyfile.test`, runs `caddy/test/`, then reloads the production
+`Caddyfile` ([steps](README.md#rate-limit-tests)).
 
-1. It copies `Caddyfile.test` into the container and hot-reloads Caddy with it.
-2. It runs `caddy/test/` from a `python:3.13-slim` container on
-   `eoapi-network` against `https://caddy`.
-3. It reloads the production `Caddyfile`.
-
-- Step 3 runs even when tests fail, and the target still exits non-zero. If
-  `make` is interrupted (Ctrl-C) mid-run, Caddy is left on the test config
-  (5 s windows, **no security headers**). Restore it with
-  `docker compose restart caddy`.
+- The reload runs even when tests fail. If `make` is interrupted (Ctrl-C)
+  mid-run, Caddy is left on the test config (5 s windows, **no security
+  headers**). Restore it with `docker compose restart caddy`.
 - It is not part of `make test-all` or CI. Run it by hand after changing
   zones.
 - `Caddyfile.test` must keep the same zone names and matchers as the

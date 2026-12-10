@@ -28,7 +28,7 @@ The **gis-pipeline** is a geospatial data processing system designed to automate
 - **Multi-format Support**: Handles shapefiles, GeoJSON, GeoPackages, geodatabases, CSVs, and GeoTIFFs
 - **Automatic Data Discovery**: Recursively scans input directories for geospatial data
 - **CRS Harmonization**: Reprojects all data to a global CRS (default: EPSG:4326)
-- **Dual Database Backend**: PostGIS for structured spatial data + DuckDB for analytical workloads
+- **Dual Database Backend**: PostGIS tables, plus GeoParquet and per-table `.duckdb` files that vector-api's Parquet backend serves
 - **STAC Compliance**: Generates STAC Collections and Items for raster data with complete metadata
 - **CSV Intelligence**: Distinguishes spatial vs. non-spatial CSV files with automatic routing
 - **Metadata Enrichment**: Extracts and normalizes metadata from multiple sources
@@ -57,8 +57,9 @@ graph TD
    I --> J[STAC API Ingestion]
    H --> K[Raster API]
 
-   %% Analytics
-   E --> L[DuckDB Analytics]
+   %% Parquet path
+   F --> L[GeoParquet + per-table .duckdb]
+   L --> G
 ```
 
 ---
@@ -100,7 +101,7 @@ graph TD
    V1 --> V2[detect_non_spatial_csv]
 
    %% Branch: spatial vs non-spatial CSV
-   V2 -->|non-spatial CSV| V_ns[DuckDB -> Parquet]
+   V2 -->|non-spatial CSV| V_ns[Parquet write]
    V2 -->|spatial files| V5[validate_vector_data]
 
    %% Spatial path (no explicit GeoDataFrame step)
@@ -111,6 +112,8 @@ graph TD
    V8b --> V9[insert_table_data]
    V9 --> V10[PostGIS table + spatial index]
    V9 --> V11[Post in API]
+   V10 --> V12[GeoParquet export]
+   V12 --> V13[trigger_materialize_and_notify<br/>table.duckdb + vector-api invalidate]
 ```
 
 ### Raster Pipeline
@@ -130,6 +133,34 @@ graph TD
     R6 --> R7[build STAC collection]
     R7 --> R8[STAC API ingestion<br/>POST collection/items]
 ```
+
+### Large Geometry Splitting
+
+`split_large_geometries_gdf` runs after `harmonize_crs_gdf` and before the
+PostGIS write (#292). It cuts each Polygon or MultiPolygon above
+`SPLIT_MAX_VERTICES` (100 000, `services/mapping.py`) into pieces of at most
+that many vertices. It halves the bounds with `clip_by_rect`, so every source
+vertex and the source area are kept, and only the cut lines add vertices.
+
+- **New columns.** A layer with at least one split gets `split_source_gid`
+  (the gid the feature would have had) and `split_part` (1 for an unsplit
+  feature). Its attributes are copied to every piece, and `gid` is dropped so
+  `insert_table_data()` numbers the rows again.
+- **Chunked layers are never split**, only logged (`feature_not_split`,
+  reason `chunked`): generated gids are offset by the source row
+  (`gid_offset`), so pieces would collide with the next chunk's gids.
+- **Column conflict.** A layer that already has one of the two column names
+  is left unsplit too (reason `column_conflict`). For both reasons the logged
+  `feature` is the gid stored for it, `gid_offset` included.
+- **Lines and points** are never split.
+- **GPKG foreign keys.** Pieces copy every attribute, so a GPKG parent layer
+  that gets split loses its unique key. A foreign key that targets one of its
+  attribute columns is then skipped
+  (`gpkg_fk_unique_skipped_duplicate_data`). One that targets `gid` is still
+  applied, but against the renumbered gids, so child rows that point at a
+  split parent reach the wrong rows; clients must use `split_source_gid`.
+- **Depth limit.** Recursion stops at `MAX_SPLIT_DEPTH`; a piece still above
+  the threshold then is kept and logged as `feature_split_incomplete`.
 
 ---
 
@@ -174,27 +205,21 @@ with PostGISManager() as pm:
 
 ### DuckDB Strategy
 
-**Purpose**: Analytical queries on non-spatial and spatial data.
+**Purpose**: Write the files that vector-api's Parquet backend reads.
 
-**Key Features**:
-
-- Parquet-based columnar storage
-- Spatial extension for geometry operations
-- No schema enforcement (flexible)
-- Multi-file querying capability
-- Faster-than-SQL analytics
-
-**File Organization**:
+**File Organization** (`DUCKDB_DATA_DIR`, default `/data/duckdb`):
 
 ```text
-/data/duckdb/
-├── eoapi.duckdb              # Main DuckDB database
-├── duckdb_extensions/        # Extension directory
-└── parquet_data/
-    ├── non_spatial_dataset1.parquet
-    ├── non_spatial_dataset2.parquet
-    └── centroid_data.parquet
+<DUCKDB_DATA_DIR>/
+├── <table>.parquet     # GeoParquet per spatial layer; plain Parquet per non-spatial layer or CSV
+├── <table>.duckdb      # Materialized table built from <table>.parquet
+├── .chunks/<table>/    # Staging parts of a chunked layer, combined by finalize_chunked_geoparquet()
+└── eoapi.duckdb        # Opened only to load the spatial extension; holds no table
 ```
+
+**Materialization**: When `VECTOR_API_URL` is set, `trigger_materialize_and_notify()` builds `<table>.duckdb.new`, renames it over `<table>.duckdb`, then POSTs `<VECTOR_API_URL>/parquet/collections/<table>/invalidate`. The build-then-rename keeps vector-api readers working, since DuckDB locks readers out while a write connection is open. The step is best-effort and logs failures instead of raising.
+
+Column types are in [GeoParquet and DuckDB Files](../../docs/data/postgis_schema.md#geoparquet-and-duckdb-files).
 
 ---
 

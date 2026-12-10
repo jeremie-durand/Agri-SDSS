@@ -9,6 +9,8 @@ Markers:
 from __future__ import annotations
 
 import json
+import time
+from datetime import date, timedelta
 from typing import Any, Dict
 from unittest.mock import MagicMock, patch
 
@@ -448,7 +450,6 @@ class TestCache:
 
         # Fast-forward time beyond TTL
         monkeypatch.setattr(_cache, "_ttl", 0)
-        import time
 
         time.sleep(0.01)
         assert _cache.get(key) is None
@@ -557,6 +558,41 @@ class TestPAVICSBackendInternals:
         )
         assert sorted(result.lat.values.tolist()) == [45.0, 45.25]
         assert list(result.lon.values) == [-72.0]
+
+    def test_subset_spatial_polygon_clips_to_the_polygon(self, pavics_backend):
+        """The polygon clip goes through the rioxarray ds.rio accessor, which the
+        module-level rioxarray import registers: a polygon over the western grid
+        column keeps that column only."""
+        ds = xr.Dataset(
+            {"tasmin": (["time", "lat", "lon"], np.ones((2, 3, 3), dtype="float32"))},
+            coords={
+                "time": pd.date_range("2020-01-01", periods=2, freq="D"),
+                "lat": [45.0, 45.25, 45.5],
+                "lon": [-72.0, -71.75, -71.5],
+            },
+        )
+
+        result = pavics_backend._subset_spatial(
+            ds,
+            bbox=(-72.1, 44.9, -71.4, 45.6),
+            polygon_geojson={
+                "type": "Polygon",
+                "coordinates": [
+                    [
+                        [-72.1, 44.9],
+                        [-71.85, 44.9],
+                        [-71.85, 45.6],
+                        [-72.1, 45.6],
+                        [-72.1, 44.9],
+                    ]
+                ],
+            },
+            lat_dim="lat",
+            lon_dim="lon",
+        )
+
+        assert result.lon.values.tolist() == [-72.0]
+        assert sorted(result.lat.values.tolist()) == [45.0, 45.25, 45.5]
 
     def test_aggregate_monthly(self, pavics_backend):
         times = pd.date_range("2020-01-01", periods=60, freq="D")
@@ -944,8 +980,6 @@ class TestWeatherTimeseriesProcessorExecute:
 @pytest.mark.unit
 class TestApplyRollingDates:
     def test_rolling_dataset_gets_dynamic_end_date(self):
-        from datetime import date, timedelta
-
         registry = {
             "era5_land": {
                 "rolling": True,
@@ -967,8 +1001,6 @@ class TestApplyRollingDates:
         assert registry["rdrs_v2_1"]["valid_time_range"]["end"] == "2018-12-31"
 
     def test_custom_lag_days_applied(self):
-        from datetime import date, timedelta
-
         registry = {
             "era5_land_hourly": {
                 "rolling": True,
@@ -981,8 +1013,6 @@ class TestApplyRollingDates:
         assert registry["era5_land_hourly"]["valid_time_range"]["end"] == expected_end
 
     def test_default_lag_is_90_when_missing(self):
-        from datetime import date, timedelta
-
         registry = {
             "era5_land": {
                 "rolling": True,
@@ -995,8 +1025,6 @@ class TestApplyRollingDates:
         assert registry["era5_land"]["valid_time_range"]["end"] == expected_end
 
     def test_mixed_registry_only_patches_rolling(self):
-        from datetime import date, timedelta
-
         registry = {
             "era5_land": {
                 "rolling": True,

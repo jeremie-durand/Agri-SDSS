@@ -1,12 +1,19 @@
 """Unit tests for SOM ML backend."""
 
+from typing import Any
+from unittest.mock import patch
+
 import numpy as np
 import pandas as pd
 import pytest
 from processes.som_backend.som_ml_backend import (
+    MIN_IMAGE_ROWS,
     SOMMLBackend,
+    _FeatureTransform,
     parse_soil_list,
 )
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.metrics import r2_score
 from sklearn.preprocessing import StandardScaler
 
 
@@ -224,7 +231,6 @@ class TestSOMMLBackendPreprocess:
         assert len(under_natural_bounds) == len(one_field_raw)
 
         # Artificially narrow bounds that exclude every row's log_SOM value.
-        import numpy as np
 
         log_som_values = np.log10(one_field_raw["mean_SOM"])
         impossible_bounds = (
@@ -252,9 +258,35 @@ class TestSOMMLBackendPreprocess:
         assert result.empty
 
 
+_SCENARIO_FEATURES: list[str] = [
+    "BI_mean",
+    "CI_mean",
+    "NDMI_mean",
+    "OMI_mean",
+    "RI_mean",
+    "SI_mean",
+    "EVI_mean",
+    "SAVI_mean",
+    "NDVI_mean",
+    "BSI_mean",
+    "CAI_mean",
+    "TILL Bon",
+]
+
+
 @pytest.mark.unit
 class TestRunScenarioProductionArtifacts:
-    def _make_df(self, n_fields: int = 20, n_images_per_field: int = 5) -> pd.DataFrame:
+    def _make_df(
+        self,
+        n_fields: int = 20,
+        n_images_per_field: int = 5,
+        som_follows_ndvi: bool = False,
+    ) -> pd.DataFrame:
+        """Random rows; with som_follows_ndvi, mean_SOM tracks NDVI_mean.
+
+        Pure noise makes LassoCV keep no feature (its fallback path); the NDVI
+        signal makes it select a real subset.
+        """
         rng = np.random.default_rng(42)
         rows = []
         for field_id in range(n_fields):
@@ -290,6 +322,10 @@ class TestRunScenarioProductionArtifacts:
                     "CAI_stdDev",
                 ]:
                     row[col] = float(rng.uniform(-1.0, 1.0))
+                if som_follows_ndvi:
+                    row["mean_SOM"] = (
+                        7.0 + 4.0 * row["NDVI_mean"] + 0.1 * (row["mean_SOM"] - 7.0)
+                    )
                 rows.append(row)
         return pd.DataFrame(rows)
 
@@ -359,6 +395,178 @@ class TestRunScenarioProductionArtifacts:
         )
         return artifacts, data
 
+    def _run_held_out_scenario(
+        self, som_follows_ndvi: bool
+    ) -> tuple[pd.DataFrame, dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
+        """Run S1_spec_soil with the first four fields held out as test_data.
+
+        Returns:
+            (every labelled row, summary, preds, artifacts).
+        """
+        backend = SOMMLBackend()
+        data, _mlb, _bounds = backend._preprocess(
+            self._make_df(som_follows_ndvi=som_follows_ndvi)
+        )
+        test_fields = sorted(data["FIELD_ID"].unique())[:4]
+        train_data = data[~data["FIELD_ID"].isin(test_fields)].copy()
+        test_data = data[data["FIELD_ID"].isin(test_fields)].copy()
+        summary, preds, artifacts = backend._run_scenario(
+            train_data, test_data, _SCENARIO_FEATURES, "S1_spec_soil"
+        )
+        return data, summary, preds, artifacts
+
+    @pytest.mark.parametrize("case", ["noise", "ndvi"])
+    def test_run_scenario_output_is_consistent(self, case: str):
+        """_run_scenario's outputs agree with each other and with its inputs.
+
+        These checks hold on every CPU. Pinned values do not: the image and
+        feature choices are thresholded float comparisons, and CI runners'
+        rounding flipped them.
+        """
+        data, summary, preds, artifacts = self._run_held_out_scenario(case == "ndvi")
+
+        assert (summary["scenario"], summary["algo"]) == (
+            "S1_spec_soil",
+            "RandomForest",
+        )
+        n_images = summary["n_images_used"]
+        assert 1 <= n_images <= 5
+        assert [p["row_id"] for p in preds] == list(range(20))
+        production_metrics = artifacts["production_metrics"]
+        assert production_metrics["estimate"] == "grouped_cv"
+        # rf_production: n_images of each of the 16 train fields + all 20 test rows.
+        assert (
+            production_metrics["n_rows"],
+            production_metrics["n_fields"],
+            production_metrics["n_folds"],
+        ) == (16 * n_images + 20, 20, 5)
+        assert set(artifacts["cv_predictions"]) == {
+            (int(field), str(image))
+            for field, image in zip(data["FIELD_ID"], data["Image_ID"])
+        }
+        assert set(artifacts["selected_features"]) <= set(_SCENARIO_FEATURES)
+        assert all(
+            np.isfinite(v)
+            for v in [*summary.values(), *production_metrics.values()]
+            if isinstance(v, float)
+        )
+
+    def test_run_scenario_on_noise_falls_back_and_smears(self):
+        """On noise, LASSO keeps no coefficient, so ten features are kept.
+
+        The wide CV residuals also give a smearing factor well above 1.0
+        (1.08-1.16 for any image count), so a disabled correction shows.
+        """
+        _data, _summary, _preds, artifacts = self._run_held_out_scenario(False)
+
+        assert len(artifacts["selected_features"]) == 10
+        assert 1.03 < artifacts["smearing_factor"] < 1.3
+
+    def test_run_scenario_learns_an_ndvi_signal(self):
+        """When SOM follows NDVI, every stage of _run_scenario recovers it.
+
+        The R² floors sit below the 0.90-0.97 observed whichever image count
+        wins, so CPU rounding cannot fail them, while a broken stage (wrong rows, wrong features,
+        predictions stored under the wrong key) drops them to near zero.
+        """
+        data, summary, _preds, artifacts = self._run_held_out_scenario(True)
+
+        assert "NDVI_mean" in artifacts["selected_features"]
+        assert summary["val_r2"] > 0.8
+        assert summary["R2_log"] > 0.8
+        assert artifacts["production_metrics"]["R2_log"] > 0.8
+        log_som = {
+            (int(field), str(image)): value
+            for field, image, value in zip(
+                data["FIELD_ID"], data["Image_ID"], data["log_SOM"]
+            )
+        }
+        keys = sorted(artifacts["cv_predictions"])
+        assert (
+            r2_score(
+                [log_som[k] for k in keys],
+                [artifacts["cv_predictions"][k] for k in keys],
+            )
+            > 0.8
+        )
+        assert (
+            r2_score(
+                artifacts["_y_production"],
+                artifacts["rf_production"].predict(artifacts["_x_production"]),
+            )
+            > 0.8
+        )
+        assert 0.97 < artifacts["smearing_factor"] < 1.05
+
+    def test_drop_bad_images_removes_images_that_lower_r2(self):
+        """An image whose prefix falls more than DROP_THRESHOLD is dropped."""
+        ranked = pd.DataFrame({"Image_ID": ["a", "b", "c", "d"]})
+        val_results = [
+            {"img_id": "a", "R2_val": 0.50},
+            {"img_id": "b", "R2_val": 0.40},  # -0.10: dropped
+            {"img_id": "c", "R2_val": 0.395},  # -0.005: kept
+            {"img_id": "d", "R2_val": 0.60},
+        ]
+
+        good = SOMMLBackend._drop_bad_images(ranked, val_results)
+
+        assert good["Image_ID"].tolist() == ["a", "c", "d"]
+
+    def test_drop_bad_images_keeps_all_when_every_image_is_bad(self):
+        ranked = pd.DataFrame({"Image_ID": ["a"]})
+        val_results = [{"img_id": "x", "R2_val": 0.9}, {"img_id": "a", "R2_val": 0.1}]
+
+        good = SOMMLBackend._drop_bad_images(ranked, val_results)
+
+        assert good["Image_ID"].tolist() == ["a"]
+
+    def test_rank_images_puts_the_lowest_cv_rmse_first(self):
+        rows = [
+            {"Image_ID": img, "FIELD_ID": float(f), "x": float(f), "log_SOM": 1.0}
+            for img in ("a", "b", "c")
+            for f in range(MIN_IMAGE_ROWS)
+        ]
+        inner_train_df = pd.DataFrame(rows)
+        transform = _FeatureTransform(
+            ["x"],
+            inner_train_df[["x"]].mean(),
+            StandardScaler().fit(inner_train_df[["x"]].values),
+            [0],
+        )
+
+        with patch.object(SOMMLBackend, "_image_cv_rmse", side_effect=[0.3, 0.1, 0.2]):
+            ranked = SOMMLBackend()._rank_images(inner_train_df, transform, 0.01)
+
+        assert ranked["Image_ID"].tolist() == ["b", "c", "a"]
+
+    def test_best_image_count_takes_the_highest_r2(self):
+        curve = [
+            {"Images_Used": 2, "R2_val": 0.3},
+            {"Images_Used": 3, "R2_val": 0.7},
+            {"Images_Used": 4, "R2_val": 0.5},
+        ]
+
+        assert SOMMLBackend._best_image_count(curve, 4) == (3, 0.7)
+
+    def test_best_image_count_without_a_scored_prefix_uses_every_image(self):
+        n_images, r2 = SOMMLBackend._best_image_count([], 4)
+
+        assert n_images == 4
+        assert np.isnan(r2)
+
+    def test_select_features_falls_back_to_ten_when_lasso_keeps_none(self):
+        """A constant target leaves every LASSO coefficient at zero."""
+        names = [f"f{i}" for i in range(12)]
+        X = np.random.default_rng(0).normal(size=(40, 12))
+
+        _alpha, selected, feat_idx = SOMMLBackend._select_features(
+            X, np.zeros(40), names
+        )
+
+        assert len(selected) == 10
+        assert set(selected) <= set(names)
+        assert feat_idx == [names.index(f) for f in selected]
+
     def test_no_fold_model_sees_a_field_it_predicts(self):
         """Each fold's model is trained only on fields outside that fold.
 
@@ -419,10 +627,12 @@ class TestRunScenarioProductionArtifacts:
             SOMMLBackend._grouped_cv_predictions(
                 one_field,
                 one_field,
-                ["BI_mean", "CI_mean"],
-                StandardScaler().fit(one_field[["BI_mean", "CI_mean"]].values),
-                [0, 1],
-                one_field[["BI_mean", "CI_mean"]].mean(),
+                _FeatureTransform(
+                    ["BI_mean", "CI_mean"],
+                    one_field[["BI_mean", "CI_mean"]].mean(),
+                    StandardScaler().fit(one_field[["BI_mean", "CI_mean"]].values),
+                    [0, 1],
+                ),
             )
 
     def test_production_model_trained_on_test_data_plus_good_train_images(self):
@@ -432,10 +642,6 @@ class TestRunScenarioProductionArtifacts:
         and not missing any test_data rows. Verified by capturing the actual
         row count RandomForestRegressor.fit() was called with, not just by
         smoke-testing that predict() runs."""
-        from unittest.mock import patch as mock_patch
-
-        from sklearn.ensemble import RandomForestRegressor
-
         backend = SOMMLBackend()
         df = self._make_df()
         data, _, _ = backend._preprocess(df)
@@ -467,7 +673,7 @@ class TestRunScenarioProductionArtifacts:
             fit_call_row_counts.append(len(X))
             return original_fit(self_rf, X, y, *args, **kwargs)
 
-        with mock_patch.object(RandomForestRegressor, "fit", spy_fit):
+        with patch.object(RandomForestRegressor, "fit", spy_fit):
             _, _, artifacts = backend._run_scenario(
                 train_data, test_data, feats, "S1_spec_soil"
             )

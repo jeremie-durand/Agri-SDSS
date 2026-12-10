@@ -4,6 +4,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from stac_api.app import create_app
+from stac_api.test.support import skip_or_fail
 
 
 @pytest.fixture(scope="session")
@@ -16,7 +17,8 @@ def unique_suffix() -> str:
 def stac_integration_client():
     """Session-scoped TestClient against real stac-fastapi/pgstac.
 
-    Skips only when the database is unreachable. Any other failure — a broken
+    Skips only when the database is unreachable, and fails instead under
+    ``REQUIRE_INTEGRATION=1``. Any other failure — a broken
     migration, a bad credential, an app-startup bug — propagates, because a
     reachable-but-failing stack is a bug rather than an absent environment.
     """
@@ -25,9 +27,7 @@ def stac_integration_client():
         with TestClient(app, raise_server_exceptions=False) as client:
             yield client
     except OSError as exc:
-        pytest.skip(
-            f"pgstac database unavailable — skipping STAC integration tests: {exc}"
-        )
+        skip_or_fail(f"pgstac database unavailable: {exc}")
 
 
 @pytest.fixture(scope="session")

@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Protocol, Tuple, runtime_checkable
 import numpy as np
 import pandas as pd
 import requests
+import rioxarray  # noqa: F401  # registers the ds.rio accessor
 import xarray as xr
 import yaml
 from pydap.client import open_url as pydap_open_url
@@ -475,7 +476,7 @@ class PAVICSBackend:
 
         Strategy:
         - point (minx == maxx, miny == maxy): nearest-neighbour .sel()
-        - bbox / farm_id polygon: .sel() with slices, then optional rioxarray clip
+        - bbox / farm_id polygon: index-based .isel(), then optional rioxarray clip
         - polygon: bbox pre-filter followed by rioxarray polygon clip
 
         Args:
@@ -489,7 +490,8 @@ class PAVICSBackend:
             Spatially subsetted xarray Dataset.
 
         Raises:
-            ProcessorExecuteError: If rioxarray is unavailable for polygon clip.
+            ProcessorExecuteError: If the bbox selects no grid points, or the
+                polygon clip fails.
         """
         minx, miny, maxx, maxy = bbox
 
@@ -523,17 +525,6 @@ class PAVICSBackend:
         ds = ds.isel({lat_dim: lat_indices, lon_dim: lon_indices})
 
         if polygon_geojson is not None:
-            try:
-                import rioxarray  # noqa: F401 — activates ds.rio accessor
-            except ImportError as exc:
-                logger.error("rioxarray is not installed; polygon clip unavailable")
-                raise ProcessorExecuteError(
-                    _(
-                        "Polygon clipping is not available on this server. "
-                        "Use a bounding box instead, or contact the service "
-                        "administrator."
-                    )
-                ) from exc
             try:
                 ds = (
                     ds.rio.set_spatial_dims(x_dim=lon_dim, y_dim=lat_dim)

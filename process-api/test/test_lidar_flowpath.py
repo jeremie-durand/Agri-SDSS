@@ -145,7 +145,7 @@ def _public_host(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def processor(tmp_path: Path) -> LidarFlowpathProcessor:
     instance = LidarFlowpathProcessor({"name": "lidar-flowpath"})
-    instance.output_dir = str(tmp_path)
+    instance.output_dir = tmp_path
     return instance
 
 

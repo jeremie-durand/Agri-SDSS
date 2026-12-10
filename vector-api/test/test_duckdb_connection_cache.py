@@ -1,6 +1,7 @@
 """Unit tests for the bounded cache of materialized DuckDB connections (#288)."""
 
 import threading
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -112,6 +113,38 @@ def test_running_query_finishes_before_its_connection_is_closed(
     assert not evicting.is_alive()
     assert _is_closed(alpha_conn)
     assert set(manager._materialized_conns) == {"bravo", "charlie"}
+
+
+def test_cache_lookups_proceed_while_an_eviction_waits(
+    manager: DuckDBManager,
+) -> None:
+    """An eviction waits for the running query outside _cache_lock."""
+    manager.query_items("alpha")
+    manager.query_items("bravo")
+    _, alpha_lock = manager._materialized_conns["alpha"]
+    bravo_entry = manager._materialized_conns["bravo"]
+    looked_up: list[MaterializedEntry | None] = []
+
+    with alpha_lock:
+        evicting = threading.Thread(target=manager.query_items, args=("charlie",))
+        evicting.start()
+        deadline = time.monotonic() + 5
+        while "charlie" not in manager._materialized_conns:
+            assert time.monotonic() < deadline, "charlie was never opened"
+            time.sleep(0.01)
+        lookup = threading.Thread(
+            target=lambda: looked_up.append(
+                manager._get_materialized_connection("bravo")
+            )
+        )
+        lookup.start()
+        lookup.join(timeout=2)
+        assert not lookup.is_alive(), "a lookup waited behind the eviction"
+        assert evicting.is_alive()
+
+    evicting.join(timeout=5)
+    assert not evicting.is_alive()
+    assert looked_up == [bravo_entry]
 
 
 def test_connection_closed_between_lookup_and_query_is_reopened(

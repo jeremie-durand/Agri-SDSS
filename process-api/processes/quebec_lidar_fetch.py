@@ -12,12 +12,13 @@ import hashlib
 import json
 import logging
 import math
-import os
 import re
 import subprocess
 import time
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple, cast
 
 import numpy as np
 import psycopg
@@ -56,6 +57,24 @@ def _finite_range(band: "np.ma.MaskedArray") -> Optional[str]:
     if low == high:
         return None
     return f"{low},{high}"
+
+
+@dataclass(frozen=True)
+class _FarmTarget:
+    """The farm one lidar-fetch run builds and publishes COGs for."""
+
+    geometry_geojson: dict[str, Any]
+    bbox: tuple[float, float, float, float]
+    farm_identifier: str
+
+
+@dataclass
+class _ProductOutputs:
+    """What _add_product_asset fills in for each published product."""
+
+    stac_items: list[dict[str, Any]] = field(default_factory=list)
+    assets: dict[str, dict[str, Any]] = field(default_factory=dict)
+    summaries: dict[str, dict[str, float | None]] = field(default_factory=dict)
 
 
 class LidarFetchProcessor(BaseProcessor):
@@ -133,7 +152,7 @@ class LidarFetchProcessor(BaseProcessor):
 
     def __init__(self, processor_def: Dict[str, Any]) -> None:
         super().__init__(processor_def, self.PROCESS_METADATA_DEF)
-        self.output_dir: str = StorageConfig().LIDAR_OUTPUT_DIR
+        self.output_dir: Path = Path(StorageConfig().LIDAR_OUTPUT_DIR)
 
     # ------------------------------------------------------------------
     # Public entrypoint
@@ -156,196 +175,7 @@ class LidarFetchProcessor(BaseProcessor):
         deadline = time.monotonic() + self.PROCESS_TIME_BUDGET_SECONDS
 
         try:
-            farm_geometry: Optional[Dict[str, Any]] = data.get("farm_geometry")
-            farm_id: Optional[int] = data.get("farm_id")
-            products: List[str] = data.get("products", self.DEFAULT_PRODUCTS)
-
-            # ----------------------------------------------------------
-            # Input validation
-            # ----------------------------------------------------------
-            if farm_geometry is None and farm_id is None:
-                raise ProcessorExecuteError(
-                    _("Either 'farm_geometry' or 'farm_id' must be provided")
-                )
-            if farm_geometry is not None and farm_id is not None:
-                raise ProcessorExecuteError(
-                    _("Provide only one of 'farm_geometry' or 'farm_id', not both")
-                )
-            if farm_id is not None and farm_id <= 0:
-                raise ProcessorExecuteError(
-                    _("'farm_id' must be a positive integer, got: {value}").format(
-                        value=farm_id
-                    )
-                )
-
-            unknown = set(products) - set(VALID_PRODUCTS)
-            if unknown:
-                raise ProcessorExecuteError(
-                    _("Unknown product(s): {products}. Valid values: {valid}").format(
-                        products=sorted(unknown), valid=VALID_PRODUCTS
-                    )
-                )
-
-            # ----------------------------------------------------------
-            # Resolve geometry
-            # ----------------------------------------------------------
-            geometry_geojson: Dict[str, Any]
-            farm_identifier: str
-
-            if farm_id is not None:
-                geometry_geojson = self._get_geometry_from_db(farm_id)
-                farm_identifier = f"farm_{farm_id}"
-            else:
-                geometry_geojson = farm_geometry  # type: ignore[assignment]
-                geom_shape_pre = shape(geometry_geojson)
-                bbox_key = "_".join(f"{v:.4f}" for v in geom_shape_pre.bounds)
-                farm_identifier = (
-                    f"geom_{hashlib.md5(bbox_key.encode()).hexdigest()[:8]}"
-                )
-
-            # ----------------------------------------------------------
-            # Compute bbox and validate area
-            # ----------------------------------------------------------
-            geom_shape = shape(geometry_geojson)
-            bbox: Tuple[float, float, float, float] = geom_shape.bounds  # (W,S,E,N)
-
-            area_km2 = self._calculate_area_km2(bbox)
-            if area_km2 > self.MAX_FARM_AREA_KM2:
-                raise ProcessorExecuteError(
-                    _(
-                        "Farm area ({area} km²) exceeds maximum allowed "
-                        "({maximum} km²)"
-                    ).format(area=f"{area_km2:.1f}", maximum=self.MAX_FARM_AREA_KM2)
-                )
-
-            # ----------------------------------------------------------
-            # Tile lookup
-            # ----------------------------------------------------------
-            fetch_products: List[str] = [
-                p for p in products if p != self.ASPECT_PRODUCT
-            ]
-            if (
-                self.ASPECT_PRODUCT in products
-                and self.ASPECT_SOURCE_PRODUCT not in fetch_products
-            ):
-                fetch_products.append(self.ASPECT_SOURCE_PRODUCT)
-
-            tile_index = LidarTileIndex()
-            tile_urls = tile_index.get_tile_urls(bbox, fetch_products)
-
-            missing = set(fetch_products) - set(tile_urls)
-            if missing:
-                logger.warning(
-                    "No LiDAR tiles found for products %s within bbox %s",
-                    sorted(missing),
-                    bbox,
-                )
-            if not tile_urls:
-                raise ProcessorExecuteError(
-                    _(
-                        "No LiDAR tiles found for the supplied geometry "
-                        "(bbox={bbox}). The area may not be covered by MRNF "
-                        "LiDAR data."
-                    ).format(bbox=bbox)
-                )
-            if (
-                self.ASPECT_PRODUCT in products
-                and self.ASPECT_SOURCE_PRODUCT not in tile_urls
-            ):
-                raise ProcessorExecuteError(
-                    _(
-                        "Cannot compute 'aspect': no DTM tiles found for the "
-                        "supplied geometry (bbox={bbox}). Aspect is derived "
-                        "from DTM."
-                    ).format(bbox=bbox)
-                )
-
-            # ----------------------------------------------------------
-            # Stream → clip → COG → STAC for each fetched product
-            # ----------------------------------------------------------
-            stac_items: List[Dict[str, Any]] = []
-            assets: Dict[str, Dict[str, Any]] = {}
-            summaries: dict[str, dict[str, float | None]] = {}
-            cog_paths: Dict[str, str] = {}
-
-            for product, urls in tile_urls.items():
-                logger.info(
-                    "Processing LiDAR product '%s' (%d tile(s))", product, len(urls)
-                )
-
-                # Stream tiles directly via /vsicurl/ — no full download needed.
-                # gdalwarp fetches only the blocks covering the bbox.
-                vsicurl_paths = [f"/vsicurl/{url}" for url in urls]
-
-                cog_filename = f"lidar_{product}_{farm_identifier}.tif"
-                cog_path = os.path.join(self.output_dir, cog_filename)
-
-                self._get_or_build_cog(
-                    cog_path,
-                    product,
-                    lambda output_path: self._clip_and_convert_to_cog(
-                        vsicurl_paths, output_path, bbox, deadline
-                    ),
-                )
-
-                cog_paths[product] = cog_path
-
-                if product not in products:
-                    # Fetched only as an input dependency (DTM for aspect
-                    # derivation) — not a product the caller asked for.
-                    continue
-
-                self._add_product_asset(
-                    assets=assets,
-                    stac_items=stac_items,
-                    summaries=summaries,
-                    product=product,
-                    cog_path=cog_path,
-                    geometry_geojson=geometry_geojson,
-                    bbox=bbox,
-                    farm_identifier=farm_identifier,
-                )
-
-            # ----------------------------------------------------------
-            # Derive aspect from DTM, if requested
-            # ----------------------------------------------------------
-            if self.ASPECT_PRODUCT in products:
-                dtm_cog_path = cog_paths[self.ASPECT_SOURCE_PRODUCT]
-                aspect_filename = f"lidar_{self.ASPECT_PRODUCT}_{farm_identifier}.tif"
-                aspect_cog_path = os.path.join(self.output_dir, aspect_filename)
-
-                self._get_or_build_cog(
-                    aspect_cog_path,
-                    self.ASPECT_PRODUCT,
-                    lambda output_path: self._compute_aspect_cog(
-                        dtm_cog_path, output_path, deadline
-                    ),
-                )
-
-                self._add_product_asset(
-                    assets=assets,
-                    stac_items=stac_items,
-                    summaries=summaries,
-                    product=self.ASPECT_PRODUCT,
-                    cog_path=aspect_cog_path,
-                    geometry_geojson=geometry_geojson,
-                    bbox=bbox,
-                    farm_identifier=farm_identifier,
-                )
-
-            # ----------------------------------------------------------
-            # Build response: existing assets/stac_items structure, plus a
-            # flat slope/aspect summary for callers that don't need to
-            # parse STAC asset internals (e.g. external integrations).
-            # ----------------------------------------------------------
-            return mimetype, {
-                "stac_items": [item["id"] for item in stac_items],
-                "assets": assets,
-                "bbox": list(bbox),
-                "products": list(assets.keys()),
-                **summaries,
-            }
-
+            return mimetype, self._run(data, deadline)
         except ProcessorExecuteError:
             raise
         except Exception as exc:
@@ -355,6 +185,225 @@ class LidarFetchProcessor(BaseProcessor):
             raise ProcessorExecuteError(
                 _("Unexpected error processing LiDAR data.")
             ) from exc
+
+    def _run(self, data: dict[str, Any], deadline: float) -> dict[str, Any]:
+        """Validate, resolve the farm, fetch or reuse each COG, and publish it."""
+        farm_geometry, farm_id, products = self._validate_inputs(data)
+        geometry_geojson, farm_identifier = self._resolve_geometry(
+            farm_geometry, farm_id
+        )
+        # (west, south, east, north)
+        bbox: tuple[float, float, float, float] = shape(geometry_geojson).bounds
+        self._check_farm_area(bbox)
+        tile_urls = self._lookup_tiles(bbox, products)
+
+        target = _FarmTarget(geometry_geojson, bbox, farm_identifier)
+        outputs = _ProductOutputs()
+        cog_paths = self._fetch_products(tile_urls, products, target, outputs, deadline)
+        if self.ASPECT_PRODUCT in products:
+            self._derive_aspect(
+                cog_paths[self.ASPECT_SOURCE_PRODUCT], target, outputs, deadline
+            )
+
+        # The existing assets/stac_items structure, plus a flat slope/aspect
+        # summary for callers that don't need to parse STAC asset internals
+        # (e.g. external integrations).
+        return {
+            "stac_items": [item["id"] for item in outputs.stac_items],
+            "assets": outputs.assets,
+            "bbox": list(bbox),
+            "products": list(outputs.assets.keys()),
+            **outputs.summaries,
+        }
+
+    def _validate_inputs(
+        self, data: dict[str, Any]
+    ) -> tuple[dict[str, Any] | None, int | None, list[str]]:
+        """Return (farm_geometry, farm_id, products) once they are valid.
+
+        Raises:
+            ProcessorExecuteError: On a missing or doubled geometry source, a
+                non-positive farm_id, or an unknown product.
+        """
+        farm_geometry: dict[str, Any] | None = data.get("farm_geometry")
+        farm_id: int | None = data.get("farm_id")
+        products: list[str] = data.get("products", self.DEFAULT_PRODUCTS)
+
+        if farm_geometry is None and farm_id is None:
+            raise ProcessorExecuteError(
+                _("Either 'farm_geometry' or 'farm_id' must be provided")
+            )
+        if farm_geometry is not None and farm_id is not None:
+            raise ProcessorExecuteError(
+                _("Provide only one of 'farm_geometry' or 'farm_id', not both")
+            )
+        if farm_id is not None and farm_id <= 0:
+            raise ProcessorExecuteError(
+                _("'farm_id' must be a positive integer, got: {value}").format(
+                    value=farm_id
+                )
+            )
+
+        unknown = set(products) - set(VALID_PRODUCTS)
+        if unknown:
+            raise ProcessorExecuteError(
+                _("Unknown product(s): {products}. Valid values: {valid}").format(
+                    products=sorted(unknown), valid=VALID_PRODUCTS
+                )
+            )
+        return farm_geometry, farm_id, products
+
+    def _resolve_geometry(
+        self, farm_geometry: dict[str, Any] | None, farm_id: int | None
+    ) -> tuple[dict[str, Any], str]:
+        """Return the farm geometry and the identifier its COGs are named by."""
+        if farm_id is not None:
+            return self._get_geometry_from_db(farm_id), f"farm_{farm_id}"
+
+        # _validate_inputs guarantees exactly one geometry source.
+        geometry_geojson = cast(dict[str, Any], farm_geometry)
+        bbox_key = "_".join(f"{v:.4f}" for v in shape(geometry_geojson).bounds)
+        farm_identifier = f"geom_{hashlib.md5(bbox_key.encode()).hexdigest()[:8]}"
+        return geometry_geojson, farm_identifier
+
+    def _check_farm_area(self, bbox: tuple[float, float, float, float]) -> None:
+        """Reject a farm whose bounding box exceeds MAX_FARM_AREA_KM2.
+
+        Raises:
+            ProcessorExecuteError: When the bbox area is over the limit.
+        """
+        area_km2 = self._calculate_area_km2(bbox)
+        if area_km2 > self.MAX_FARM_AREA_KM2:
+            raise ProcessorExecuteError(
+                _(
+                    "Farm area ({area} km²) exceeds maximum allowed ({maximum} km²)"
+                ).format(area=f"{area_km2:.1f}", maximum=self.MAX_FARM_AREA_KM2)
+            )
+
+    def _lookup_tiles(
+        self, bbox: tuple[float, float, float, float], products: list[str]
+    ) -> dict[str, list[str]]:
+        """Return the tile URLs of each product to fetch, DTM included for aspect.
+
+        Raises:
+            ProcessorExecuteError: When no tile covers the bbox, or aspect is
+                requested and no DTM tile does.
+        """
+        fetch_products: list[str] = [p for p in products if p != self.ASPECT_PRODUCT]
+        if (
+            self.ASPECT_PRODUCT in products
+            and self.ASPECT_SOURCE_PRODUCT not in fetch_products
+        ):
+            fetch_products.append(self.ASPECT_SOURCE_PRODUCT)
+
+        tile_urls = LidarTileIndex().get_tile_urls(bbox, fetch_products)
+
+        missing = set(fetch_products) - set(tile_urls)
+        if missing:
+            logger.warning(
+                "No LiDAR tiles found for products %s within bbox %s",
+                sorted(missing),
+                bbox,
+            )
+        if not tile_urls:
+            raise ProcessorExecuteError(
+                _(
+                    "No LiDAR tiles found for the supplied geometry "
+                    "(bbox={bbox}). The area may not be covered by MRNF "
+                    "LiDAR data."
+                ).format(bbox=bbox)
+            )
+        if (
+            self.ASPECT_PRODUCT in products
+            and self.ASPECT_SOURCE_PRODUCT not in tile_urls
+        ):
+            raise ProcessorExecuteError(
+                _(
+                    "Cannot compute 'aspect': no DTM tiles found for the "
+                    "supplied geometry (bbox={bbox}). Aspect is derived "
+                    "from DTM."
+                ).format(bbox=bbox)
+            )
+        return tile_urls
+
+    def _fetch_products(
+        self,
+        tile_urls: dict[str, list[str]],
+        products: list[str],
+        target: _FarmTarget,
+        outputs: _ProductOutputs,
+        deadline: float,
+    ) -> dict[str, Path]:
+        """Stream, clip and cache one COG per product; publish the requested ones.
+
+        Returns:
+            The COG path of every fetched product, the aspect source included.
+        """
+        cog_paths: dict[str, Path] = {}
+        for product, urls in tile_urls.items():
+            logger.info(
+                "Processing LiDAR product '%s' (%d tile(s))", product, len(urls)
+            )
+
+            # Stream tiles directly via /vsicurl/ — no full download needed.
+            # gdalwarp fetches only the blocks covering the bbox.
+            vsicurl_paths = [f"/vsicurl/{url}" for url in urls]
+
+            cog_path = self.output_dir / f"lidar_{product}_{target.farm_identifier}.tif"
+            self._get_or_build_cog(
+                cog_path,
+                product,
+                lambda output_path: self._clip_and_convert_to_cog(
+                    vsicurl_paths, output_path, target.bbox, deadline
+                ),
+            )
+            cog_paths[product] = cog_path
+
+            if product not in products:
+                # Fetched only as an input dependency (DTM for aspect
+                # derivation) — not a product the caller asked for.
+                continue
+
+            self._publish_product(product, cog_path, target, outputs)
+        return cog_paths
+
+    def _derive_aspect(
+        self,
+        dtm_cog_path: Path,
+        target: _FarmTarget,
+        outputs: _ProductOutputs,
+        deadline: float,
+    ) -> None:
+        """Build (or reuse) the aspect COG from the DTM COG, and publish it."""
+        aspect_filename = f"lidar_{self.ASPECT_PRODUCT}_{target.farm_identifier}.tif"
+        aspect_cog_path = self.output_dir / aspect_filename
+        self._get_or_build_cog(
+            aspect_cog_path,
+            self.ASPECT_PRODUCT,
+            lambda output_path: self._compute_aspect_cog(
+                str(dtm_cog_path), output_path, deadline
+            ),
+        )
+        self._publish_product(self.ASPECT_PRODUCT, aspect_cog_path, target, outputs)
+
+    def _publish_product(
+        self,
+        product: str,
+        cog_path: Path,
+        target: _FarmTarget,
+        outputs: _ProductOutputs,
+    ) -> None:
+        """Add one product's asset, STAC item and summary to outputs."""
+        self._add_product_asset(
+            assets=outputs.assets,
+            stac_items=outputs.stac_items,
+            summaries=outputs.summaries,
+            product=product,
+            cog_path=cog_path,
+            geometry_geojson=target.geometry_geojson,
+            bbox=target.bbox,
+            farm_identifier=target.farm_identifier,
+        )
 
     # ------------------------------------------------------------------
     # Geometry helpers
@@ -439,7 +488,7 @@ class LidarFetchProcessor(BaseProcessor):
     # ------------------------------------------------------------------
 
     def _get_or_build_cog(
-        self, cog_path: str, product: str, build: Callable[[str], None]
+        self, cog_path: Path, product: str, build: Callable[[str], None]
     ) -> None:
         """
         Reuse an existing COG at cog_path, or build it via the supplied
@@ -466,19 +515,18 @@ class LidarFetchProcessor(BaseProcessor):
         with exclusive_file_lock(f"{cog_path}{self.COG_LOCK_SUFFIX}"):
             if self._reuse_cached_cog(cog_path, product):
                 return
-            partial_path = f"{cog_path}{self.PARTIAL_COG_SUFFIX}"
+            partial_path = Path(f"{cog_path}{self.PARTIAL_COG_SUFFIX}")
             try:
-                build(partial_path)
-                os.replace(partial_path, cog_path)
+                build(str(partial_path))
+                partial_path.replace(cog_path)
             finally:
-                if os.path.exists(partial_path):
-                    os.remove(partial_path)
+                partial_path.unlink(missing_ok=True)
             self._invalidate_stac_marker(cog_path)
 
     @staticmethod
-    def _reuse_cached_cog(cog_path: str, product: str) -> bool:
+    def _reuse_cached_cog(cog_path: Path, product: str) -> bool:
         """Return True, logging the cache hit, when cog_path already exists."""
-        if not os.path.exists(cog_path):
+        if not cog_path.exists():
             return False
         logger.info("Cache hit: reusing existing COG for '%s': %s", product, cog_path)
         return True
@@ -603,7 +651,7 @@ class LidarFetchProcessor(BaseProcessor):
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _masked_zonal_values(cog_path: str, geometry: Dict[str, Any]) -> np.ndarray:
+    def _masked_zonal_values(cog_path: Path, geometry: Dict[str, Any]) -> np.ndarray:
         """
         Return raster values at pixels that are both valid (not nodata) and
         inside the exact polygon geometry — not just its bounding box, which
@@ -622,7 +670,7 @@ class LidarFetchProcessor(BaseProcessor):
         return band.data[valid]
 
     def _slope_statistics(
-        self, cog_path: str, geometry: Dict[str, Any]
+        self, cog_path: Path, geometry: Dict[str, Any]
     ) -> Dict[str, Optional[float]]:
         """Mean slope in percent and degrees, over the exact farm polygon.
 
@@ -640,7 +688,7 @@ class LidarFetchProcessor(BaseProcessor):
         return {"mean_degrees": mean_degrees, "mean_percent": mean_percent}
 
     def _aspect_statistics(
-        self, cog_path: str, geometry: Dict[str, Any]
+        self, cog_path: Path, geometry: Dict[str, Any]
     ) -> Dict[str, Optional[float]]:
         """
         Circular mean aspect in degrees (compass bearing, 0=North), over the
@@ -668,7 +716,7 @@ class LidarFetchProcessor(BaseProcessor):
         stac_items: List[Dict[str, Any]],
         summaries: dict[str, dict[str, float | None]],
         product: str,
-        cog_path: str,
+        cog_path: Path,
         geometry_geojson: Dict[str, Any],
         bbox: Tuple[float, float, float, float],
         farm_identifier: str,
@@ -750,7 +798,7 @@ class LidarFetchProcessor(BaseProcessor):
         stac_items.append(stac_item)
 
     @staticmethod
-    def _preview_rescale(cog_path: str) -> Optional[str]:
+    def _preview_rescale(cog_path: Path) -> Optional[str]:
         """Return the ``min,max`` rescale for a COG's rendered assets, or None.
 
         TiTiler casts a float band straight to uint8 when no rescale is given,
@@ -779,8 +827,8 @@ class LidarFetchProcessor(BaseProcessor):
         bbox: Tuple[float, float, float, float],
         product: str,
         asset: Dict[str, Any],
-        cog_path: str,
-        marker_path: str,
+        cog_path: Path,
+        marker_path: Path,
         extra_properties: dict[str, Any] | None = None,
     ) -> Dict[str, Any]:
         """
@@ -848,28 +896,26 @@ class LidarFetchProcessor(BaseProcessor):
         return stac_item
 
     @staticmethod
-    def _stac_marker_path(cog_path: str) -> str:
+    def _stac_marker_path(cog_path: Path) -> Path:
         """Path to the sidecar marker recording a successful STAC publish."""
-        return f"{cog_path}.stac.json"
+        return Path(f"{cog_path}.stac.json")
 
     @staticmethod
-    def _invalidate_stac_marker(cog_path: str) -> None:
+    def _invalidate_stac_marker(cog_path: Path) -> None:
         """Remove a stale publish marker after the COG it describes is rebuilt."""
-        marker_path = LidarFetchProcessor._stac_marker_path(cog_path)
-        if os.path.exists(marker_path):
-            os.remove(marker_path)
+        LidarFetchProcessor._stac_marker_path(cog_path).unlink(missing_ok=True)
 
     @classmethod
-    def _load_cached_stac_item(cls, marker_path: str) -> Optional[Dict[str, Any]]:
+    def _load_cached_stac_item(cls, marker_path: Path) -> Optional[Dict[str, Any]]:
         """Return the previously-published STAC item, or None if unpublished.
 
         A marker written under another STAC version describes an item in an
         outdated shape, so it counts as unpublished and the item is republished.
         """
-        if not os.path.exists(marker_path):
+        if not marker_path.exists():
             return None
         try:
-            with open(marker_path, "r") as f:
+            with marker_path.open("r") as f:
                 item = json.load(f)
         except (OSError, json.JSONDecodeError) as exc:
             logger.warning("Could not read STAC marker %s: %s", marker_path, exc)
@@ -879,10 +925,10 @@ class LidarFetchProcessor(BaseProcessor):
         return item
 
     @staticmethod
-    def _write_stac_marker(marker_path: str, stac_item: Dict[str, Any]) -> None:
+    def _write_stac_marker(marker_path: Path, stac_item: Dict[str, Any]) -> None:
         """Persist a successfully-published STAC item as a cache marker."""
         try:
-            with open(marker_path, "w") as f:
+            with marker_path.open("w") as f:
                 json.dump(stac_item, f)
         except OSError as exc:
             logger.warning("Could not write STAC marker %s: %s", marker_path, exc)

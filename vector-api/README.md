@@ -4,6 +4,12 @@ OGC API – Features service with two backends: **PostGIS** (via TiPg) and **Duc
 
 **Port**: 8083 | **Requires**: PostGIS; DuckDB Parquet files in `data/duckdb/`
 
+**Used by**: the home map (`frontend/home`), for the `/postgis` tiles and
+collections and the `/parquet` items of its layers, catalog and chatbot bridge;
+the chatbot through `VECTOR_API_URL`; and gis-pipeline and
+`scripts/build_duckdb_spatial_index.py`, which call
+`/parquet/collections/{id}/invalidate` after rebuilding a `.duckdb` file.
+
 Interactive API docs: `http://<host>/vector-api/postgis/api.html` (PostGIS) · `http://<host>/vector-api/parquet/api.html` (Parquet)
 
 ## Start
@@ -11,6 +17,24 @@ Interactive API docs: `http://<host>/vector-api/postgis/api.html` (PostGIS) · `
 ```bash
 docker compose up -d vector-api
 ```
+
+## Example
+
+The first hydrometric station of the Parquet backend, through the public origin
+(add `-k` against a local deployment, whose certificate is self-signed):
+
+```bash
+curl "https://<host>/vector-api/parquet/collections/stations_hydrometriques/items?limit=1"
+```
+
+The answer is a GeoJSON `FeatureCollection` with one `Point` feature, its
+`numberMatched` and `numberReturned`, and `self`, `collection` and `next` links;
+the paging links keep the query.
+
+## Documentation
+
+- [docs/vector_endpoint.md](docs/vector_endpoint.md): endpoints, output formats and configuration
+- [docs/PARQUET_BACKEND.md](docs/PARQUET_BACKEND.md): Parquet backend mechanics, memory measurements and the history behind its rules
 
 ## Key endpoints
 

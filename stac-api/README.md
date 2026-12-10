@@ -61,6 +61,9 @@ curl -X POST https://<host>/stac-api/search \
 `STAC_API_URL` is not read by stac-api itself: it is the internal URL other
 services use to reach it (`http://stac-api:8081`).
 
+Why `CREATE` stays revoked on `pgstac`, the grants restored dumps carry, and the
+OpenAPI plan and conformance checks: [docs/SECURITY.md](docs/SECURITY.md).
+
 ## Requirements
 
 - PostGIS database with the pgSTAC schema initialized

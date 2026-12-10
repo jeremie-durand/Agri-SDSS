@@ -171,8 +171,7 @@ def mfd_specific_catchment_area(
 
     draining = weights.any(axis=0)
     accumulated = memoryview(area)
-    weight_views = [memoryview(weights[k]) for k in range(len(offsets))]
-    routes = list(zip(offsets, weight_views))
+    routes = list(zip(offsets, (memoryview(row) for row in weights)))
     is_draining = memoryview(draining.view(np.uint8))
 
     for cell in memoryview(order):

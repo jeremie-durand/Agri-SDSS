@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import multiprocessing
 import os
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import joblib
 import numpy as np
 import pandas as pd
 import pytest
@@ -240,8 +242,6 @@ class TestSOMModelStoreGetOrTrain:
         store = SOMModelStore(SOMMLBackend(), model_dir)
         df = _make_df()
 
-        import logging
-
         with caplog.at_level(logging.WARNING):
             bundle = store.get_or_train("S1_spec_soil", df, data_dir)
 
@@ -252,10 +252,6 @@ class TestSOMModelStoreGetOrTrain:
         )
 
     def test_sklearn_version_mismatch_logs_warning_on_cache_hit(self, tmp_path, caplog):
-        import logging
-
-        import joblib
-
         model_dir = tmp_path / "som_models"
         data_dir = tmp_path / "data"
         data_dir.mkdir()
@@ -280,8 +276,6 @@ class TestSOMModelStoreGetOrTrain:
         )
 
     def test_matching_sklearn_version_does_not_log_warning(self, tmp_path, caplog):
-        import logging
-
         model_dir = tmp_path / "som_models"
         data_dir = tmp_path / "data"
         data_dir.mkdir()
@@ -394,8 +388,6 @@ class TestSOMModelStorePredict:
 
     def test_v2_bundle_is_retrained(self, tmp_path):
         """v2 bundles carry out-of-bag predictions and must not be served."""
-        import joblib
-
         model_dir = tmp_path / "som_models"
         data_dir = tmp_path / "data"
         data_dir.mkdir()

@@ -1,10 +1,18 @@
 # process-api
 
 OGC API Processes service built on PyGeoAPI. Executes server-side geospatial processes: satellite imagery retrieval, LiDAR products, climate/weather timeseries, agronomic indicators, and soil organic matter prediction.
+Its callers are the home map, the chatbot's `/sdss/query` loop (through
+`PYGEOAPI_INTERNAL_URL`) and direct API users.
 
 **Port**: 5000 | **Requires**: `OPENEO_REFRESH_TOKEN` for Sentinel processes (expires ~30 days)
 
 Interactive API docs: `http://<host>/process-api/openapi?f=html`
+
+Process descriptions (`/processes/<id>`), executions and jobs
+(`/jobs/<job-id>`, `/jobs/<job-id>/results`) answer JSON by default, in a
+browser too; add `?f=html` for the HTML page. The landing page and the process
+list keep the HTML page in a browser, and the HTML pages link processes and
+jobs with `?f=html`, so browsing stays in HTML.
 
 ## Start
 
@@ -51,14 +59,14 @@ self-signed.
 ```bash
 curl -X POST https://<host>/process-api/processes/weather-timeseries/execution \
   -H "Content-Type: application/json" \
-  -d '{"inputs": {"bbox": [-72.5, 45.3, -72.0, 45.7], "start_date": "2023-01-01", "end_date": "2023-12-31"}}'
+  -d '{"inputs": {"location_type": "bbox", "bbox": [-72.5, 45.3, -72.0, 45.7], "variables": ["tas", "pr"], "start_date": "2023-01-01", "end_date": "2023-12-31"}}'
 ```
 
 ### Long processes as async jobs
 
 `sentinel-fetch`, `lidar-fetch`, `lidar-flowpath`, `som-predict-soil`,
 `eodag-search`, `vegetation-indices` and `pavics-indicators` also run as jobs on the `process-worker` service. Send
-`Prefer: respond-async`: the answer is `201` with a `Location` header naming the job, and the HTTP request returns at once. Poll the
+`Prefer: respond-async`: the answer is `201` with a `Location` header naming the job and a statusInfo body (`{"jobID": "<job-id>", "type": "process", "status": "accepted"}`), and the HTTP request returns at once. Poll the
 job until its `status` is `successful` or `failed`, then read the results, which
 are the same body a synchronous execution returns. Other processes ignore the
 header and answer synchronously.
@@ -70,8 +78,8 @@ curl -si -X POST https://<host>/process-api/processes/lidar-fetch/execution \
   | grep -i '^location'
 # location: https://<host>/process-api/jobs/<job-id>
 
-curl https://<host>/process-api/jobs/<job-id>?f=json           # accepted → running → successful | failed
-curl https://<host>/process-api/jobs/<job-id>/results?f=json   # once successful
+curl https://<host>/process-api/jobs/<job-id>           # accepted → running → successful | failed
+curl https://<host>/process-api/jobs/<job-id>/results   # once successful
 ```
 
 A failed job carries the error in its `message`, in the language of the
@@ -110,6 +118,7 @@ job time budget, retention, and worker polling and sweep intervals
 
 ## Docs
 
+→ [Execution model: sync runs, async jobs, worker](docs/EXECUTION_MODEL.md)  
 → [OpenEO token setup](docs/OPENEO_SETUP.md)  
 → [Sentinel fetch](docs/SENTINEL_FETCH_PROCESS.md)  
 → [Climate & weather specs](docs/CLIMATE_WEATHER_SPECS.md)  

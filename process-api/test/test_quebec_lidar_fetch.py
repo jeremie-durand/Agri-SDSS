@@ -333,7 +333,7 @@ def test_masked_zonal_values_excludes_pixels_outside_polygon(
         ],
     }
 
-    values = processor_instance._masked_zonal_values(str(raster_path), left_half)
+    values = processor_instance._masked_zonal_values(raster_path, left_half)
 
     assert sorted(values.tolist()) == [1.0, 2.0, 5.0, 6.0, 9.0, 10.0, 13.0, 14.0]
 
@@ -360,7 +360,7 @@ def test_slope_statistics_treats_raster_as_percent(processor_instance, tmp_path)
         ],
     }
 
-    stats = processor_instance._slope_statistics(str(raster_path), full_coverage)
+    stats = processor_instance._slope_statistics(raster_path, full_coverage)
 
     flat_percent = np.array([10.0, 20.0, 30.0, 150.0])
     expected_mean_percent = float(flat_percent.mean())
@@ -391,7 +391,7 @@ def test_slope_statistics_empty_polygon_returns_none(processor_instance, tmp_pat
         ],
     }
 
-    stats = processor_instance._slope_statistics(str(raster_path), outside_polygon)
+    stats = processor_instance._slope_statistics(raster_path, outside_polygon)
 
     assert stats == {"mean_degrees": None, "mean_percent": None}
 
@@ -421,7 +421,7 @@ def test_masked_zonal_values_excludes_nodata_pixels_inside_polygon(
         ],
     }
 
-    values = processor_instance._masked_zonal_values(str(raster_path), full_coverage)
+    values = processor_instance._masked_zonal_values(raster_path, full_coverage)
 
     assert sorted(values.tolist()) == [1.0, 2.0, 4.0]
 
@@ -447,7 +447,7 @@ def test_aspect_statistics_circular_mean_handles_wraparound(
         ],
     }
 
-    stats = processor_instance._aspect_statistics(str(raster_path), full_coverage)
+    stats = processor_instance._aspect_statistics(raster_path, full_coverage)
 
     assert stats["mean_degrees"] == pytest.approx(0.0, abs=1e-4) or stats[
         "mean_degrees"
@@ -473,7 +473,7 @@ def test_aspect_statistics_excludes_nodata_flat_cells(processor_instance, tmp_pa
         ],
     }
 
-    stats = processor_instance._aspect_statistics(str(raster_path), full_coverage)
+    stats = processor_instance._aspect_statistics(raster_path, full_coverage)
 
     assert stats["mean_degrees"] == pytest.approx(67.5, abs=0.01)
 
@@ -496,7 +496,7 @@ def test_aspect_statistics_empty_polygon_returns_none(processor_instance, tmp_pa
         ],
     }
 
-    stats = processor_instance._aspect_statistics(str(raster_path), outside_polygon)
+    stats = processor_instance._aspect_statistics(raster_path, outside_polygon)
 
     assert stats == {"mean_degrees": None}
 
@@ -514,7 +514,7 @@ def test_add_product_asset_publishes_a_stac_band(
 ):
     """In STAC the band mean is in the band's own unit; the degree/percent
     pair stays in the top-level summary."""
-    cog_path = str(tmp_path / f"{product}.tif")
+    cog_path = tmp_path / f"{product}.tif"
     _write_test_raster(cog_path, [[1.0, 2.0], [3.0, 4.0]], nodata=-9999)
     assets: dict = {}
     summaries: dict = {}
@@ -552,7 +552,7 @@ def test_add_product_asset_publishes_a_stac_band(
 def test_add_product_asset_omits_statistics_when_the_mean_is_unknown(
     processor_instance, tmp_path
 ):
-    cog_path = str(tmp_path / "slope.tif")
+    cog_path = tmp_path / "slope.tif"
     _write_test_raster(cog_path, [[1.0, 2.0], [3.0, 4.0]])
     assets: dict = {}
 
@@ -581,7 +581,7 @@ def test_add_product_asset_omits_statistics_when_the_mean_is_unknown(
 
 
 def _product_band(processor, tmp_path, product, values, nodata=None):
-    cog_path = str(tmp_path / f"{product}.tif")
+    cog_path = tmp_path / f"{product}.tif"
     _write_test_raster(cog_path, values, nodata=nodata)
     assets: dict = {}
     with patch.object(
@@ -678,7 +678,7 @@ def test_slope_summary_is_filled_on_a_cache_hit(tmp_path, monkeypatch):
         "stac_version": "1.1.0",
         "assets": {"slope": {}, "preview": {}, "tilejson": {}},
     }
-    with open(str(cog_path) + ".stac.json", "w") as f:
+    with open(f"{cog_path}.stac.json", "w") as f:
         json.dump(cached, f)
     statistics = {"mean_degrees": 4.2, "mean_percent": 7.3}
     summaries: dict = {}
@@ -693,7 +693,7 @@ def test_slope_summary_is_filled_on_a_cache_hit(tmp_path, monkeypatch):
             stac_items=[],
             summaries=summaries,
             product="slope",
-            cog_path=str(cog_path),
+            cog_path=cog_path,
             geometry_geojson={"type": "Point", "coordinates": [0, 0]},
             bbox=(0.0, 0.0, 1.0, 1.0),
             farm_identifier="geom_abc123",
@@ -1037,7 +1037,7 @@ def test_execute_default_products_excludes_aspect(
     running execute() to completion (not just checking fetch_products),
     since aspect's absence from fetch_products doesn't by itself prove
     it wasn't computed via some other path."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
 
     tile_urls = {
         "dtm": ["https://example.com/MNT_31H05NE.tif"],
@@ -1097,7 +1097,7 @@ def test_execute_success_with_geometry(
     processor_instance, sample_farm_geometry, tmp_path
 ):
     """Full execute() flow with all external calls mocked."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
 
     fake_cog = tmp_path / "lidar_dtm_geom_abc123.tif"
     fake_cog.write_bytes(b"fake")  # rasterio.open is mocked below
@@ -1144,7 +1144,7 @@ def test_execute_success_with_geometry(
 @pytest.mark.mocked
 def test_execute_success_with_farm_id(processor_instance, mock_db_connection, tmp_path):
     """execute() resolves geometry from PostGIS when farm_id is supplied."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
 
     tile_urls = {"slope": ["https://example.com/Pentes_31H05NE.tif"]}
 
@@ -1200,7 +1200,7 @@ def test_execute_aspect_only_fetches_dtm_as_dependency(
     """Requesting only 'aspect' fetches DTM internally (aspect is derived
     from it) but DTM is excluded from the output since the caller didn't
     ask for it."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
 
     tile_urls = {"dtm": ["https://example.com/MNT_31H05NE.tif"]}
 
@@ -1261,7 +1261,7 @@ def test_execute_dtm_and_aspect_both_explicitly_requested(
     as aspect's dependency), it must still appear in the output — the
     'dependency-only, skip the asset' logic must not swallow an explicit
     request just because dtm also happens to be aspect's source product."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
 
     tile_urls = {"dtm": ["https://example.com/MNT_31H05NE.tif"]}
 
@@ -1317,7 +1317,7 @@ def test_execute_gdal_failure_raises(
     processor_instance, sample_farm_geometry, tmp_path
 ):
     """ProcessorExecuteError is raised when gdalwarp returns non-zero exit code."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
 
     tile_urls = {"dtm": ["https://example.com/MNT_31H05NE.tif"]}
 
@@ -1350,7 +1350,7 @@ def test_execute_timeout_caches_and_publishes_nothing(
 ):
     """A product that runs out of time is neither cached nor published, and
     gdalwarp is bounded by the request budget, below gunicorn's 600 s."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
     tile_urls = {"slope": ["https://example.com/Pentes_31H05NE.tif"]}
 
     with (
@@ -1392,7 +1392,7 @@ def test_execute_second_call_skips_stac_publish_on_warm_cache(
 ):
     """A second call against an already-cached COG must not re-publish the
     STAC item — this is the warm-cache latency the hotfix targets."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
 
     tile_urls = {"dtm": ["https://example.com/MNT_31H05NE.tif"]}
 
@@ -1444,7 +1444,7 @@ def test_execute_retries_stac_publish_after_previous_failure(
     """If _post_to_stac_api fails, no marker is written, so a later call —
     even with a warm COG cache — retries the publish instead of the item
     staying unpublished forever."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
 
     tile_urls = {"dtm": ["https://example.com/MNT_31H05NE.tif"]}
 
@@ -1493,8 +1493,8 @@ def test_get_or_build_cog_invalidates_stale_marker_on_rebuild(
 ):
     """Rebuilding a COG (cache miss) must delete any leftover STAC marker
     from a previous version of the raster, so a stale item isn't served."""
-    cog_path = str(tmp_path / "lidar_dtm_test.tif")
-    marker_path = cog_path + ".stac.json"
+    cog_path = tmp_path / "lidar_dtm_test.tif"
+    marker_path = Path(f"{cog_path}.stac.json")
 
     with open(marker_path, "w") as f:
         json.dump({"id": "stale"}, f)
@@ -1519,7 +1519,7 @@ def test_get_or_build_cog_exposes_the_cog_only_once_complete(
     """An interrupted build must never leave a file at cog_path, or the next
     call would serve it as a cache hit. The temporary name must not end in
     .tif either, or raster-api's /collections would list it mid-write."""
-    cog_path = str(tmp_path / "lidar_dtm_test.tif")
+    cog_path = tmp_path / "lidar_dtm_test.tif"
     seen = {}
 
     def fake_build(output_path):
@@ -1530,7 +1530,7 @@ def test_get_or_build_cog_exposes_the_cog_only_once_complete(
 
     processor_instance._get_or_build_cog(cog_path, "dtm", fake_build)
 
-    assert seen["output_path"] != cog_path
+    assert seen["output_path"] != str(cog_path)
     assert not seen["output_path"].endswith(".tif")
     assert seen["cog_existed_during_build"] is False
     with open(cog_path, "rb") as f:
@@ -1544,7 +1544,7 @@ def test_get_or_build_cog_exposes_the_cog_only_once_complete(
 @pytest.mark.unit
 def test_get_or_build_cog_removes_partial_file_on_failure(processor_instance, tmp_path):
     """A failed build leaves neither the COG nor its temporary file behind."""
-    cog_path = str(tmp_path / "lidar_dtm_test.tif")
+    cog_path = tmp_path / "lidar_dtm_test.tif"
 
     def failing_build(output_path):
         with open(output_path, "wb") as f:
@@ -1562,7 +1562,7 @@ def test_get_or_build_cog_with_real_gdalwarp_yields_a_cog(processor_instance, tm
     """GDAL picks the format from -of COG, not from the .partial extension."""
     source = tmp_path / "source.tif"
     _write_test_raster(str(source), [[1.0, 2.0], [3.0, 4.0]])
-    cog_path = str(tmp_path / "lidar_dtm_test.tif")
+    cog_path = tmp_path / "lidar_dtm_test.tif"
 
     processor_instance._get_or_build_cog(
         cog_path,
@@ -1601,7 +1601,7 @@ def test_worker_killed_mid_write_leaves_no_cog_and_next_call_rebuilds(
 
     output_dir = tmp_path / "out"
     output_dir.mkdir()
-    cog_path = str(output_dir / "lidar_dtm_test.tif")
+    cog_path = output_dir / "lidar_dtm_test.tif"
 
     context = multiprocessing.get_context("fork")
     writing = context.Event()
@@ -1653,7 +1653,7 @@ def test_get_or_build_cog_overwrites_a_leftover_partial_file(
     processor_instance, tmp_path
 ):
     """A partial file left by a killed worker must not block the next build."""
-    cog_path = str(tmp_path / "lidar_dtm_test.tif")
+    cog_path = tmp_path / "lidar_dtm_test.tif"
     with open(f"{cog_path}.partial", "wb") as f:
         f.write(b"stale")
 
@@ -1674,8 +1674,8 @@ def test_get_or_build_cog_overwrites_a_leftover_partial_file(
 @pytest.mark.unit
 def test_get_or_build_cog_keeps_marker_on_cache_hit(processor_instance, tmp_path):
     """A COG cache hit (no rebuild) must leave an existing marker intact."""
-    cog_path = str(tmp_path / "lidar_dtm_test.tif")
-    marker_path = cog_path + ".stac.json"
+    cog_path = tmp_path / "lidar_dtm_test.tif"
+    marker_path = Path(f"{cog_path}.stac.json")
     with open(cog_path, "wb") as f:
         f.write(b"fake")
     with open(marker_path, "w") as f:
@@ -1695,7 +1695,7 @@ BUILD_SECONDS = 1.0
 
 
 def _build_concurrently(
-    processor: LidarFetchProcessor, cog_paths: list[str], runs_log: str
+    processor: LidarFetchProcessor, cog_paths: list[Path], runs_log: str
 ) -> list[dict[str, float]]:
     """Run _get_or_build_cog once per cog_path in forked children started
     together, with a slow builder that logs each build it runs."""
@@ -1710,7 +1710,7 @@ def _build_concurrently(
         with open(runs_log, "a") as log:
             log.write(json.dumps({"start": started, "end": time.time()}) + "\n")
 
-    def run(cog_path: str) -> None:
+    def run(cog_path: Path) -> None:
         start_together.wait(timeout=30)
         processor._get_or_build_cog(cog_path, "dtm", slow_logging_build)
 
@@ -1737,7 +1737,7 @@ def test_concurrent_builds_of_the_same_cog_build_once(
 ) -> None:
     """A sync request and an async job (or two workers) racing on one COG:
     one builds it, the other waits and reuses it."""
-    cog_path = str(tmp_path / "lidar_dtm_test.tif")
+    cog_path = tmp_path / "lidar_dtm_test.tif"
 
     runs = _build_concurrently(
         processor_instance, [cog_path, cog_path], str(tmp_path / "runs.jsonl")
@@ -1755,7 +1755,7 @@ def test_concurrent_builds_of_different_cogs_overlap(
 ) -> None:
     first, second = _build_concurrently(
         processor_instance,
-        [str(tmp_path / "lidar_dtm_a.tif"), str(tmp_path / "lidar_dtm_b.tif")],
+        [tmp_path / "lidar_dtm_a.tif", tmp_path / "lidar_dtm_b.tif"],
         str(tmp_path / "runs.jsonl"),
     )
 
@@ -1765,7 +1765,7 @@ def test_concurrent_builds_of_different_cogs_overlap(
 @pytest.mark.unit
 def test_write_and_load_stac_marker_round_trip(processor_instance, tmp_path):
     """A written marker can be read back as the same STAC item dict."""
-    marker_path = str(tmp_path / "lidar_dtm_test.tif.stac.json")
+    marker_path = tmp_path / "lidar_dtm_test.tif.stac.json"
     stac_item = {"id": "lidar_dtm_test", "type": "Feature", "stac_version": "1.1.0"}
 
     processor_instance._write_stac_marker(marker_path, stac_item)
@@ -1780,7 +1780,7 @@ def test_load_cached_stac_item_ignores_a_marker_from_an_older_stac_version(
 ):
     """A 1.0.0 marker describes an item in the legacy shape; it must be
     republished, not served."""
-    marker_path = str(tmp_path / "lidar_dtm_legacy.tif.stac.json")
+    marker_path = tmp_path / "lidar_dtm_legacy.tif.stac.json"
     processor_instance._write_stac_marker(
         marker_path, {"id": "legacy", "type": "Feature", "stac_version": "1.0.0"}
     )
@@ -1811,7 +1811,7 @@ def test_execute_republishes_when_marker_is_from_an_older_stac_version(
 ):
     """A legacy marker with a matching asset set still describes a 1.0.0 item,
     so a warm-cache call must republish it rather than serve it."""
-    processor_instance.output_dir = str(tmp_path)
+    processor_instance.output_dir = tmp_path
 
     tile_urls = {"dtm": ["https://example.com/MNT_31H05NE.tif"]}
 
@@ -1848,7 +1848,7 @@ def test_execute_republishes_when_marker_is_from_an_older_stac_version(
 
         published = mock_post.call_args_list[0].args[0]
         legacy_marker = next(
-            str(path)
+            path
             for path in tmp_path.glob("*.stac.json")
             if json.loads(path.read_text())["id"] == published["id"]
         )
@@ -1867,7 +1867,7 @@ def test_execute_republishes_when_marker_is_from_an_older_stac_version(
 @pytest.mark.unit
 def test_load_cached_stac_item_missing_returns_none(processor_instance, tmp_path):
     """No marker file means no cached item — must not raise."""
-    marker_path = str(tmp_path / "does_not_exist.stac.json")
+    marker_path = tmp_path / "does_not_exist.stac.json"
     assert processor_instance._load_cached_stac_item(marker_path) is None
 
 
@@ -1876,7 +1876,7 @@ def test_create_stac_item_writes_marker_only_on_publish_success(
     processor_instance, tmp_path
 ):
     """A successful publish leaves a marker behind for future cache hits."""
-    marker_path = str(tmp_path / "lidar_dtm_test.tif.stac.json")
+    marker_path = tmp_path / "lidar_dtm_test.tif.stac.json"
 
     with patch.object(processor_instance, "_post_to_stac_api", return_value=True):
         processor_instance._create_stac_item(
@@ -1885,7 +1885,7 @@ def test_create_stac_item_writes_marker_only_on_publish_success(
             bbox=(0, 0, 1, 1),
             product="dtm",
             asset={"href": "x"},
-            cog_path="x.tif",
+            cog_path=Path("x.tif"),
             marker_path=marker_path,
         )
 
@@ -1896,7 +1896,7 @@ def test_create_stac_item_writes_marker_only_on_publish_success(
 def test_create_stac_item_no_marker_on_publish_failure(processor_instance, tmp_path):
     """A failed publish must not leave a marker — otherwise the item would
     never get (re)published."""
-    marker_path = str(tmp_path / "lidar_dtm_test.tif.stac.json")
+    marker_path = tmp_path / "lidar_dtm_test.tif.stac.json"
 
     with patch.object(processor_instance, "_post_to_stac_api", return_value=False):
         processor_instance._create_stac_item(
@@ -1905,7 +1905,7 @@ def test_create_stac_item_no_marker_on_publish_failure(processor_instance, tmp_p
             bbox=(0, 0, 1, 1),
             product="dtm",
             asset={"href": "x"},
-            cog_path="x.tif",
+            cog_path=Path("x.tif"),
             marker_path=marker_path,
         )
 
@@ -1954,8 +1954,8 @@ def test_create_stac_item_publishes_absolute_hrefs(monkeypatch):
             bbox=(0.0, 0.0, 1.0, 1.0),
             product="dtm",
             asset=asset,
-            cog_path="/data/lidar_dtm_geom_abc123.tif",
-            marker_path="/data/lidar_dtm_geom_abc123.tif.stac.json",
+            cog_path=Path("/data/lidar_dtm_geom_abc123.tif"),
+            marker_path=Path("/data/lidar_dtm_geom_abc123.tif.stac.json"),
         )
 
     assert set(item["assets"]) == {"dtm", "preview", "tilejson"}
@@ -1998,7 +1998,7 @@ def test_add_product_asset_href_is_public(tmp_path, monkeypatch):
             stac_items=stac_items,
             summaries={},
             product="dtm",
-            cog_path=str(cog_path),
+            cog_path=cog_path,
             geometry_geojson={
                 "type": "Polygon",
                 "coordinates": [
@@ -2035,8 +2035,8 @@ def test_preview_asset_carries_the_raster_value_range(tmp_path, monkeypatch):
             bbox=(0.0, 0.0, 1.0, 1.0),
             product="dtm",
             asset={"href": "x"},
-            cog_path=str(cog_path),
-            marker_path=str(cog_path) + ".stac.json",
+            cog_path=cog_path,
+            marker_path=Path(f"{cog_path}.stac.json"),
         )
 
     assert "&rescale=10.0,40.0" in item["assets"]["preview"]["href"]
@@ -2046,7 +2046,7 @@ def test_preview_asset_carries_the_raster_value_range(tmp_path, monkeypatch):
 @pytest.mark.unit
 def test_preview_rescale_is_none_for_an_unreadable_file():
     """A missing COG must not break publishing; the preview goes unrescaled."""
-    assert LidarFetchProcessor._preview_rescale("/nonexistent/x.tif") is None
+    assert LidarFetchProcessor._preview_rescale(Path("/nonexistent/x.tif")) is None
 
 
 @pytest.mark.unit
@@ -2055,7 +2055,7 @@ def test_preview_rescale_is_none_for_a_flat_raster(tmp_path):
     cog_path = tmp_path / "flat.tif"
     _write_test_raster(str(cog_path), [[5.0, 5.0], [5.0, 5.0]])
 
-    assert LidarFetchProcessor._preview_rescale(str(cog_path)) is None
+    assert LidarFetchProcessor._preview_rescale(cog_path) is None
 
 
 @pytest.mark.unit
@@ -2066,7 +2066,7 @@ def test_preview_rescale_is_none_when_values_are_not_finite(tmp_path):
         str(cog_path), [[float("nan"), float("nan")], [float("nan"), float("nan")]]
     )
 
-    assert LidarFetchProcessor._preview_rescale(str(cog_path)) is None
+    assert LidarFetchProcessor._preview_rescale(cog_path) is None
 
 
 @pytest.mark.unit
@@ -2075,7 +2075,7 @@ def test_preview_rescale_ignores_unmasked_nan(tmp_path):
     cog_path = tmp_path / "partial_nan.tif"
     _write_test_raster(str(cog_path), [[float("nan"), 20.0], [30.0, float("nan")]])
 
-    assert LidarFetchProcessor._preview_rescale(str(cog_path)) == "20.0,30.0"
+    assert LidarFetchProcessor._preview_rescale(cog_path) == "20.0,30.0"
 
 
 @pytest.mark.unit
@@ -2088,7 +2088,7 @@ def test_stale_marker_without_render_assets_is_republished(tmp_path, monkeypatch
 
     cog_path = tmp_path / "lidar_dtm_geom_abc123.tif"
     _write_test_raster(str(cog_path), [[10.0, 20.0], [30.0, 40.0]])
-    marker_path = str(cog_path) + ".stac.json"
+    marker_path = Path(f"{cog_path}.stac.json")
     with open(marker_path, "w") as f:
         json.dump(
             {"id": "lidar_dtm_geom_abc123", "assets": {"dtm": {"href": "/data/x.tif"}}},
@@ -2105,7 +2105,7 @@ def test_stale_marker_without_render_assets_is_republished(tmp_path, monkeypatch
             stac_items=stac_items,
             summaries={},
             product="dtm",
-            cog_path=str(cog_path),
+            cog_path=cog_path,
             geometry_geojson={
                 "type": "Polygon",
                 "coordinates": [
@@ -2129,7 +2129,7 @@ def test_current_marker_is_a_cache_hit(tmp_path, monkeypatch):
 
     cog_path = tmp_path / "lidar_dtm_geom_abc123.tif"
     _write_test_raster(str(cog_path), [[10.0, 20.0], [30.0, 40.0]])
-    marker_path = str(cog_path) + ".stac.json"
+    marker_path = Path(f"{cog_path}.stac.json")
     cached = {
         "id": "lidar_dtm_geom_abc123",
         "stac_version": "1.1.0",
@@ -2147,7 +2147,7 @@ def test_current_marker_is_a_cache_hit(tmp_path, monkeypatch):
             stac_items=stac_items,
             summaries={},
             product="dtm",
-            cog_path=str(cog_path),
+            cog_path=cog_path,
             geometry_geojson={
                 "type": "Polygon",
                 "coordinates": [
@@ -2272,8 +2272,8 @@ def test_create_stac_item_uses_subclass_proj_code_and_extra_properties():
             bbox=(0.0, 0.0, 0.0, 0.0),
             product="ls",
             asset=asset,
-            cog_path="/data/x.tif",
-            marker_path="/data/x.tif.stac.json",
+            cog_path=Path("/data/x.tif"),
+            marker_path=Path("/data/x.tif.stac.json"),
             extra_properties={"agri_sdss:sheets": ["31H03SE"]},
         )
 
@@ -2295,8 +2295,8 @@ def test_create_stac_item_extra_properties_never_override_common_ones():
             bbox=(0.0, 0.0, 0.0, 0.0),
             product="ls",
             asset={"href": "https://example.org/cog/x.tif", "roles": ["data"]},
-            cog_path="/data/x.tif",
-            marker_path="/data/x.tif.stac.json",
+            cog_path=Path("/data/x.tif"),
+            marker_path=Path("/data/x.tif.stac.json"),
             extra_properties={"proj:code": "EPSG:4326", "agri_sdss:product": "y"},
         )
 
@@ -2314,7 +2314,7 @@ def test_subclass_metadata_hook_reaches_pygeoapi():
 @pytest.mark.mocked
 def test_add_product_asset_uses_subclass_item_id_prefix(tmp_path):
     processor = _OtherCollectionProcessor({"name": "zz-other-process"})
-    cog_path = str(tmp_path / "dtm.tif")
+    cog_path = tmp_path / "dtm.tif"
     _write_test_raster(cog_path, [[1.0, 2.0], [3.0, 4.0]], nodata=-9999)
 
     with patch.object(

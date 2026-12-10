@@ -9,9 +9,13 @@ from unittest.mock import MagicMock, patch
 
 import duckdb
 import geopandas as gpd
+import pandas as pd
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from shapely.geometry import Polygon
-from vector_api.duckdb_manager import DuckDBManager
+from vector_api.duckdb_manager import DuckDBManager, DuckDBSpatialExtensionError
+from vector_api.parquet_router import router
 
 # ------------------------------------------
 # Fixtures
@@ -248,12 +252,7 @@ def corrupt_parquet_dir(temp_parquet_dir, sample_geoparquet):
 @pytest.fixture
 def corrupt_parquet_client(corrupt_parquet_dir):
     """FastAPI TestClient with a corrupt parquet file in the data dir."""
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    from vector_api.duckdb_manager import DuckDBManager as _DuckDBManager
-    from vector_api.parquet_router import router
-
-    real_manager = _DuckDBManager(data_dir=str(corrupt_parquet_dir))
+    real_manager = DuckDBManager(data_dir=str(corrupt_parquet_dir))
     test_app = FastAPI()
     test_app.include_router(router)
 
@@ -269,8 +268,6 @@ def corrupt_parquet_client(corrupt_parquet_dir):
 @pytest.fixture
 def nonspatial_parquet_dir(tmp_path):
     """Temp dir with a Parquet file that has no geometry column."""
-    import pandas as pd
-
     df = pd.DataFrame({"gid": [1, 2], "name": ["a", "b"], "value": [10, 20]})
     df.to_parquet(tmp_path / "nonspatial.parquet", index=False)
     return tmp_path
@@ -279,12 +276,7 @@ def nonspatial_parquet_dir(tmp_path):
 @pytest.fixture
 def nonspatial_parquet_client(nonspatial_parquet_dir):
     """FastAPI TestClient pointing at the non-spatial parquet directory."""
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    from vector_api.duckdb_manager import DuckDBManager as _DuckDBManager
-    from vector_api.parquet_router import router
-
-    real_manager = _DuckDBManager(data_dir=str(nonspatial_parquet_dir))
+    real_manager = DuckDBManager(data_dir=str(nonspatial_parquet_dir))
     test_app = FastAPI()
     test_app.include_router(router)
 
@@ -332,11 +324,6 @@ def test_invalid_collection_id_special_chars_returns_400(parquet_app_client):
 @pytest.mark.unit
 def test_spatial_extension_failure_returns_503():
     """DuckDBSpatialExtensionError from validate_collection_exists propagates as 503."""
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    from vector_api.duckdb_manager import DuckDBSpatialExtensionError
-    from vector_api.parquet_router import router
-
     test_app = FastAPI()
     test_app.include_router(router)
 
@@ -379,10 +366,6 @@ def test_bbox_no_intersection_returns_empty_features(parquet_app_client):
 @pytest.mark.unit
 def test_query_items_duckdb_error_returns_500(parquet_app_client):
     """A DuckDB error raised inside query_items propagates as 500."""
-    from unittest.mock import MagicMock
-
-    import duckdb
-
     mock_manager = MagicMock()
     mock_manager.query_items.side_effect = duckdb.Error("simulated DuckDB error")
 

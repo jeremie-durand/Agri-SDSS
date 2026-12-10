@@ -10,7 +10,7 @@ COG route, byte-range capable), a TiTiler PNG preview, and a TiTiler TileJSON
 document.
 """
 
-import os
+from pathlib import PurePath, PurePosixPath
 from typing import Optional
 from urllib.parse import quote, unquote
 
@@ -31,17 +31,17 @@ RASTER_API_DATA_DIR = "/data"
 TILE_MATRIX_SET = "WebMercatorQuad"
 
 
-def _filename(cog_path: str) -> str:
+def _filename(cog_path: str | PurePath) -> str:
     """Return the URL-encoded basename of a COG path.
 
     Accepts either a local path or an already-built public URL: the basename is
     unquoted before being re-quoted, so encoding is idempotent and a URL that
     has already been through these builders does not get double-encoded.
     """
-    return quote(unquote(os.path.basename(cog_path)))
+    return quote(unquote(PurePosixPath(cog_path).name))
 
 
-def cog_href(cog_path: str) -> str:
+def cog_href(cog_path: str | PurePath) -> str:
     """Return the public URL of the COG file itself.
 
     The route is served as a static file by the home nginx, so this URL
@@ -58,7 +58,7 @@ def _render_query(rescale: Optional[str], bidx: Optional[int]) -> str:
 
 
 def preview_href(
-    cog_path: str, rescale: Optional[str] = None, bidx: Optional[int] = None
+    cog_path: str | PurePath, rescale: Optional[str] = None, bidx: Optional[int] = None
 ) -> str:
     """Return the public TiTiler PNG preview URL for a COG.
 
@@ -79,7 +79,7 @@ def preview_href(
 
 
 def tilejson_href(
-    cog_path: str, rescale: Optional[str] = None, bidx: Optional[int] = None
+    cog_path: str | PurePath, rescale: Optional[str] = None, bidx: Optional[int] = None
 ) -> str:
     """Return the public TiTiler TileJSON URL for a COG.
 

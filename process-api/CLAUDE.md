@@ -28,8 +28,7 @@ Dockerfile's `i18n` build stage compiles the catalogs.
 | `pedo-coverage` | `pedo_coverage.py` | PostGIS (IRDA 2026, 2022) | [docs/PEDO_COVERAGE_SPECS.md](docs/PEDO_COVERAGE_SPECS.md) |
 
 - Usage and examples: [README.md](README.md). openEO token:
-  [docs/OPENEO_SETUP.md](docs/OPENEO_SETUP.md). Where these disagree with the
-  code, trust the code, and fix the doc when you touch that area.
+  [docs/OPENEO_SETUP.md](docs/OPENEO_SETUP.md).
 - Callers: the home map, the chatbot's `/sdss/query` loop (through
   `PYGEOAPI_INTERNAL_URL`) and direct API users.
 
@@ -64,7 +63,8 @@ docker compose up -d --scale process-worker=2
 
 ```text
 processes/
-  wsgi.py                  gunicorn target: LocaleWSGIMiddleware(pygeoapi APP)
+  wsgi.py                  gunicorn target: LocaleWSGIMiddleware(DefaultJsonFormatMiddleware(pygeoapi APP))
+  response_format.py       JSON by default on process and job routes; HTML pages link them as HTML
   config.py                Every env var, as pydantic-settings classes
   <process>.py             BaseProcessor subclass: validate → resolve → backend → output
   <process>_metadata.py    PROCESS_METADATA (pygeoapi schema, {"en", "fr"} texts)
@@ -122,56 +122,46 @@ Backends that call slow external services cache results in a module-level
 
 ## Execution Model
 
-- The pygeoapi manager is `processes.jobs.manager.AgriJobManager`, set under
-  `server.manager` in `pygeoapi-config.yaml`. pygeoapi ignores a top-level
-  `manager:` block.
-- **Sync** (no `Prefer: respond-async`, or a process without `async-execute`):
-  the process runs inline in the gunicorn worker exactly as under pygeoapi's
-  `Dummy` manager: same outputs, failure body (`400`,
-  `Error executing process: …`) and status. It writes no job row, so it does
-  not depend on the database, unless the process itself reads PostGIS (the
-  PostGIS processes, `vegetation-indices`, `sentinel-fetch`, and
-  `eodag-search` given a `polygon` or `farm_id`, whose BDPPAD parcel check
-  fails closed without it).
-- **Async** (`Prefer: respond-async` on `sentinel-fetch`, `lidar-fetch`,
-  `lidar-flowpath`, `som-predict-soil`, `eodag-search`,
-  `vegetation-indices` or `pavics-indicators`): the row is queued
-  as `accepted` with the inputs and the request locale. The answer is `201` plus
-  `Location`, and `process-worker` runs the job (see `processes/jobs/`).
-  Declare `async-execute` in a process's `jobControlOptions` only if its
-  outputs are JSON: async results are stored as `jsonb` in the job row.
-- `process-worker` (`processes/worker.py`, same image) claims one job at a
-  time, holds the job's advisory lock and runs it in a `spawn` child, which
-  writes the result. The parent fails the job when the child crashes, passes
-  `PROCESS_JOB_TIMEOUT_SECONDS` or is stopped by SIGTERM, and periodically
-  sweeps orphaned jobs and purges old ones. It reads the processes from the
-  same `pygeoapi-config.yaml`. The jobs table is its
-  `server.manager.connection.table` when set, else `PROCESS_JOBS_TABLE`, for
-  the manager, the worker and the boot step alike
-  (`jobs/schema.py:jobs_table`). Scale it with replicas;
-  without a running worker, async jobs stay `accepted`.
-- All job SQL lives in `processes/jobs/store.py`. Job rows are timestamped
-  in pygeoapi's format; `/jobs` sorts on `started`, so it is set at
-  submission.
-- pygeoapi builds every served `jobControlOptions` from `manager.is_async`,
-  not from the metadata, and adds `Location` to every execution answer.
-  `processes/jobs/http.py`, installed on pygeoapi's Flask app in `wsgi.py`,
-  restores each process's declared options, drops `Location` from non-`201`
-  answers, and removes job-list links from the landing page (JSON and HTML)
-  and from JSON process descriptions; HTML process pages keep pygeoapi's.
-  pygeoapi's responses reach it without a mimetype, so it tries the body as
-  JSON first.
-- home nginx answers `404` to the public job list and `405` to any
-  non-read method on `/process-api/jobs/…`. A job id is a capability link.
-- gunicorn still runs **one sync worker** (compose sets neither
-  `WEB_CONCURRENCY` nor `GUNICORN_TIMEOUT`), with a 600 s timeout. A long
-  *sync* execution therefore still blocks every other request, so callers of
-  the long processes should use async.
-- Timeouts line up: gunicorn 600 s → home nginx `proxy_read_timeout 630s`.
-  Caddy rate-limits `POST …/execution` (see `caddy/Caddyfile`).
-- `start.sh` only substitutes `${HOST_PROTOCOL}` and `${HOST_URL}` in the
-  config. Any other `${VAR}` in `pygeoapi-config.yaml` stays literal. Add a
-  new variable to the `envsubst` list if you need it resolved.
+Detail and the full route lists: [docs/EXECUTION_MODEL.md](docs/EXECUTION_MODEL.md).
+
+- Set the manager (`processes.jobs.manager.AgriJobManager`) under
+  `server.manager` in `pygeoapi-config.yaml`, always instead of a top-level
+  `manager:` block: pygeoapi ignores that block
+  ([job manager](docs/EXECUTION_MODEL.md#job-manager)).
+- **Sync** runs (no `Prefer: respond-async`, or no `async-execute`) behave as
+  under pygeoapi's `Dummy` manager and write no job row, so they must keep
+  working without the database unless the process itself reads PostGIS
+  ([sync execution](docs/EXECUTION_MODEL.md#sync-execution)).
+- **Async** runs queue an `accepted` row and answer `201` plus `Location`;
+  `process-worker` runs them, so without a running worker they stay
+  `accepted`. Declare `async-execute` in `jobControlOptions` only for JSON
+  outputs: async results are stored as `jsonb` in the job row
+  ([async execution](docs/EXECUTION_MODEL.md#async-execution),
+  [process worker](docs/EXECUTION_MODEL.md#process-worker)).
+- All job SQL lives in `processes/jobs/store.py`. Set `started` at
+  submission: `/jobs` sorts on it
+  ([job store](docs/EXECUTION_MODEL.md#job-store)).
+- pygeoapi serves `jobControlOptions` from `manager.is_async` and adds
+  `Location` to every answer; `processes/jobs/http.py` corrects both and
+  hides job-list links. Keep it installed in `wsgi.py`, or every process
+  advertises `async-execute` and sync answers link a job that has no
+  record
+  ([job control options](docs/EXECUTION_MODEL.md#job-control-options-and-location)).
+- `processes/response_format.py` makes process and job routes default to
+  JSON, and `install_html_link_rule` keeps HTML pages linking HTML. Keep both
+  wrapped in `wsgi.py` and in `test/job_api.py`, or a browser gets HTML where
+  clients expect JSON
+  ([response format](docs/EXECUTION_MODEL.md#response-format)).
+- home nginx answers `404` to the public job list and `405` to any non-read
+  method on `/process-api/jobs/…`. Keep both: a job id is a capability link
+  ([public job routes](docs/EXECUTION_MODEL.md#public-job-routes)).
+- gunicorn runs **one sync worker** with a 600 s timeout, so a long *sync*
+  execution blocks every other request; callers of the long processes should
+  use async. Keep home nginx's `proxy_read_timeout 630s` above gunicorn's
+  600 s ([gunicorn and timeouts](docs/EXECUTION_MODEL.md#gunicorn-and-timeouts)).
+- `start.sh` only substitutes `${HOST_PROTOCOL}` and `${HOST_URL}`; any other
+  `${VAR}` in `pygeoapi-config.yaml` stays literal until you add it to the
+  `envsubst` list ([config substitution](docs/EXECUTION_MODEL.md#config-substitution)).
 
 ## Configuration
 
@@ -182,7 +172,6 @@ Backends that call slow external services cache results in a module-level
   drives `location_type=farm_id`. The table must exist. The `.env.example`
   value `public.my_farm_parcels` is a placeholder, and farm-id lookups fail
   until it names a real table.
-- The database role is the app role (`DB_USER` mapped onto `POSTGRES_USER`).
 
 ## Outputs and Cross-Service Contracts
 
@@ -191,19 +180,19 @@ Backends that call slow external services cache results in a module-level
   `data/output/raster_cog`), which must stay raster-api's mount for the `/cog`
   and TiTiler hrefs to resolve. They publish STAC items to
   `sentinel2_eo_products` / `lidar_quebec` / `lidar_flowpath` at
-  `ApiConfig.STAC_API_URL`, which is internal (`http://stac-api:8081`). The
-  public `/stac-api/` path is read-only and rejects writes with 403. With
+  `ApiConfig.STAC_API_URL` ([internal STAC
+  publishing](../.claude/rules/python.md#cross-service-contracts)). With
   `STAC_PUBLISH_ENABLED=false` they send nothing to the STAC API and write no
   publish marker; the results are unchanged.
 - COG writers take a per-COG `flock` on `<cog>.tif.lock` through
   `processes/file_lock.py` (`_get_or_build_cog` for LiDAR, `_generate_assets`
   for Sentinel), so concurrent runs on one host build each COG once. Keep
   every write to the fixed `.partial` path, and its rename onto the COG,
-  inside that lock. Lock files are never deleted by the code.
+  inside that lock. The code always leaves lock files in place.
 - Build every public href with `asset_url_utils.py`. `COG_ROUTE` is one of the
   four `/cog` copies guarded by `test/test_cog_route_consistency.py`, and
-  `RASTER_API_DATA_DIR = "/data"` must match raster-api's mount (see
-  [raster-api/CLAUDE.md](../raster-api/CLAUDE.md#the-url-contract)).
+  `RASTER_API_DATA_DIR` is a [cross-service
+  contract](../.claude/rules/python.md#cross-service-contracts).
 - `som-predict-soil` reads `BareSoil_TOPCLI_*.parquet` from `DUCKDB_DATA_DIR`
   (ingested by gis-pipeline). It caches trained models keyed by a fingerprint
   of those files (`som_model_store.py`). `get_or_train()` holds an `flock` on
@@ -211,49 +200,41 @@ Backends that call slow external services cache results in a module-level
   processes on the same host train a scenario once. Keep every bundle read
   and write inside that lock.
   - Callers send `som_field_boundaries.gid` (the column `SOM_ID_COLUMN`
-    names, `gid` by default); the process translates it to the GEE
-    `FIELD_ID` through `gee_field_id`, which gis-pipeline stamps. The two
-    identifiers differ, so never compare them directly.
+    names, `gid` by default), translated through `gee_field_id`
+    ([`gid` is not `FIELD_ID`](../.claude/rules/python.md#cross-service-contracts)).
   - `som-field-match`, and `som-predict-soil` given a location, rank fields by
     `som_field_boundaries.has_gee_data`, which gis-pipeline stamps at the end
     of each run.
-  - Known fields are served field-grouped cross-validated predictions, never
-    out-of-bag ones. Bump `BUNDLE_FORMAT_VERSION` whenever cached bundles
+  - Known fields are served field-grouped cross-validated predictions, always
+    instead of out-of-bag ones. Bump `BUNDLE_FORMAT_VERSION` whenever cached bundles
     become wrong to serve.
 
 ## Internationalization
 
-- `wsgi.py` wraps pygeoapi in `LocaleWSGIMiddleware`, because pygeoapi never
-  passes its negotiated locale to `execute()`. `lang` and `Accept-Language`
+- `wsgi.py` wraps pygeoapi in `LocaleWSGIMiddleware`, because pygeoapi keeps
+  its negotiated locale away from `execute()`. `lang` and `Accept-Language`
   both work.
 - `ProcessorExecuteError` messages and pydantic validator messages go through
-  `_()`, with literal msgids and `.format()`. Process titles and descriptions
+  `_()`. Process titles and descriptions
   use the `{"en", "fr"}` metadata structs.
 
 ## Logging
 
-- Use stdlib `logging` with lazy `%s`, as most of the code does. The remaining
-  f-string log calls (about a dozen) are debt; convert them on lines you touch.
+- Follow the shared [logging rule](../.claude/rules/python.md#logging); about a
+  dozen f-string log calls remain.
 - pygeoapi's own logging is set to `DEBUG` into `/tmp/pygeoapi.log` inside the
   container (`pygeoapi-config.yaml`). It is not visible in
   `docker compose logs`.
 
 ## Testing
 
-- The suite is `unit` and `mocked`, apart from the integration tests below. openEO
-  (`openeo.connect`), THREDDS, GeoMet, LiDAR downloads, `requests` and
-  `psycopg` are always patched, and a test must never reach a real external
-  service.
-- One exception is the job store and queue: `test_jobs_*_integration.py`
-  (`integration`) run against the live database. Each test creates a
-  throwaway `zz_it_jobs_*` table and drops it afterwards, and the module skips
-  when PostgreSQL is unreachable. `SKIP LOCKED` claims and advisory-lock crash
-  detection cannot be mocked. `test_bdppad_parcels.py` is another
-  exception: the BDPPAD overlap ratio is computed by PostGIS, so it runs on a
-  throwaway `bdppad_zz_it_*` table, dropped afterwards, and skips the same
-  way. `test_water_distance_integration.py` does the same on a
-  `zz_it_water_*` table, because the closest point is computed on the
-  geography type. Keep every other database access patched.
+- openEO (`openeo.connect`), THREDDS, GeoMet, LiDAR downloads, `requests` and
+  `psycopg` are always patched.
+- Live-database tests: `test_jobs_*_integration.py` on `zz_it_jobs_*` tables
+  (`SKIP LOCKED` claims and advisory-lock crash detection cannot be mocked),
+  `test_bdppad_parcels.py` on `bdppad_zz_it_*` tables (the BDPPAD overlap
+  ratio is computed by PostGIS), and `test_water_distance_integration.py` on
+  `zz_it_water_*` tables (the closest point is computed on the geography type).
 - Tests import `processes.<module>`. Inside `processes/`, prefer relative
   imports; `asset_url_utils.py` is the one module using
   `from processes.config import …`.

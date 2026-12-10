@@ -1,5 +1,7 @@
 """Unit tests for public STAC asset URL construction."""
 
+from pathlib import Path
+
 import pytest
 from processes.asset_url_utils import cog_href, preview_href, tilejson_href
 
@@ -24,6 +26,14 @@ def test_cog_href_keeps_only_the_basename(public_host):
     assert (
         cog_href("/some/nested/dir/x.tif") == "https://agri-sdss.duckdns.org/cog/x.tif"
     )
+
+
+@pytest.mark.unit
+def test_href_builders_accept_a_path_like_a_string(public_host):
+    path = Path("/data/relevé 1.tif")
+    assert cog_href(path) == cog_href(str(path))
+    assert preview_href(path, rescale="0,1") == preview_href(str(path), rescale="0,1")
+    assert tilejson_href(path) == tilejson_href(str(path))
 
 
 @pytest.mark.unit

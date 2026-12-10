@@ -1,5 +1,7 @@
 """Unit tests for SOM field-level aggregation backend."""
 
+import json
+
 import pandas as pd
 import pytest
 from processes.som_backend.som_field_backend import (
@@ -109,7 +111,5 @@ class TestSOMFieldBackendRun:
             assert key in pred
 
     def test_all_values_are_json_serialisable(self):
-        import json
-
         result = SOMFieldBackend().run(_make_preds_df())
         json.dumps(result)  # raises if not serialisable

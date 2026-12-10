@@ -12,7 +12,12 @@ show up (#277, #287, #289). For each catalog it asserts that:
 3. the known heavy Parquet requests (HEAVY_PARQUET_CHECKS) answer 200, on
    every run; a collection missing from the stack is skipped;
 4. the ``next`` link of a STAC items page stays under ``/stac-api/``, so a
-   client outside the Docker network can follow it.
+   client outside the Docker network can follow it;
+5. every asset href of the first item of each STAC collection starts with the
+   public origin (``SMOKE_PUBLIC_ORIGIN``, which ``make smoke-catalogs`` reads
+   from home as ``HOST_PROTOCOL://HOST_URL``). A ``file://`` href, a container
+   path, an internal service host or ``http://`` behind HTTPS is named as the
+   cause. With the variable unset, the STAC walk reports one failure.
 
 Requests run one at a time. The first 502, 503 or 504 stops the walk of that
 API, since the service is down and further requests only hit it while it
@@ -39,6 +44,8 @@ from urllib.parse import quote, urlparse
 
 BASE_URL: str = os.environ.get("SMOKE_BASE_URL", "http://home:8080").rstrip("/")
 WALK_ALL: bool = os.environ.get("SMOKE_CATALOGS_ALL") == "1"
+PUBLIC_ORIGIN: str = os.environ.get("SMOKE_PUBLIC_ORIGIN", "").rstrip("/")
+CONTAINER_DATA_PREFIX: str = "/data/"
 TIMEOUT_SECONDS: int = 60
 PARQUET_DEFAULT_CAP: int = 25
 SERVICE_DOWN_STATUSES: frozenset[int] = frozenset({502, 503, 504})
@@ -155,14 +162,64 @@ def check_items(
         return [f"{path}: HTTP {status}"]
     if not isinstance(body, dict) or body.get("type") != "FeatureCollection":
         return [f"{path}: not a FeatureCollection"]
+    if not list_path.startswith(STAC_PREFIX):
+        return []
+    failures: list[str] = []
     next_path = next_page(body)
+    if next_path is not None and not next_path.startswith(STAC_PREFIX):
+        failures.append(f"{path}: next link {next_path} is outside {STAC_PREFIX}")
+    if PUBLIC_ORIGIN:
+        failures += item_asset_failures(path, body, PUBLIC_ORIGIN)
+    return failures
+
+
+def asset_href_failure(href: str, origin: str) -> str | None:
+    """Why an asset href is not on the public origin, or None when it is.
+
+    Only the scheme, host and path count: a TiTiler preview href on the
+    public origin may carry a container path in its ``url`` query.
+    """
+    if href.startswith(f"{origin}/"):
+        return None
+    target = urlparse(href)
+    public = urlparse(origin)
+    if target.scheme == "file":
+        return "file:// href, a path on the publishing host"
+    if not target.scheme and target.path.startswith(CONTAINER_DATA_PREFIX):
+        return "container path, not a URL"
     if (
-        list_path.startswith(STAC_PREFIX)
-        and next_path is not None
-        and not next_path.startswith(STAC_PREFIX)
+        target.scheme == "http"
+        and public.scheme == "https"
+        and target.netloc == public.netloc
     ):
-        return [f"{path}: next link {next_path} is outside {STAC_PREFIX}"]
-    return []
+        return "http:// behind HTTPS (FORWARDED_ALLOW_IPS or HOST_PROTOCOL)"
+    if target.hostname == public.hostname:
+        return f"not on the public origin {origin}"
+    if target.hostname == "localhost":
+        return "localhost href: the publisher's HOST_URL is unset or wrong"
+    if target.hostname and "." not in target.hostname:
+        return f"internal service host {target.hostname}"
+    return f"not on the public origin {origin}"
+
+
+def item_asset_failures(path: str, body: dict[str, Any], origin: str) -> list[str]:
+    """Report every asset href of the page's first item that is off the origin."""
+    features = body.get("features") or []
+    if not features or not isinstance(features[0], dict):
+        return []
+    assets = features[0].get("assets") or {}
+    if not isinstance(assets, dict):
+        return [f"{path}: assets is not an object"]
+    failures: list[str] = []
+    for key, asset in sorted(assets.items()):
+        href = asset.get("href") if isinstance(asset, dict) else None
+        if not isinstance(href, str) or not href:
+            failures.append(f"{path}: asset {key}: no href")
+            continue
+        cause = asset_href_failure(href, origin)
+        if cause:
+            failures.append(f"{path}: asset {key}: {cause} ({href})")
+    return failures
 
 
 def spread_sample(ids: list[str], cap: int) -> list[str]:
@@ -179,6 +236,8 @@ def spread_sample(ids: list[str], cap: int) -> list[str]:
 def walk_collections(name: str, list_path: str, cap: int | None) -> list[str]:
     """Open the items page of every collection, or of ``cap`` spread over them."""
     failures: list[str] = []
+    if list_path.startswith(STAC_PREFIX) and not PUBLIC_ORIGIN:
+        failures.append(f"{name}: SMOKE_PUBLIC_ORIGIN unset, asset hrefs not checked")
     walked = 0
     last_walked = "(none)"
     try:

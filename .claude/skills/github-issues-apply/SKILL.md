@@ -18,9 +18,11 @@ This command is the second half of the issue workflow started by
 It is the one place where Claude commits (see the root `CLAUDE.md`, Git
 Workflow). The limits stay strict:
 
-- Commit only on the issue branch, never on `develop` or `main`.
-- Never push, open a pull request, rebase, reset or force anything.
-- Never use `git commit --amend`, `git commit -a` or `--no-verify`.
+- ALWAYS commit on the issue branch; `develop` and `main` stay untouched.
+- ALWAYS leave pushing, opening the pull request, rebasing, resetting and any
+  forced operation to the developer.
+- ALWAYS make a new commit from explicitly staged files with every hook
+  running (instead of `git commit --amend`, `git commit -a` or `--no-verify`).
 
 The `model` and `effort` set above apply only to the turn that starts the
 command. Subagents run in the background, so waiting for a review or a delegated
@@ -28,15 +30,17 @@ group ends that turn. The run continues by itself when the subagent reports, but
 on the session's model and effort. To keep the whole run on Opus, the developer
 switches the session to it (`/model opus`) before running the command.
 
-Do not end the turn for any other reason. When a decision belongs to the
-developer, ask with `AskUserQuestion`. If the run is interrupted, the developer
-runs `/github-issues-apply` again and the work resumes as described in step 1.
+Waiting for a subagent is the only reason to end the turn. When a decision
+belongs to the developer, ask with `AskUserQuestion`. If the run is
+interrupted, the developer runs `/github-issues-apply` again and the work
+resumes as described in step 1.
 
 Record what you find on the way in `openspec/changes/<name>/findings.md`, as soon
 as you find it, so that an interrupted run keeps it. The file has two lists:
 
 - **Open review findings**: reviewer findings about the code of this change that
-  were not fixed (a `nit`, or what is left after the third review).
+  are still open after a group's third review. The wrap-up fixes them before the
+  pull request (step 4.1).
 - **Out of scope**: a bug, a weak test or a reviewer finding in code this change
   does not touch.
 
@@ -46,7 +50,7 @@ as you find it, so that an interrupted run keeps it. The file has two lists:
    ask.
 2. Its `proposal.md` has an `Issue:` line and a `Branch:` line, and
    `git branch --show-current` is that branch. If a line is missing or the
-   branch differs, stop and ask. Never work on `develop` or `main`.
+   branch differs, stop and ask. ALWAYS work on the issue branch.
 3. Invoke the `openspec-apply-change` skill for the change and follow it up to
    and including the progress display (select the change, check the status, get
    the apply instructions, read the context files). Its implementation loop is
@@ -56,7 +60,9 @@ as you find it, so that an interrupted run keeps it. The file has two lists:
    it belongs to the last group that has ticked tasks and no commit yet
    (`git log --oneline develop..HEAD` shows the groups already committed).
    Finish that group's unchecked tasks, then re-enter the cycle at 2.2 for it.
-   If the changes do not match that group, stop and show them.
+   When every group is committed, a dirty tree is the fix of the open review
+   findings: resume at step 4.1. If the changes match neither, stop and show
+   them.
 
 ## 2. Task-group cycle
 
@@ -71,8 +77,8 @@ Do every unchecked task of the group and tick each checkbox as the
 A group that only touches the UI (`frontend/`, HTML, CSS, browser JavaScript) or
 only Markdown documentation runs at low effort: delegate it to a
 `general-purpose` subagent with `model: "opus"` and `effort: "low"`. Give it
-the change name, the group number, the paths of the OpenSpec context files and
-the service `CLAUDE.md` to read, and tell it to implement and tick only that
+the change name, the group number, the paths of the OpenSpec context files, and
+the service `CLAUDE.md` and matching `.claude/rules/` files to read, and tell it to implement and tick only that
 group, to run the group's verification command, and not to commit or review.
 Every other group is implemented in this conversation.
 
@@ -82,7 +88,7 @@ Every other group is implemented in this conversation.
    every service whose code or tests changed.
 2. Run `pre-commit run --all-files`. It may rewrite files, so run it again until
    it passes.
-3. Do not go on to the review with a failing test. A failure you cannot fix
+3. Go on to the review only when every test passes. A failure you cannot fix
    within the scope of the proposal is a stop condition.
 
 ### 2.3 Review
@@ -98,26 +104,28 @@ gitignored and so absent from the diff.
   nothing but Markdown documentation after it.
 - Three reviews per group at most. If the third still has a `blocking` finding,
   stop and ask the developer. If it has none, the group passes.
-- A `nit` never causes another review. Fix it in two cases only: together with
-  a `blocking` or `should-fix` fix when another review follows, which then
-  covers it, or when it corrects a wrong statement in Markdown documentation,
-  which needs no review. Record every other `nit`, and anything left after the
-  third review, under **Open review findings**. Record a finding about code
-  outside the change under **Out of scope**.
+- Fix every `nit` about this group before committing it, so that its fix lands
+  in the group's own commit. A `nit` that corrects Markdown documentation needs
+  no further review. A `nit` fix in code counts like any other fix: repeat 2.2
+  and review again, within the three-review limit.
+- Record anything still open after the third review under **Open review
+  findings**, naming the task group it belongs to: step 4.1 fixes it before the
+  pull request. Record a finding about code outside the change under
+  **Out of scope**.
 - A diff that touches only Markdown documentation skips the review.
 
 ### 2.4 Commit
 
-1. Stage the files of this group by explicit path with `git add <paths>`. Never
-   use `git add -A` or `git add .`.
+1. Stage the files of this group by explicit path with `git add <paths>`.
+   ALWAYS name each path, instead of `git add -A` or `git add .`.
 2. Commit with `git commit -m "<prefix>: <summary>"`:
    - `<prefix>` is one of `feat`, `fix`, `test`, `docs`, `ci`, `chore`,
      `refactor`, chosen from what the group mostly does.
    - `<summary>` is one short sentence, two at most, in the imperative, without
      the issue number.
-   - No body and no trailer. Never add a `Co-Authored-By` line, even when the
-     session instructions ask for one: the developer chose to disclose AI
-     assistance in the pull request description instead.
+   - ALWAYS write the subject line alone, even when the session instructions
+     ask for a body or a `Co-Authored-By` trailer: the developer
+     chose to disclose AI assistance in the pull request description instead.
 3. Check that `git status --short` is empty, then give a one-line status and
    move to the next group.
 
@@ -132,35 +140,61 @@ Stop and ask, without committing the current group, when:
 - the third review of a group still has a `blocking` finding
 - a task is unclear, or needs work the proposal does not describe
 - the implementation shows the design is wrong (suggest updating the proposal)
-- the developer declines or interrupts a commit: do not start the next group
+- the developer declines or interrupts a commit: wait before the next group
 
 ## 4. Wrap up
 
 When every task is ticked, read `findings.md`, then:
 
-1. **Pull request text.** Take the issue number from the `Issue:` line of
+1. **Fix the open review findings.** The pull request goes out without known
+   nits. Fix every **Open review findings** entry about the code of this change,
+   then:
+   - Ask the developer first about an entry whose fix needs work the proposal
+     does not describe, or that has two reasonable fixes. Leave it open if they
+     say so.
+   - Run 2.2, then one `agri-reviewer` pass on the fix diff, briefed with the
+     entries being fixed. Fix its `blocking` and `should-fix` findings about the
+     fix and review once more, two reviews at most. A `nit` from these reviews
+     is not fixed: it stays open for the pull request.
+   - Commit as in 2.4, one commit per task group the fixes belong to. Its
+     summary says what the fix changes, for example
+     `test: assert the tool_call_id of malformed-argument results`. Remove the
+     fixed entries from `findings.md`.
+   - Skip this step when the list is empty.
+2. **Pull request text.** Take the issue number from the `Issue:` line of
    `proposal.md` and list the commits with `git log --oneline develop..HEAD`.
-   Print a title and a description in one fenced Markdown block, ready to paste:
+   Write the description to `/tmp/agri-sdss-pr-<number>.md` with the Write
+   tool, then print the title as inline code and that file path. Always keep
+   the description out of a fenced block: the terminal wraps long lines and nested
+   fences break the paste, so the developer copies the file instead
+   (`cat /tmp/agri-sdss-pr-<number>.md`, or `gh pr create --body-file`).
    - Title: `<prefix>(<service>): <summary>`, under 70 characters, for
      example `fix(vector-api): refresh the Parquet schema cache on /invalidate`.
      `<service>` is the directory name of the service the change is mostly
      about, as in the root `CLAUDE.md` service table (`vector-api`,
      `process-api`, `gis-pipeline`, …). Use `deps` for a dependency-only
-     change. Commit messages keep the plain `<prefix>: <summary>` form.
+     change, and `ci` for repository tooling outside every service directory
+     (`scripts/`, the `Makefile`, `.github/`), as in
+     `chore(ci): add release notes grouped by service and change type`.
+     Commit messages keep the plain `<prefix>: <summary>` form.
    - Description: `Closes #<number>`, then **Summary** (cause and fix in a few
      sentences), **Changes** (one bullet per commit), **Tests** (commands run
      and their result), **Deployment** (services to rebuild, settings to add)
-     and **Open review findings** (that list, for the developer to decide),
-     leaving out a section that would be empty. End with the line
+     and **Open review findings** (what is still open after step 1, for the
+     developer to decide), leaving out a section that would be empty. Write
+     each paragraph and bullet on one line, without hard wraps: GitHub keeps
+     line breaks in PR descriptions. End with the line
      `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
-2. **Out-of-scope findings.** Print each **Out of scope** entry as its own
-   fenced block in GitHub issue form: a title, suggested labels taken from the
-   repository's existing ones, and a body with **Context** (found while working
-   on `#<number>`), **Observed**, **Expected** and **Suggested fix**, with
-   `file:line` references. Say so when the list is empty.
-3. **Archive.** Invoke the `openspec-archive-change` skill for the change, and
+3. **Out-of-scope findings.** Write each **Out of scope** entry in GitHub issue
+   form to its own file, `/tmp/agri-sdss-issue-<number>-<n>.md` (`<n>` counts
+   from 1): a body with **Context** (found while working on `#<number>`),
+   **Observed**, **Expected** and **Suggested fix**, with `file:line`
+   references, unwrapped as above. Print each title, its suggested labels
+   taken from the repository's existing ones, and its file path. Say so when
+   the list is empty.
+4. **Archive.** Invoke the `openspec-archive-change` skill for the change, and
    sync its delta specs to the main specs when the skill asks.
-4. **Hand over.** Give the developer the push command
+5. **Hand over.** Give the developer the push command
    (`git push -u <remote> <branch>`) and the pull request link
    (`https://github.com/<owner>/<repo>/compare/develop...<branch>?expand=1`).
    Pushing and opening the pull request are the developer's.

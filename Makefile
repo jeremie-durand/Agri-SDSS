@@ -2,7 +2,7 @@ build:
 	mkdir -p data/input data/duckdb/duckdb_extensions data/output/raster_cog
 	docker compose build || docker compose build
 
-test-all: test-i18n test-home test-gis-pipeline test-stac-api test-vector-api test-raster-api test-process-api test-repo-consistency test-chatbot
+test-all: test-i18n test-home test-gis-pipeline test-stac-api test-vector-api test-raster-api test-process-api test-repo-consistency test-scripts test-chatbot
 	docker compose up -d --force-recreate --wait vector-api raster-api process-api
 	docker compose restart home
 
@@ -23,15 +23,47 @@ test-repo-consistency:
 	docker compose run --rm --no-deps -T -v $(CURDIR):/repo -w /repo \
 		process-api pytest scripts/test/test_database_pgdata_consistency.py -v -p no:cacheprovider
 	docker compose run --rm --no-deps -T -v $(CURDIR):/repo -w /repo \
-		process-api pytest chatbot/test/test_public_prefixes_consistency.py -v -rs -p no:cacheprovider
+		process-api pytest chatbot/test/test_public_prefixes_consistency.py \
+		chatbot/test/test_compose_urls_consistency.py -v -rs -p no:cacheprovider
+
+test-scripts:
+	docker compose run --rm --no-deps -T -v $(CURDIR):/repo -w /repo \
+		process-api pytest scripts/test/test_release_notes.py \
+		scripts/test/test_smoke_browser_pages.py scripts/test/test_smoke_catalogs.py -v \
+		-o pythonpath=scripts -p no:cacheprovider
+
+# GitHub release body for the PRs merged between two refs, grouped by service.
+# Git runs on the host (no image ships it); the script reads its output on stdin.
+RELEASE_REMOTE = $(shell git remote | grep -qx upstream && echo upstream || echo origin)
+RELEASE_REPO ?= $(shell git remote get-url $(RELEASE_REMOTE) | sed -E \
+	's#^(https://([^@/]*@)?github\.com/|git@github\.com:|ssh://git@github\.com/)##; s#\.git$$##')
+
+release-notes:
+	@if [ -z "$(FROM)" ] || [ -z "$(TO)" ]; then \
+		echo "usage: make release-notes FROM=<tag> TO=<ref> [RELEASE_REPO=<owner>/<repo>]" >&2; \
+		exit 2; \
+	fi
+	@for ref in "$(FROM)" "$(TO)"; do \
+		git rev-parse --verify --quiet "$$ref^{commit}" >/dev/null \
+			|| { echo "unknown ref: $$ref (fetch the tags first)" >&2; exit 2; }; \
+	done
+	@echo "$(RELEASE_REPO)" | grep -Eqx '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' \
+		|| { echo "RELEASE_REPO is not <owner>/<repo>; set RELEASE_REPO=<owner>/<repo>" >&2; exit 2; }
+	@git log --merges --diff-merges=first-parent --name-only \
+		--format='%x1e%H%n%B%x1f' $(FROM)..$(TO) \
+		| docker compose run --rm --no-deps -T -v $(CURDIR):/repo -w /repo \
+		process-api python scripts/release_notes.py \
+		--from $(FROM) --to $(TO) --repo $(RELEASE_REPO)
 
 generate-args:
 	docker compose run --build --rm --no-deps \
 		-v $(CURDIR)/gis-pipeline/docs:/app/docs \
 		gis-pipeline python3 -m gis_pipeline.generate_args_md
 
+# REQUIRE_INTEGRATION=1 turns a skip for a missing database or missing admin
+# credentials into a failure, so CI cannot pass on skipped integration tests.
 test-stac-api:
-	docker compose run --build --rm \
+	docker compose run --build --rm -e REQUIRE_INTEGRATION=1 \
 		stac-api pytest stac_api/test/ -v --cov --cov-report=term-missing
 
 test-vector-api:
@@ -46,14 +78,19 @@ test-process-api:
 	docker compose run --build --rm process-api pytest process_api/test/ -v
 
 test-chatbot:
-	docker compose run --build --rm chatbot-backend pytest chatbot/test/ -v
+	docker compose run --build --rm \
+		chatbot-backend pytest chatbot/test/ -v --cov --cov-report=term-missing
 
 test-home:
 	docker run --rm -v $(CURDIR)/frontend/home:/home:ro -w /home node:24.22.2-alpine \
 		node --experimental-vm-modules --disable-warning=ExperimentalWarning --test 'test/*.test.mjs'
 
+# check.py is an authoring tool kept out of every image, so its tests mount it.
+# REQUIRE_INTEGRATION=1 fails, rather than skips, a test whose artifact is missing.
 test-i18n:
-	docker compose run --build --rm --no-deps process-api pytest agri_i18n/test/ -v
+	docker compose run --build --rm --no-deps -e REQUIRE_INTEGRATION=1 \
+		-v $(CURDIR)/agri_i18n/check.py:/app/agri_i18n/check.py:ro \
+		process-api pytest agri_i18n/test/ -v
 
 # --- i18n catalog authoring -------------------------------------------------
 # Runs inside process-api, whose image already carries Babel as a pygeoapi
@@ -105,7 +142,8 @@ test-caddy:
 
 .PHONY: build lint-dockerfiles lint-md lint-nginx scan-secrets test-caddy generate-args \
 	smoke-entrypoints smoke-stac-browser smoke-browser-pages smoke-catalogs check-materialized \
-	check-parquet-memory test-i18n test-home i18n-extract i18n-update i18n-compile i18n-check
+	check-parquet-memory test-i18n test-home test-scripts release-notes i18n-extract i18n-update i18n-compile \
+	i18n-check
 
 # Ignored rules, and why (hadolint exits non-zero on any warning, so each must be
 # listed explicitly rather than blanket-suppressed
@@ -210,6 +248,7 @@ smoke-catalogs:
 		--network eoapi-network \
 		-v $(CURDIR)/scripts/smoke_catalogs.py:/smoke/smoke_catalogs.py:ro \
 		-e SMOKE_CATALOGS_ALL=$(if $(filter 1,$(ALL)),1,0) \
+		-e SMOKE_PUBLIC_ORIGIN=$$(docker compose exec -T home sh -c 'echo "$$HOST_PROTOCOL://$$HOST_URL"') \
 		python:3.13-slim \
 		python -I /smoke/smoke_catalogs.py; \
 	status=$$?; \
