@@ -46,7 +46,7 @@ docker compose logs -f process-worker                     # "ready", claimed, fi
 | `pavics-indicators` | **Experimental.** Agro-climate indicators (xclim) computed by Finch on PAVICS, with per-step provenance — [spec](docs/PAVICS_INDICATORS_SPECS.md) |
 | `msc-observations` | MSC GeoMet climate-daily and SWOB real-time station data |
 | `som-predict-soil` | Soil Organic Matter prediction for field parcels (RandomForest on GEE features) |
-| `water-distance` | Geodesic distance from a parcel to the nearest GRHQ water feature |
+| `water-distance` | Geodesic distance from a parcel to the nearest GRHQ water feature, with both end points |
 | `som-field-match` | SOM field boundaries near a parcel, GEE-positive fields first |
 | `pedo-coverage` | Pedological classes covering a parcel (IRDA 2026, falling back to 2022) |
 

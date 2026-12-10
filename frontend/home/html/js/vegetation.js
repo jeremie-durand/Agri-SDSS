@@ -87,27 +87,6 @@ export function awaitsExactOutline(feature) {
     return !!(feature && feature.approximate && feature.outlinePending);
 }
 
-// The SOM panel's NDVI: the stored-product search and the sentinel-fetch job
-// only ever receive a BDPPAD outline. Returns { outline: null } when there is none.
-export async function parcelNdviItem(options) {
-    const { startDate, endDate, searchStac, runJob, onJobStart } = options;
-    const outline = await bdppadOutlineFor(options);
-    if (!outline) return { outline: null, item: null };
-    const cached = await searchStac(outline);
-    if (cached) return { outline, item: cached };
-    if (onJobStart) onJobStart();
-    const data = await runJob('sentinel-fetch', {
-        inputs: {
-            farm_geometry: outline,
-            temporal_extent: [startDate, endDate],
-            output_products: ['ndvi'],
-            aggregation_method: 'median',
-            cloud_cover_max: 20
-        }
-    });
-    return { outline, item: (data.value && data.value.stac_item) || null };
-}
-
 export function defaultSeason(today) {
     const year = today.getFullYear();
     if (today < new Date(year, 3, 1)) {
