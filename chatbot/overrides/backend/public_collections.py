@@ -47,6 +47,7 @@ def not_public_query() -> str:
 
 
 def _is_safe_id(value: object) -> bool:
+    """Return True for a plain identifier that cannot reach another collection's URL."""
     # Upstream formats both ids into the vector-api URL unescaped, and yarl
     # collapses "..": "bdppad/../som_field_boundaries" would fetch a private table.
     return (
@@ -57,6 +58,7 @@ def _is_safe_id(value: object) -> bool:
 
 
 def _may_fetch(action: dict[str, Any]) -> bool:
+    """Return True when the action names a public collection and safe ids."""
     collection = action.get("collection")
     return (
         _is_safe_id(collection)
