@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -14,7 +15,7 @@ def unique_suffix() -> str:
 
 
 @pytest.fixture(scope="session")
-def stac_integration_client():
+def stac_integration_client() -> Iterator[TestClient]:
     """Session-scoped TestClient against real stac-fastapi/pgstac.
 
     Skips only when the database is unreachable, and fails instead under

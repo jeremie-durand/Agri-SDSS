@@ -17,10 +17,11 @@ REGENERATE_COMMAND = (
 
 def render() -> str:
     """The OpenAPI document create_app() builds, as stable, sorted JSON."""
-    return json.dumps(create_app().openapi(), indent=2, sort_keys=True) + "\n"
+    return f"{json.dumps(create_app().openapi(), indent=2, sort_keys=True)}\n"
 
 
 def main() -> None:
+    """Write the rendered document to the committed plan file."""
     PLAN_PATH.write_text(render(), encoding="utf-8")
     print(f"Wrote {PLAN_PATH}")
 

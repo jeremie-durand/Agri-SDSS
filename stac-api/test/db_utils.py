@@ -12,6 +12,7 @@ def admin_credentials_available() -> bool:
 
 
 def _connect(user: str | None, password: str | None) -> psycopg.Connection:
+    """Open a connection to the stack's database as the given role."""
     return psycopg.connect(
         host=os.getenv("PGHOST", "database"),
         port=os.getenv("PGPORT", "5432"),

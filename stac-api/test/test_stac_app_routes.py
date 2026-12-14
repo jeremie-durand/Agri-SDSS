@@ -7,6 +7,7 @@ which these tests never enter.
 """
 
 import os
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -27,29 +28,33 @@ CORE_PATHS = {
 
 @pytest.fixture(scope="module")
 def app() -> FastAPI:
+    """The real stac-fastapi app, built once per module without its lifespan."""
     return create_app()
 
 
 @pytest.fixture(scope="module")
-def spec(app: FastAPI) -> dict:
+def spec(app: FastAPI) -> dict[str, Any]:
+    """The OpenAPI document of the app."""
     return app.openapi()
 
 
 @pytest.mark.unit
-def test_core_stac_paths_are_exposed(spec):
+def test_core_stac_paths_are_exposed(spec: dict[str, Any]) -> None:
     """Every STAC core path a client depends on must be published."""
     missing = CORE_PATHS - set(spec["paths"])
     assert not missing, f"missing paths: {sorted(missing)}"
 
 
 @pytest.mark.unit
-def test_search_supports_get_and_post(spec):
+def test_search_supports_get_and_post(spec: dict[str, Any]) -> None:
     """STAC item search is defined for both verbs."""
     assert {"get", "post"} <= set(spec["paths"]["/search"])
 
 
 @pytest.mark.unit
-def test_transaction_verbs_match_configured_extension(spec):
+def test_transaction_verbs_match_configured_extension(
+    spec: dict[str, Any],
+) -> None:
     """Write verbs appear only when transactions are enabled.
 
     Pins the deployment's actual setting rather than assuming one, so
@@ -62,7 +67,7 @@ def test_transaction_verbs_match_configured_extension(spec):
 
 
 @pytest.mark.unit
-def test_openapi_document_builds(spec):
+def test_openapi_document_builds(spec: dict[str, Any]) -> None:
     """A malformed route or response model breaks generation."""
     assert spec["openapi"].startswith("3.")
     assert spec["paths"]

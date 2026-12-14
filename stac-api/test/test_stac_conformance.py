@@ -136,6 +136,12 @@ Errors are normalised first (normalise_error), so ``{root}`` and
 
 @dataclass(frozen=True)
 class ConformanceTarget:
+    """Where the validator runs.
+
+    The app URL, the seeded collection, a geometry covering its items, and the
+    conformance classes the landing page advertises.
+    """
+
     root_url: str
     collection_id: str
     geometry: dict[str, Any]
@@ -171,6 +177,7 @@ def conformance_problems(errors: list[str], known: dict[str, str]) -> list[str]:
 
 
 def _cell(row: int, col: int) -> dict[str, Any]:
+    """Polygon of the grid cell at row, col: half a cell wide, so cells never touch."""
     west = GRID_ORIGIN[0] + col * CELL_DEG
     south = GRID_ORIGIN[1] + row * CELL_DEG
     east, north = west + CELL_DEG / 2, south + CELL_DEG / 2
@@ -183,6 +190,7 @@ def _cell(row: int, col: int) -> dict[str, Any]:
 
 
 def _covering_geometry() -> dict[str, Any]:
+    """Polygon covering the whole seeded grid, for the validator's intersects checks."""
     west, south = GRID_ORIGIN
     east = west + GRID_SIZE * CELL_DEG
     north = south + GRID_ROWS * CELL_DEG
@@ -209,6 +217,7 @@ def _seed(
     item: dict[str, Any],
     collection_id: str,
 ) -> None:
+    """Create the fixture collection and one item per grid cell through the API."""
     created = client.post(
         "/collections",
         json={**collection, "id": collection_id, "title": "Conformance fixture"},
@@ -236,6 +245,7 @@ def _seed(
 
 
 def _serve() -> tuple[uvicorn.Server, threading.Thread, str]:
+    """Start the app with uvicorn on a free local port; return server, thread, URL."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind(("127.0.0.1", 0))
