@@ -4,12 +4,39 @@ OGC raster service built on TiTiler. Serves Cloud-Optimized GeoTIFFs (COGs) as d
 
 **Port**: 8082 | **Requires**: COG files in `data/output/raster_cog/`
 
+**Used by**: the home map and data catalog (tiles, `/cog/info`,
+`/cog/statistics`, `/collections`), STAC Browser previews, and the chatbot
+backend through `RASTER_API_INTERNAL_URL`. gis-pipeline and process-api only
+write the `/raster-api/cog/...` hrefs into STAC; they do not call the service.
+
 Interactive API docs: `http://<host>/raster-api/api.html`
 
 ## Start
 
 ```bash
 docker compose up -d raster-api
+```
+
+## Example
+
+List the COGs, then read the metadata of one of them (local stack behind
+Caddy; outputs trimmed):
+
+```bash
+curl -sk https://localhost/raster-api/collections
+# {"collections":[{"id":"argile_fr_siigsol_cog","title":"Argile Fr Siigsol Cog"},
+#  {"id":"cec_fr_siigsol_cog","title":"Cec Fr Siigsol Cog"},
+#  {"id":"corg_fr_siigsol_cog","title":"Corg Fr Siigsol Cog"}, ...]}
+
+curl -sk "https://localhost/raster-api/cog/info?url=/data/corg_fr_siigsol_cog.tif"
+# {
+#   "crs": "http://www.opengis.net/def/crs/EPSG/0/32198",
+#   "dtype": "float32",
+#   "count": 6,
+#   "width": 16271,
+#   "height": 11370,
+#   ...
+# }
 ```
 
 ## Key endpoints
