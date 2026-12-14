@@ -8,6 +8,7 @@ which limits Caddyfile.test sets; they do not configure Caddy.
 """
 
 import os
+from collections.abc import Iterator
 
 import pytest
 import requests
@@ -19,7 +20,7 @@ CADDY_BASE_URL = os.getenv("CADDY_BASE_URL", "https://localhost")
 
 
 @pytest.fixture(scope="function")
-def caddy_session():
+def caddy_session() -> Iterator[requests.Session]:
     """Requests session that skips TLS verification (self-signed cert)."""
     with requests.Session() as session:
         session.verify = False
