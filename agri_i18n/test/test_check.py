@@ -7,7 +7,6 @@ and ``fr`` catalog), so the cfg parsing, the file walk, the real
 
 from __future__ import annotations
 
-import importlib.util
 import shutil
 import textwrap
 from collections.abc import Callable
@@ -15,8 +14,9 @@ from pathlib import Path
 
 import pytest
 
-from agri_i18n import check
-from agri_i18n.test.support import require
+from agri_i18n.test.support import import_or_skip, require
+
+check = import_or_skip("agri_i18n.check", "Babel not installed")
 
 PO_HEADER = 'msgid ""\nmsgstr ""\n"Content-Type: text/plain; charset=UTF-8\\n"\n\n'
 
@@ -46,7 +46,6 @@ class I18nTree:
 @pytest.fixture
 def tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> I18nTree:
     require(shutil.which("pybabel") is not None, "pybabel CLI not installed")
-    require(importlib.util.find_spec("babel") is not None, "Babel not installed")
     monkeypatch.setattr(check, "ROOT", tmp_path)
     monkeypatch.setattr(check, "BABEL_CFG", tmp_path / "agri_i18n" / "babel.cfg")
     monkeypatch.setattr(check, "LOCALES", tmp_path / "agri_i18n" / "locales")

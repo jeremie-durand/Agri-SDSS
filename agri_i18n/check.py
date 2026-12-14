@@ -21,8 +21,10 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator, List, Tuple
+
+from babel.messages.pofile import read_po
 
 ROOT = Path(__file__).resolve().parent.parent
 BABEL_CFG = ROOT / "agri_i18n" / "babel.cfg"
@@ -33,9 +35,9 @@ TRANSLATION_FUNCS = {"_", "gettext", "ngettext"}
 LITERAL_ARG_COUNT = {"_": 1, "gettext": 1, "ngettext": 2}
 
 
-def _extraction_roots() -> List[Path]:
+def _extraction_roots() -> list[Path]:
     """Return the directories babel.cfg scans, so both agree on one source."""
-    roots = []
+    roots: list[Path] = []
     for line in BABEL_CFG.read_text().splitlines():
         match = re.match(r"^\[python:\s*(.+?)\]", line.strip())
         if match:
@@ -50,9 +52,9 @@ def _python_files() -> Iterator[Path]:
         yield from sorted(root.rglob("*.py"))
 
 
-def check_no_dynamic_msgids() -> List[str]:
+def check_no_dynamic_msgids() -> list[str]:
     """Report every ``_()`` call whose msgid is not a literal string."""
-    errors = []
+    errors: list[str] = []
     for path in _python_files():
         try:
             tree = ast.parse(path.read_text(), filename=str(path))
@@ -72,10 +74,7 @@ def check_no_dynamic_msgids() -> List[str]:
             if name not in TRANSLATION_FUNCS:
                 continue
 
-            for index in range(LITERAL_ARG_COUNT[name]):
-                if index >= len(node.args):
-                    continue
-                arg = node.args[index]
+            for index, arg in enumerate(node.args[: LITERAL_ARG_COUNT[name]]):
                 if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
                     continue
                 kind = (
@@ -90,15 +89,16 @@ def check_no_dynamic_msgids() -> List[str]:
     return errors
 
 
-def _msgids(po_path: Path) -> set:
-    """Return the msgids in a .po/.pot file, ignoring formatting and headers."""
-    from babel.messages.pofile import read_po
+def _msgids(po_path: Path) -> set[str | tuple[str, ...]]:
+    """Return the msgids in a .po/.pot file, ignoring formatting and headers.
 
-    with open(po_path, "rb") as handle:
+    A plural entry's msgid is the ``(singular, plural)`` tuple.
+    """
+    with po_path.open("rb") as handle:
         return {message.id for message in read_po(handle) if message.id}
 
 
-def _source_msgids() -> Tuple[set, List[str]]:
+def _source_msgids() -> tuple[set[str | tuple[str, ...]], list[str]]:
     """Extract msgids from the source tree into a throwaway .pot.
 
     The .pot is a build intermediate for ``pybabel update``, not a committed
@@ -126,7 +126,7 @@ def _source_msgids() -> Tuple[set, List[str]]:
         return _msgids(pot), []
 
 
-def check_catalogs_cover_source() -> List[str]:
+def check_catalogs_cover_source() -> list[str]:
     """Report msgids in the source that no catalog carries, and vice versa.
 
     Compares msgid sets rather than file bytes: different Babel versions wrap
@@ -154,13 +154,11 @@ def check_catalogs_cover_source() -> List[str]:
     return errors
 
 
-def check_catalogs_complete() -> List[str]:
+def check_catalogs_complete() -> list[str]:
     """Report untranslated or fuzzy entries in every shipped catalog."""
-    from babel.messages.pofile import read_po
-
-    errors = []
+    errors: list[str] = []
     for po_path in sorted(LOCALES.glob("*/LC_MESSAGES/messages.po")):
-        with open(po_path, "rb") as handle:
+        with po_path.open("rb") as handle:
             catalog = read_po(handle)
         rel = po_path.relative_to(ROOT)
         for message in catalog:
@@ -175,7 +173,7 @@ def check_catalogs_complete() -> List[str]:
 
 def main() -> int:
     """Run every check, reporting all failures rather than the first."""
-    checks: List[Tuple[str, List[str]]] = [
+    checks: list[tuple[str, list[str]]] = [
         ("no dynamic msgids", check_no_dynamic_msgids()),
         ("catalogs cover the source", check_catalogs_cover_source()),
         ("catalogs fully translated", check_catalogs_complete()),
