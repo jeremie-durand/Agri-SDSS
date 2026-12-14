@@ -1,6 +1,12 @@
 # caddy
 
-Public entry point for the Agri-SDSS platform. Handles TLS termination, HTTP→HTTPS redirect, and rate limiting on OGC process routes.
+Public entry point for the Agri-SDSS platform. It terminates TLS, redirects
+HTTP to HTTPS, applies per-IP rate limits on the process-api, chatbot and COG
+routes, and sets the security headers.
+
+**Who uses it**: every browser and external client — the home pages, the map,
+the chatbot UI, STAC Browser, OGC clients and GDAL `/vsicurl` readers. Internal
+services talk to each other over `eoapi-network` and always bypass Caddy.
 
 **Port**: 443 (HTTPS) / 80 (redirect) | **Requires**: `home` frontend service running as upstream
 
@@ -12,7 +18,10 @@ docker compose up -d caddy
 
 ## What it does
 
-- Terminates TLS — self-signed (`tls internal`) by default for `localhost`; point a real domain at the server and remove `tls internal` for automatic Let's Encrypt
+- Terminates TLS — self-signed (`tls internal`) by default for `localhost`; for a
+  real domain, set `SITE_ADDRESS` and `ACME_EMAIL` in `.env` and Caddy issues a
+  Let's Encrypt certificate (see
+  [Deployment: TLS](../docs/DEPLOYMENT.md#3-tls--caddy))
 - Proxies all traffic to the `home` service, which routes to individual APIs
 - Rate-limits OGC process execution: 10 req/min per IP on `POST /process-api/processes/*/execution`
 - Rate-limits the chatbot per IP: 10 req/min on the LLM agent loop (`POST /api/query`,
@@ -25,6 +34,22 @@ docker compose up -d caddy
   stay well under that; the zone exists to bound a client that pulls whole
   multi-gigabyte files in a loop
 - Sets security headers: HSTS, `X-Frame-Options`, `X-Content-Type-Options`, CSP
+
+## Example
+
+Check the security headers on the local stack:
+
+```bash
+curl -skI https://localhost/ | grep -iE '^(strict-transport-security|content-security-policy|x-frame-options):'
+```
+
+Expected output (the CSP value is truncated here with `…`):
+
+```text
+content-security-policy: default-src 'self'; script-src 'self' 'unsafe-inline' …
+strict-transport-security: max-age=31536000; includeSubDomains
+x-frame-options: SAMEORIGIN
+```
 
 ## Configuration
 
