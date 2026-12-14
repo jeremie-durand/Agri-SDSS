@@ -1,7 +1,7 @@
 import copy
 import json
 import logging
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 import sdss_api
@@ -842,3 +842,109 @@ def test_string_input_of_a_process_outside_the_catalog_is_unchanged(monkeypatch)
     execute.assert_awaited_once_with(
         process_id="unknown-process", inputs={"products": "['dtm']"}
     )
+
+
+def _pin_completions() -> list[MagicMock]:
+    """Script a native tool call, a text tool call, then a final answer."""
+    return [
+        _tool_call_completion(
+            "execute_pygeoapi_process",
+            '{"process_id": ["lidar-fetch"], "inputs": {"products": "[\'dtm\']"}}',
+        ),
+        _text_completion(
+            '{"name": "execute_pygeoapi_process", "arguments": '
+            '{"process_id": "water-distance", "inputs": {"farm_id": 1}}}'
+        ),
+        _text_completion("done"),
+    ]
+
+
+def _recording_llm(
+    completions: list[MagicMock], sent: list[dict[str, object]]
+) -> MagicMock:
+    """Return an LLM that copies each request into *sent* before replying.
+
+    The loop keeps appending to one message list, so each request is copied
+    when it is made.
+    """
+
+    async def _record(**kwargs: object) -> MagicMock:
+        sent.append({**kwargs, "messages": list(kwargs["messages"])})
+        return completions[len(sent) - 1]
+
+    llm = MagicMock()
+    llm.chat.completions.create = AsyncMock(side_effect=_record)
+    return llm
+
+
+def _pinned_requests(
+    history: list[dict[str, str]], completions: list[MagicMock]
+) -> list[dict[str, object]]:
+    """Return the three model requests the pinned conversation must send."""
+    opening = [
+        {
+            "role": "system",
+            "content": sdss_api._SYSTEM_PROMPT_TEMPLATE.format(process_catalog=""),
+        },
+        *history[-6:],
+        {"role": "user", "content": "run it"},
+    ]
+    after_first = [
+        *opening,
+        completions[0].choices[0].message,
+        {"role": "tool", "tool_call_id": "call-0", "content": '{"ok": 1}'},
+    ]
+    after_second = [
+        *after_first,
+        completions[1].choices[0].message,
+        {"role": "tool", "tool_call_id": "text-tool-0", "content": '{"ok": 2}'},
+    ]
+    common = {
+        "model": "pin-model",
+        "tools": sdss_api._TOOL_DEFS,
+        "tool_choice": "auto",
+        "max_tokens": 321,
+    }
+    return [{**common, "messages": m} for m in (opening, after_first, after_second)]
+
+
+@pytest.mark.mocked
+def test_query_loop_sends_the_same_requests_to_the_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pin every model request of a three-round conversation, history included."""
+    monkeypatch.setenv("ENABLE_AUTH", "false")
+    monkeypatch.setenv("LLM_API_KEY", "pin-key")
+    monkeypatch.setenv("LLM_BASE_URL", "http://llm.test/v1")
+    monkeypatch.setenv("LLM_MODEL", "pin-model")
+    monkeypatch.setenv("LLM_MAX_TOKENS", "321")
+    history = [{"role": "user", "content": f"turn {i}"} for i in range(8)]
+    completions = _pin_completions()
+    sent: list[dict[str, object]] = []
+    execute = AsyncMock(side_effect=[{"ok": 1}, {"ok": 2}])
+    app = FastAPI()
+    app.include_router(router, prefix="/sdss")
+    client = TestClient(app, raise_server_exceptions=False)
+
+    with (
+        patch(
+            "sdss_api._build_process_catalog",
+            new=AsyncMock(return_value=("", {"lidar-fetch": {"products": "array"}})),
+        ),
+        patch(
+            "sdss_api.AsyncOpenAI", return_value=_recording_llm(completions, sent)
+        ) as openai_cls,
+        patch.dict("sdss_api._TOOL_FNS", {"execute_pygeoapi_process": execute}),
+    ):
+        resp = client.post(
+            "/sdss/query", json={"query": "run it", "conversation_history": history}
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {"response": "done", "action": None}
+    openai_cls.assert_called_once_with(api_key="pin-key", base_url="http://llm.test/v1")
+    assert execute.await_args_list == [
+        call(process_id="lidar-fetch", inputs={"products": ["dtm"]}),
+        call(process_id="water-distance", inputs={"farm_id": 1}),
+    ]
+    assert sent == _pinned_requests(history, completions)
