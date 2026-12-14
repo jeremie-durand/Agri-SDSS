@@ -14,7 +14,7 @@ RUN pybabel compile -d /build/locales -D messages --statistics
 FROM ollama/ollama:latest AS ollama-full
 
 # Minimal stub for CI: empty placeholders so COPY commands below still succeed.
-FROM alpine:3.20 AS ollama-stub
+FROM alpine:3.25 AS ollama-stub
 RUN mkdir -p /usr/lib/ollama && touch /usr/bin/ollama
 
 # Select based on build arg (BuildKit skips the unused stage entirely).
