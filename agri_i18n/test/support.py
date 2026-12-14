@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import importlib
 import os
+from types import ModuleType
 
 import pytest
 
@@ -20,3 +22,14 @@ def require(available: bool, reason: str) -> None:
     if os.environ.get(REQUIRE_INTEGRATION_ENV) == "1":
         pytest.fail(f"{reason} ({REQUIRE_INTEGRATION_ENV}=1)")
     pytest.skip(reason)
+
+
+def import_or_skip(module: str, reason: str) -> ModuleType:
+    """Import ``module``, skipping the calling test module when it is missing.
+
+    Under ``REQUIRE_INTEGRATION=1`` the import runs unguarded, so a missing
+    module errors the collection instead of turning the tests into skips.
+    """
+    if os.environ.get(REQUIRE_INTEGRATION_ENV) == "1":
+        return importlib.import_module(module)
+    return pytest.importorskip(module, reason=reason)

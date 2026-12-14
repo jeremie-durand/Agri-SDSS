@@ -13,15 +13,15 @@ into another.
 from __future__ import annotations
 
 import gettext as _gettext
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from pathlib import Path
-from typing import Iterator, List, Optional, Tuple
 
 DOMAIN = "messages"
 LOCALE_DIR = Path(__file__).resolve().parent / "locales"
 
-SUPPORTED: Tuple[str, ...] = ("fr", "en")
+SUPPORTED: tuple[str, ...] = ("fr", "en")
 DEFAULT = "fr"
 
 _locale: ContextVar[str] = ContextVar("agri_i18n_locale", default=DEFAULT)
@@ -45,7 +45,7 @@ def _catalog(code: str) -> _gettext.NullTranslations:
     return catalog
 
 
-def _parse_accept_language(header: str) -> List[str]:
+def _parse_accept_language(header: str) -> list[str]:
     """Return the header's language codes ordered by descending quality.
 
     Args:
@@ -55,7 +55,7 @@ def _parse_accept_language(header: str) -> List[str]:
         Lower-cased language tags, best match first. Entries with ``q=0`` or an
         unparsable quality are dropped.
     """
-    ranked: List[Tuple[float, int, str]] = []
+    ranked: list[tuple[float, int, str]] = []
     for index, part in enumerate(header.split(",")):
         token = part.strip()
         if not token:
@@ -78,7 +78,7 @@ def _parse_accept_language(header: str) -> List[str]:
     return [tag for _quality, _index, tag in ranked]
 
 
-def normalize(tag: Optional[str]) -> Optional[str]:
+def normalize(tag: str | None) -> str | None:
     """Reduce a language tag to a supported code, or ``None`` if unsupported.
 
     ``fr-CA``, ``FR`` and ``fr`` all normalise to ``fr``.
@@ -89,9 +89,7 @@ def normalize(tag: Optional[str]) -> Optional[str]:
     return primary if primary in SUPPORTED else None
 
 
-def negotiate(
-    accept_language: Optional[str] = None, explicit: Optional[str] = None
-) -> str:
+def negotiate(accept_language: str | None = None, explicit: str | None = None) -> str:
     """Resolve the locale to use for a request.
 
     Args:
@@ -114,7 +112,7 @@ def negotiate(
     return DEFAULT
 
 
-def set_locale(code: Optional[str]) -> Token:
+def set_locale(code: str | None) -> Token[str]:
     """Bind the active locale for the current context.
 
     Args:
@@ -126,7 +124,7 @@ def set_locale(code: Optional[str]) -> Token:
     return _locale.set(normalize(code) or DEFAULT)
 
 
-def reset_locale(token: Token) -> None:
+def reset_locale(token: Token[str]) -> None:
     """Restore the locale bound before the matching :func:`set_locale`."""
     _locale.reset(token)
 
@@ -137,7 +135,7 @@ def get_locale() -> str:
 
 
 @contextmanager
-def use_locale(code: Optional[str]) -> Iterator[str]:
+def use_locale(code: str | None) -> Iterator[str]:
     """Bind ``code`` for the duration of the block, then restore the previous."""
     token = set_locale(code)
     try:
