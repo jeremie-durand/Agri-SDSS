@@ -32,6 +32,7 @@ PLATFORM_SERVICE_THRESHOLD: int = 5
 
 SERVICE_PATHS: tuple[tuple[str, str], ...] = (
     ("gis-pipeline", "gis-pipeline/"),
+    ("hyperspectral", "hyperspectral/"),
     ("stac-api", "stac-api/"),
     ("vector-api", "vector-api/"),
     ("raster-api", "raster-api/"),
