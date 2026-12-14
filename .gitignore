@@ -235,3 +235,6 @@ frontend/veda-ui/
 
 # Git worktrees (used by superpowers agentic workflows)
 .worktrees/
+
+# Local scratch material (course notes, PDFs)
+/temp_/
