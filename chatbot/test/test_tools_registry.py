@@ -1,4 +1,8 @@
+"""Tests of the process-api tool functions the LLM can call."""
+
 import asyncio
+from collections.abc import Callable, Coroutine
+from typing import Any, Self
 
 import pytest
 import tools_registry
@@ -12,45 +16,48 @@ import agri_i18n
 
 
 @pytest.mark.unit
-def test_pygeoapi_tools_are_async():
+def test_pygeoapi_tools_are_async() -> None:
+    """The process-api tools are coroutine functions."""
     assert asyncio.iscoroutinefunction(list_pygeoapi_processes)
     assert asyncio.iscoroutinefunction(get_process_schema)
     assert asyncio.iscoroutinefunction(execute_pygeoapi_process)
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("language,expected", [("en", "en"), ("fr", "fr")])
-def test_tool_calls_forward_the_bound_locale(monkeypatch, language, expected):
+@pytest.mark.parametrize(("language", "expected"), [("en", "en"), ("fr", "fr")])
+def test_tool_calls_forward_the_bound_locale(
+    monkeypatch: pytest.MonkeyPatch, language: str, expected: str
+) -> None:
     """Server-side tool calls carry Accept-Language to process-api.
 
     No browser header reaches these calls, so without this the LLM's process
     catalog and error messages would always be the platform default whatever
     language the user is chatting in.
     """
-    captured = {}
-
-    class _FakeClient:
-        def __init__(self, *args, **kwargs):
-            captured["headers"] = kwargs.get("headers")
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *exc):
-            return False
-
-        async def get(self, url):
-            return _FakeResponse()
-
-        async def post(self, url, json=None):
-            return _FakeResponse()
+    captured: dict[str, object] = {}
 
     class _FakeResponse:
-        def raise_for_status(self):
+        def raise_for_status(self) -> None:
             return None
 
-        def json(self):
+        def json(self) -> dict[str, Any]:
             return {"processes": []}
+
+    class _FakeClient:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            captured["headers"] = kwargs.get("headers")
+
+        async def __aenter__(self) -> Self:
+            return self
+
+        async def __aexit__(self, *exc: object) -> bool:
+            return False
+
+        async def get(self, url: str) -> _FakeResponse:
+            return _FakeResponse()
+
+        async def post(self, url: str, json: object = None) -> _FakeResponse:
+            return _FakeResponse()
 
     monkeypatch.setattr(tools_registry.httpx, "AsyncClient", _FakeClient)
 
@@ -60,49 +67,59 @@ def test_tool_calls_forward_the_bound_locale(monkeypatch, language, expected):
     assert captured["headers"] == {"Accept-Language": expected}
 
 
-class _JobFakeClient:
-    """httpx.AsyncClient stand-in replaying scripted process-api answers."""
-
-    answers: list = []
-    calls: list = []
-    client_headers: list = []
-
-    def __init__(self, *args, **kwargs):
-        _JobFakeClient.client_headers.append(kwargs.get("headers"))
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc):
-        return False
-
-    async def get(self, url):
-        _JobFakeClient.calls.append(("GET", url, None))
-        return _JobFakeClient.answers.pop(0)
-
-    async def post(self, url, json=None, headers=None):
-        _JobFakeClient.calls.append(("POST", url, headers))
-        return _JobFakeClient.answers.pop(0)
-
-
 class _JobResponse:
-    def __init__(self, status_code=200, body=None, location=None):
+    """httpx.Response stand-in with a status, a JSON body and a Location."""
+
+    def __init__(
+        self,
+        status_code: int = 200,
+        body: dict[str, Any] | None = None,
+        location: str | None = None,
+    ) -> None:
         self.status_code = status_code
         self._body = body
         self.headers = {"Location": location} if location else {}
 
-    def raise_for_status(self):
+    def raise_for_status(self) -> None:
         return None
 
-    def json(self):
+    def json(self) -> dict[str, Any] | None:
         return self._body
+
+
+class _JobFakeClient:
+    """httpx.AsyncClient stand-in replaying scripted process-api answers."""
+
+    answers: list[_JobResponse] = []
+    calls: list[tuple[str, str, dict[str, str] | None]] = []
+    client_headers: list[object] = []
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        _JobFakeClient.client_headers.append(kwargs.get("headers"))
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *exc: object) -> bool:
+        return False
+
+    async def get(self, url: str) -> _JobResponse:
+        _JobFakeClient.calls.append(("GET", url, None))
+        return _JobFakeClient.answers.pop(0)
+
+    async def post(
+        self, url: str, json: object = None, headers: dict[str, str] | None = None
+    ) -> _JobResponse:
+        _JobFakeClient.calls.append(("POST", url, headers))
+        return _JobFakeClient.answers.pop(0)
 
 
 PUBLIC_LOCATION = "https://example.org/process-api/jobs/abc"
 
 
 @pytest.fixture
-def job_client(monkeypatch):
+def job_client(monkeypatch: pytest.MonkeyPatch) -> type[_JobFakeClient]:
+    """Replace httpx.AsyncClient with an empty _JobFakeClient and no poll delay."""
     _JobFakeClient.answers = []
     _JobFakeClient.calls = []
     _JobFakeClient.client_headers = []
@@ -112,7 +129,8 @@ def job_client(monkeypatch):
 
 
 @pytest.mark.mocked
-def test_sync_answer_is_returned_unchanged(job_client):
+def test_sync_answer_is_returned_unchanged(job_client: type[_JobFakeClient]) -> None:
+    """A synchronous 200 answer is returned as it came."""
     job_client.answers = [_JobResponse(200, {"distance_m": 12})]
 
     result = asyncio.run(execute_pygeoapi_process("water-distance", {"farm_id": 1}))
@@ -128,7 +146,10 @@ def test_sync_answer_is_returned_unchanged(job_client):
 
 
 @pytest.mark.mocked
-def test_async_job_is_polled_on_the_internal_url_until_results(job_client):
+def test_async_job_is_polled_on_the_internal_url_until_results(
+    job_client: type[_JobFakeClient],
+) -> None:
+    """A 201 job is polled on the internal URL, then its results are fetched."""
     job_client.answers = [
         _JobResponse(201, location=PUBLIC_LOCATION),
         _JobResponse(200, {"status": "accepted"}),
@@ -149,7 +170,10 @@ def test_async_job_is_polled_on_the_internal_url_until_results(job_client):
 
 
 @pytest.mark.mocked
-def test_lidar_flowpath_runs_as_a_job_and_returns_the_asset_hrefs(job_client):
+def test_lidar_flowpath_runs_as_a_job_and_returns_the_asset_hrefs(
+    job_client: type[_JobFakeClient],
+) -> None:
+    """lidar-flowpath runs as a job and returns its results with asset hrefs."""
     ls_href = "https://example.org/cog/lidar_flowpath_ls_farm_7_m300_v1.tif"
     results = {
         "stac_items": ["lidar_flowpath_ls_farm_7_m300_v1"],
@@ -178,7 +202,8 @@ def test_lidar_flowpath_runs_as_a_job_and_returns_the_asset_hrefs(job_client):
 
 
 @pytest.mark.mocked
-def test_failed_job_raises_with_its_message(job_client):
+def test_failed_job_raises_with_its_message(job_client: type[_JobFakeClient]) -> None:
+    """A failed job raises ProcessJobFailedError with the job's message."""
     job_client.answers = [
         _JobResponse(201, location=PUBLIC_LOCATION),
         _JobResponse(200, {"status": "failed", "message": "Paramètres invalides"}),
@@ -191,7 +216,10 @@ def test_failed_job_raises_with_its_message(job_client):
 
 
 @pytest.mark.mocked
-def test_wait_cap_returns_the_job_id_and_status(job_client, monkeypatch):
+def test_wait_cap_returns_the_job_id_and_status(
+    job_client: type[_JobFakeClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Past the wait cap the tool returns the job id, URL and status."""
     monkeypatch.setattr(tools_registry, "PROCESS_WAIT_SECONDS", 0)
     job_client.answers = [
         _JobResponse(201, location=PUBLIC_LOCATION),
@@ -207,7 +235,10 @@ def test_wait_cap_returns_the_job_id_and_status(job_client, monkeypatch):
 
 
 @pytest.mark.mocked
-def test_every_job_request_carries_the_locale(job_client):
+def test_every_job_request_carries_the_locale(
+    job_client: type[_JobFakeClient],
+) -> None:
+    """The job client of one tool call carries the bound locale."""
     job_client.answers = [
         _JobResponse(201, location=PUBLIC_LOCATION),
         _JobResponse(200, {"status": "successful"}),
@@ -224,16 +255,19 @@ def test_every_job_request_carries_the_locale(job_client):
 class _SteppingClock:
     """``time`` stand-in whose clock moves 300 s at every reading."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.now = -300.0
 
-    def monotonic(self):
+    def monotonic(self) -> float:
         self.now += 300.0
         return self.now
 
 
 @pytest.mark.mocked
-def test_calls_of_one_request_share_the_wait_budget(job_client, monkeypatch):
+def test_calls_of_one_request_share_the_wait_budget(
+    job_client: type[_JobFakeClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two tool calls of one request share one wait budget."""
     monkeypatch.setattr(tools_registry, "time", _SteppingClock())
     monkeypatch.setattr(tools_registry, "PROCESS_WAIT_SECONDS", 480)
     job_client.answers = [
@@ -245,7 +279,7 @@ def test_calls_of_one_request_share_the_wait_budget(job_client, monkeypatch):
         _JobResponse(200, {"status": "running"}),
     ]
 
-    async def one_request():
+    async def one_request() -> tuple[dict[str, Any], dict[str, Any]]:
         tools_registry.start_process_wait_budget()
         first = await execute_pygeoapi_process("lidar-fetch", {})
         second = await execute_pygeoapi_process("sentinel-fetch", {})
@@ -263,7 +297,10 @@ PRIVATE_PROCESSES = ["som-predict-soil", "som-field-match"]
 
 
 @pytest.mark.mocked
-def test_process_list_hides_processes_outside_the_allowlist(job_client):
+def test_process_list_hides_processes_outside_the_allowlist(
+    job_client: type[_JobFakeClient],
+) -> None:
+    """The process list keeps only allowlisted processes."""
     listed = [{"id": pid, "title": pid} for pid in PRIVATE_PROCESSES]
     listed.append({"id": "water-distance", "title": "Water distance"})
     job_client.answers = [_JobResponse(200, {"processes": listed})]
@@ -284,8 +321,11 @@ def test_process_list_hides_processes_outside_the_allowlist(job_client):
     ids=["execute", "schema"],
 )
 def test_private_process_is_refused_in_french_without_a_request(
-    job_client, process_id, call
-):
+    job_client: type[_JobFakeClient],
+    process_id: str,
+    call: Callable[[str], Coroutine[Any, Any, dict[str, Any]]],
+) -> None:
+    """A private process is refused in French before any request."""
     result = asyncio.run(call(process_id))
 
     assert job_client.calls == []
@@ -295,7 +335,8 @@ def test_private_process_is_refused_in_french_without_a_request(
 
 
 @pytest.mark.mocked
-def test_private_process_refusal_in_english(job_client):
+def test_private_process_refusal_in_english(job_client: type[_JobFakeClient]) -> None:
+    """The private-process refusal follows an English locale."""
     with agri_i18n.use_locale("en"):
         result = asyncio.run(execute_pygeoapi_process("som-predict-soil", {}))
 

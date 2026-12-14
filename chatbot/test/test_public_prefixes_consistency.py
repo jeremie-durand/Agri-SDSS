@@ -45,6 +45,7 @@ def _bridge_prefixes() -> list[str]:
 
 @pytest.mark.unit
 def test_backend_and_bridge_list_the_same_public_prefixes() -> None:
+    """The backend and the bridge list the same public prefixes."""
     if not BRIDGE.exists():
         pytest.skip("chatbot-bridge.js is not in this image")
     assert sorted(_backend_prefixes()) == sorted(_bridge_prefixes())

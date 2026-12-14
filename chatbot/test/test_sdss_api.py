@@ -1,8 +1,10 @@
+"""Tests of the /sdss/query route and its tool-calling loop."""
+
 import copy
 import inspect
 import json
 import logging
-from typing import Any
+from typing import Any, Self
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
@@ -24,7 +26,8 @@ import agri_i18n
 
 
 @pytest.mark.unit
-def test_extract_text_tool_call_valid():
+def test_extract_text_tool_call_valid() -> None:
+    """A JSON tool call with parameters is recovered."""
     content = '{"name": "list_pygeoapi_processes", "parameters": {}}'
     result = _extract_text_tool_call(content)
     assert result is not None
@@ -33,7 +36,8 @@ def test_extract_text_tool_call_valid():
 
 
 @pytest.mark.unit
-def test_extract_text_tool_call_with_arguments_key():
+def test_extract_text_tool_call_with_arguments_key() -> None:
+    """A JSON tool call with an arguments key is recovered."""
     content = '{"name": "execute_pygeoapi_process", "arguments": {"process_id": "hello-world-pygeoapi", "inputs": {"name": "Alice"}}}'
     result = _extract_text_tool_call(content)
     assert result is not None
@@ -41,28 +45,32 @@ def test_extract_text_tool_call_with_arguments_key():
 
 
 @pytest.mark.unit
-def test_extract_text_tool_call_unknown_tool():
+def test_extract_text_tool_call_unknown_tool() -> None:
+    """A JSON call to an unknown tool is not a tool call."""
     content = '{"name": "unknown_tool", "parameters": {}}'
     assert _extract_text_tool_call(content) is None
 
 
 @pytest.mark.unit
-def test_extract_text_tool_call_plain_text():
+def test_extract_text_tool_call_plain_text() -> None:
+    """Plain text is not a tool call."""
     assert _extract_text_tool_call("Hello, here are the processes:") is None
 
 
 @pytest.mark.unit
-def test_extract_text_tool_call_invalid_json():
+def test_extract_text_tool_call_invalid_json() -> None:
+    """Invalid JSON is not a tool call."""
     assert _extract_text_tool_call("{not valid json}") is None
 
 
 @pytest.mark.unit
-def test_extract_text_tool_call_empty_string():
+def test_extract_text_tool_call_empty_string() -> None:
+    """An empty string is not a tool call."""
     assert _extract_text_tool_call("") is None
 
 
 @pytest.mark.unit
-def test_extract_text_tool_call_missing_name_key():
+def test_extract_text_tool_call_missing_name_key() -> None:
     """JSON object with no name/function field must return None."""
     assert _extract_text_tool_call('{"parameters": {}}') is None
 
@@ -81,13 +89,15 @@ def test_tool_description_is_the_cleaned_docstring(tool: dict[str, Any]) -> None
 
 
 @pytest.mark.unit
-def test_router_has_query_endpoint():
+def test_router_has_query_endpoint() -> None:
+    """The router serves /query."""
     routes = {r.path for r in router.routes}
     assert "/query" in routes
 
 
 @pytest.mark.mocked
-async def test_build_process_catalog_formats_inputs():
+async def test_build_process_catalog_formats_inputs() -> None:
+    """The catalog lists each input with its type, requirement and description."""
     mock_processes = [
         {
             "id": "hello-world-pygeoapi",
@@ -121,7 +131,8 @@ async def test_build_process_catalog_formats_inputs():
 
 
 @pytest.mark.mocked
-async def test_build_process_catalog_skips_list_valued_types():
+async def test_build_process_catalog_skips_list_valued_types() -> None:
+    """Inputs whose schema type is a list get no coercion type."""
     mock_processes = [{"id": "lidar-fetch", "title": "LiDAR", "description": ""}]
     mock_schema = {
         "inputs": {
@@ -142,7 +153,8 @@ async def test_build_process_catalog_skips_list_valued_types():
 
 
 @pytest.mark.mocked
-async def test_build_process_catalog_handles_schema_failure():
+async def test_build_process_catalog_handles_schema_failure() -> None:
+    """A failing schema fetch keeps the process in the catalog without types."""
     mock_processes = [
         {"id": "broken-process", "title": "Broken", "description": "Fails"}
     ]
@@ -163,28 +175,32 @@ async def test_build_process_catalog_handles_schema_failure():
 
 
 @pytest.mark.mocked
-async def test_build_process_catalog_leaves_out_private_processes(monkeypatch):
+async def test_build_process_catalog_leaves_out_private_processes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Private processes stay out of the catalog and its types."""
+
     class _Response:
-        def __init__(self, body):
+        def __init__(self, body: dict[str, Any]) -> None:
             self._body = body
 
-        def raise_for_status(self):
+        def raise_for_status(self) -> None:
             return None
 
-        def json(self):
+        def json(self) -> dict[str, Any]:
             return self._body
 
     class _Client:
-        def __init__(self, *args, **kwargs):
+        def __init__(self, *args: object, **kwargs: object) -> None:
             pass
 
-        async def __aenter__(self):
+        async def __aenter__(self) -> Self:
             return self
 
-        async def __aexit__(self, *exc):
+        async def __aexit__(self, *exc: object) -> bool:
             return False
 
-        async def get(self, url):
+        async def get(self, url: str) -> _Response:
             if url.endswith("/processes?f=json"):
                 return _Response(
                     {
@@ -208,7 +224,8 @@ async def test_build_process_catalog_leaves_out_private_processes(monkeypatch):
 
 
 @pytest.mark.mocked
-async def test_build_process_catalog_handles_list_failure():
+async def test_build_process_catalog_handles_list_failure() -> None:
+    """A failing process list gives an unavailable catalog."""
     with patch(
         "sdss_api.list_pygeoapi_processes",
         new=AsyncMock(side_effect=Exception("network error")),
@@ -220,7 +237,9 @@ async def test_build_process_catalog_handles_list_failure():
 
 
 @pytest.mark.unit
-def test_sdss_query_no_auth_required_when_disabled(monkeypatch):
+def test_sdss_query_no_auth_required_when_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """When ENABLE_AUTH=false, /sdss/query passes without any API key."""
     monkeypatch.setenv("ENABLE_AUTH", "false")
     monkeypatch.setenv("API_KEY", "secret")
@@ -233,7 +252,9 @@ def test_sdss_query_no_auth_required_when_disabled(monkeypatch):
 
 
 @pytest.mark.unit
-def test_sdss_query_rejects_missing_key_when_auth_enabled(monkeypatch):
+def test_sdss_query_rejects_missing_key_when_auth_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """When ENABLE_AUTH=true, missing X-API-Key returns 401."""
     monkeypatch.setenv("ENABLE_AUTH", "true")
     monkeypatch.setenv("API_KEY", "secret")
@@ -245,7 +266,9 @@ def test_sdss_query_rejects_missing_key_when_auth_enabled(monkeypatch):
 
 
 @pytest.mark.unit
-def test_sdss_query_rejects_wrong_key_when_auth_enabled(monkeypatch):
+def test_sdss_query_rejects_wrong_key_when_auth_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """When ENABLE_AUTH=true, wrong X-API-Key returns 401."""
     monkeypatch.setenv("ENABLE_AUTH", "true")
     monkeypatch.setenv("API_KEY", "secret")
@@ -261,8 +284,13 @@ def test_sdss_query_rejects_wrong_key_when_auth_enabled(monkeypatch):
 
 
 @pytest.mark.unit
-def test_sdss_query_passes_correct_key_when_auth_enabled(monkeypatch):
-    """When ENABLE_AUTH=true, correct X-API-Key proceeds past auth (503 for missing LLM key)."""
+def test_sdss_query_passes_correct_key_when_auth_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When ENABLE_AUTH=true, the correct X-API-Key passes auth.
+
+    The 503 comes from the missing LLM key, after the auth check.
+    """
     monkeypatch.setenv("ENABLE_AUTH", "true")
     monkeypatch.setenv("API_KEY", "secret")
     monkeypatch.setenv("LLM_API_KEY", "")
@@ -291,7 +319,10 @@ def _auth_client(monkeypatch: pytest.MonkeyPatch, api_key: str) -> TestClient:
 
 
 @pytest.mark.unit
-def test_sdss_query_rejects_key_of_wrong_length(monkeypatch):
+def test_sdss_query_rejects_key_of_wrong_length(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A key of another length is refused with the French message."""
     client = _auth_client(monkeypatch, "secret")
     resp = client.post(
         "/sdss/query", json={"query": "hello"}, headers={"X-API-Key": "secret-and-more"}
@@ -301,7 +332,8 @@ def test_sdss_query_rejects_key_of_wrong_length(monkeypatch):
 
 
 @pytest.mark.unit
-def test_sdss_query_rejects_non_ascii_key(monkeypatch):
+def test_sdss_query_rejects_non_ascii_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A non-ASCII key is refused."""
     client = _auth_client(monkeypatch, "secret")
     resp = client.post(
         "/sdss/query",
@@ -312,9 +344,13 @@ def test_sdss_query_rejects_non_ascii_key(monkeypatch):
 
 
 @pytest.mark.unit
-def test_sdss_query_refuses_the_placeholder_key(monkeypatch, caplog):
-    """The .env.example placeholder is public, so it never authenticates,
-    even when the caller sends it back."""
+def test_sdss_query_refuses_the_placeholder_key(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The .env.example placeholder never authenticates.
+
+    It is public, so it is refused even when the caller sends it back.
+    """
     placeholder = "change-me-before-deploying"
     client = _auth_client(monkeypatch, placeholder)
 
@@ -335,7 +371,9 @@ def test_sdss_query_refuses_the_placeholder_key(monkeypatch, caplog):
 
 
 @pytest.mark.unit
-def test_sdss_query_refuses_an_empty_key(monkeypatch, caplog):
+def test_sdss_query_refuses_an_empty_key(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     """A blank API_KEY counts as unset: it fails closed and is reported."""
     client = _auth_client(monkeypatch, "  ")
     with caplog.at_level(logging.WARNING, logger="sdss_api"):
@@ -348,7 +386,10 @@ def test_sdss_query_refuses_an_empty_key(monkeypatch, caplog):
 
 
 @pytest.mark.unit
-def test_sdss_query_accepts_a_padded_configured_key(monkeypatch):
+def test_sdss_query_accepts_a_padded_configured_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Spaces around the configured key are ignored."""
     client = _auth_client(monkeypatch, " secret ")
     resp = client.post(
         "/sdss/query", json={"query": "hello"}, headers={"X-API-Key": "secret"}
@@ -361,7 +402,7 @@ _FALLBACK_MSGID = "I was unable to complete the spatial analysis."
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    "language,expected_fragment",
+    ("language", "expected_fragment"),
     [
         ("fr", "analyse spatiale"),
         ("en", "spatial analysis"),
@@ -371,7 +412,9 @@ _FALLBACK_MSGID = "I was unable to complete the spatial analysis."
         ("  en  ", "spatial analysis"),
     ],
 )
-def test_fallback_message_follows_requested_language(language, expected_fragment):
+def test_fallback_message_follows_requested_language(
+    language: str, expected_fragment: str
+) -> None:
     """The tool-loop failure message resolves through the gettext catalog.
 
     Replaces the hand-written _FALLBACK_MESSAGES dict; asserting real French
@@ -383,29 +426,33 @@ def test_fallback_message_follows_requested_language(language, expected_fragment
 
 @pytest.mark.unit
 @pytest.mark.parametrize("language", [None, "", "de", "xx"])
-def test_fallback_message_defaults_to_french(language):
+def test_fallback_message_defaults_to_french(language: str | None) -> None:
     """Absent or unsupported languages fall back to the platform default."""
     with agri_i18n.use_locale(language):
         assert "analyse spatiale" in agri_i18n._(_FALLBACK_MSGID)
 
 
 @pytest.mark.unit
-def test_query_request_accepts_language():
+def test_query_request_accepts_language() -> None:
+    """The request body accepts a language."""
     req = _QueryRequest(query="hello", language="en")
     assert req.language == "en"
 
 
 @pytest.mark.unit
-def test_query_request_language_is_optional():
+def test_query_request_language_is_optional() -> None:
+    """The request language defaults to None."""
     assert _QueryRequest(query="hello").language is None
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    "language,expected",
+    ("language", "expected"),
     [("en", "en"), ("fr", "fr"), ("en-US", "en"), (None, "fr"), ("de", "fr")],
 )
-def test_sdss_query_binds_locale_from_body(monkeypatch, language, expected):
+def test_sdss_query_binds_locale_from_body(
+    monkeypatch: pytest.MonkeyPatch, language: str | None, expected: str
+) -> None:
     """The body's `language` binds the gettext locale for the request.
 
     The chatbot receives its language in the request body rather than a
@@ -414,9 +461,9 @@ def test_sdss_query_binds_locale_from_body(monkeypatch, language, expected):
     """
     monkeypatch.setenv("ENABLE_AUTH", "false")
     monkeypatch.setenv("LLM_API_KEY", "")
-    observed = {}
+    observed: dict[str, str] = {}
 
-    def _record(code):
+    def _record(code: str | None) -> None:
         observed["locale"] = agri_i18n.normalize(code) or agri_i18n.DEFAULT
 
     app = FastAPI()
@@ -424,7 +471,7 @@ def test_sdss_query_binds_locale_from_body(monkeypatch, language, expected):
     client = TestClient(app, raise_server_exceptions=False)
 
     with patch("sdss_api.set_locale", side_effect=_record):
-        payload = {"query": "hello"}
+        payload: dict[str, str] = {"query": "hello"}
         if language is not None:
             payload["language"] = language
         client.post("/sdss/query", json=payload)
@@ -433,9 +480,14 @@ def test_sdss_query_binds_locale_from_body(monkeypatch, language, expected):
 
 
 @pytest.mark.mocked
-def test_sdss_query_starts_the_process_wait_budget(monkeypatch):
-    """Every process call of one request shares one wait budget, so their
-    waits together stay below the /sdss proxy timeout."""
+def test_sdss_query_starts_the_process_wait_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The route starts one process wait budget per request.
+
+    Every process call of the request shares it, so their waits together stay
+    below the /sdss proxy timeout.
+    """
     monkeypatch.setenv("ENABLE_AUTH", "false")
     monkeypatch.setenv("LLM_API_KEY", "")
     app = FastAPI()
@@ -477,8 +529,10 @@ def _run_query(
     payload: dict[str, str] | None = None,
     input_types: sdss_api.InputTypes | None = None,
 ) -> tuple[Response, list[object]]:
-    """POST /sdss/query against a scripted LLM; return the response and the
-    message list the loop sent to the model."""
+    """POST /sdss/query against a scripted LLM.
+
+    Returns the response and the message list the loop last sent to the model.
+    """
     monkeypatch.setenv("ENABLE_AUTH", "false")
     monkeypatch.setenv("LLM_API_KEY", "test-key")
     for name, value in (env or {}).items():
@@ -515,12 +569,12 @@ def _tool_results(messages: list[object]) -> list[object]:
 
 @pytest.mark.mocked
 @pytest.mark.parametrize(
-    "language,expected_fragment",
+    ("language", "expected_fragment"),
     [("fr", "analyse spatiale"), ("en", "spatial analysis")],
 )
 def test_sdss_query_returns_fallback_when_tool_rounds_run_out(
-    monkeypatch, language, expected_fragment
-):
+    monkeypatch: pytest.MonkeyPatch, language: str, expected_fragment: str
+) -> None:
     """An LLM that never stops calling tools gets the translated fallback.
 
     Guards against the loop variable shadowing gettext's `_`, which turned
@@ -539,9 +593,13 @@ def test_sdss_query_returns_fallback_when_tool_rounds_run_out(
 
 
 @pytest.mark.mocked
-def test_malformed_tool_arguments_go_back_to_the_model(monkeypatch):
-    """Invalid JSON arguments (small local models emit them) become a tool
-    error the model can recover from, not a 500."""
+def test_malformed_tool_arguments_go_back_to_the_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Invalid JSON arguments go back to the model as a tool error, not a 500.
+
+    Small local models emit them, and the model can recover.
+    """
     execute = AsyncMock(return_value={})
     resp, sent = _run_query(
         monkeypatch,
@@ -561,7 +619,8 @@ def test_malformed_tool_arguments_go_back_to_the_model(monkeypatch):
 
 
 @pytest.mark.mocked
-def test_unknown_tool_is_reported_to_the_model(monkeypatch):
+def test_unknown_tool_is_reported_to_the_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A call to an unknown tool goes back to the model as an error."""
     execute = AsyncMock(return_value={})
     resp, sent = _run_query(
         monkeypatch,
@@ -575,7 +634,8 @@ def test_unknown_tool_is_reported_to_the_model(monkeypatch):
 
 
 @pytest.mark.mocked
-def test_failing_tool_is_reported_to_the_model(monkeypatch):
+def test_failing_tool_is_reported_to_the_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A tool that raises goes back to the model as an error."""
     execute = AsyncMock(side_effect=RuntimeError("boom"))
     resp, sent = _run_query(
         monkeypatch,
@@ -595,7 +655,10 @@ def test_failing_tool_is_reported_to_the_model(monkeypatch):
 
 
 @pytest.mark.mocked
-def test_process_id_wrapped_in_a_list_is_unwrapped(monkeypatch):
+def test_process_id_wrapped_in_a_list_is_unwrapped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A process_id sent as a one-item list is unwrapped."""
     execute = AsyncMock(return_value={"ok": True})
     resp, sent = _run_query(
         monkeypatch,
@@ -615,9 +678,14 @@ def test_process_id_wrapped_in_a_list_is_unwrapped(monkeypatch):
 
 
 @pytest.mark.mocked
-def test_text_tool_call_with_string_parameters_is_parsed(monkeypatch):
-    """Llama via Ollama can put the call in the content, with its parameters
-    JSON-encoded a second time."""
+def test_text_tool_call_with_string_parameters_is_parsed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A text tool call with JSON-encoded parameters is parsed.
+
+    Llama via Ollama can put the call in the content, with its parameters
+    JSON-encoded a second time.
+    """
     content = json.dumps(
         {
             "name": "execute_pygeoapi_process",
@@ -637,7 +705,10 @@ def test_text_tool_call_with_string_parameters_is_parsed(monkeypatch):
 
 
 @pytest.mark.mocked
-def test_non_object_tool_arguments_are_reported_to_the_model(monkeypatch):
+def test_non_object_tool_arguments_are_reported_to_the_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Arguments that are not an object go back to the model as an error."""
     execute = AsyncMock(return_value={})
     resp, sent = _run_query(
         monkeypatch,
@@ -655,7 +726,10 @@ def test_non_object_tool_arguments_are_reported_to_the_model(monkeypatch):
 
 
 @pytest.mark.mocked
-def test_empty_model_answer_is_an_empty_response(monkeypatch):
+def test_empty_model_answer_is_an_empty_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A model answer without content gives an empty response."""
     resp, _sent = _run_query(monkeypatch, [_text_completion(None)], {})
 
     assert resp.status_code == 200
@@ -663,7 +737,10 @@ def test_empty_model_answer_is_an_empty_response(monkeypatch):
 
 
 @pytest.mark.mocked
-def test_api_keys_never_reach_the_logs(monkeypatch, caplog):
+def test_api_keys_never_reach_the_logs(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Neither the LLM key nor the API key reaches the logs."""
     llm_key = "llm-key-7f3a9c"
     api_key = "api-key-2b8e41"
     caplog.set_level(logging.DEBUG)
@@ -698,7 +775,7 @@ LIDAR_TYPES: dict[str, str] = {
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    "value,expected,decoded",
+    ("value", "expected", "decoded"),
     [
         ('["dtm", "chm"]', list, ["dtm", "chm"]),
         ("['dtm']", list, ["dtm"]),
@@ -706,13 +783,16 @@ LIDAR_TYPES: dict[str, str] = {
         ("{'type': 'Point'}", dict, {"type": "Point"}),
     ],
 )
-def test_decode_as_reads_json_and_python_literals(value, expected, decoded):
+def test_decode_as_reads_json_and_python_literals(
+    value: str, expected: type, decoded: object
+) -> None:
+    """JSON and Python literals of the expected type are decoded."""
     assert _decode_as(value, expected) == decoded
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    "value,expected",
+    ("value", "expected"),
     [
         ("dtm", list),
         ('{"a": 1}', list),
@@ -727,12 +807,16 @@ def test_decode_as_reads_json_and_python_literals(value, expected, decoded):
         ("{'farm': {'dtm'}}", dict),
     ],
 )
-def test_decode_as_keeps_strings_that_do_not_encode_the_type(value, expected):
+def test_decode_as_keeps_strings_that_do_not_encode_the_type(
+    value: str, expected: type
+) -> None:
+    """A string that does not encode the expected type is kept."""
     assert _decode_as(value, expected) == value
 
 
 @pytest.mark.unit
-def test_coerce_decodes_string_array_and_object_inputs():
+def test_coerce_decodes_string_array_and_object_inputs() -> None:
+    """String array and object inputs are decoded with their declared types."""
     args = {
         "process_id": "lidar-fetch",
         "inputs": {
@@ -751,7 +835,8 @@ def test_coerce_decodes_string_array_and_object_inputs():
 
 
 @pytest.mark.unit
-def test_coerce_decodes_inputs_sent_as_a_string():
+def test_coerce_decodes_inputs_sent_as_a_string() -> None:
+    """Inputs sent as a JSON string are decoded, then coerced."""
     args = {"process_id": "lidar-fetch", "inputs": '{"products": "[\\"dtm\\"]"}'}
 
     assert _coerce_process_inputs(args, LIDAR_TYPES)["inputs"] == {"products": ["dtm"]}
@@ -759,7 +844,7 @@ def test_coerce_decodes_inputs_sent_as_a_string():
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    "inputs,types",
+    ("inputs", "types"),
     [
         ({"products": ["dtm"], "farm_geometry": {"type": "Point"}}, LIDAR_TYPES),
         ({"name": "[draft]"}, {"name": "string"}),
@@ -772,7 +857,13 @@ def test_coerce_decodes_inputs_sent_as_a_string():
         ("not json", LIDAR_TYPES),
     ],
 )
-def test_coerce_leaves_other_inputs_unchanged(inputs, types):
+def test_coerce_leaves_other_inputs_unchanged(
+    inputs: object, types: dict[str, str]
+) -> None:
+    """Only a string that decodes to its declared array or object type changes.
+
+    Every other input is kept, unmutated.
+    """
     args = {"process_id": "lidar-fetch", "inputs": copy.deepcopy(inputs)}
     expected = copy.deepcopy(args)
 
@@ -781,7 +872,8 @@ def test_coerce_leaves_other_inputs_unchanged(inputs, types):
 
 
 @pytest.mark.unit
-def test_coerce_leaves_a_call_without_inputs_unchanged():
+def test_coerce_leaves_a_call_without_inputs_unchanged() -> None:
+    """A call without inputs is returned as it is."""
     args = {"process_id": "lidar-fetch"}
 
     assert _coerce_process_inputs(args, LIDAR_TYPES) is args
@@ -804,7 +896,10 @@ def _run_execute(
 
 
 @pytest.mark.mocked
-def test_inputs_sent_as_a_json_string_reach_the_tool_as_an_object(monkeypatch):
+def test_inputs_sent_as_a_json_string_reach_the_tool_as_an_object(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Inputs sent as a JSON string reach the tool as an object."""
     execute, resp = _run_execute(
         monkeypatch,
         '{"process_id": "water-distance", "inputs": "{\\"farm_id\\": 1}"}',
@@ -815,7 +910,9 @@ def test_inputs_sent_as_a_json_string_reach_the_tool_as_an_object(monkeypatch):
 
 
 @pytest.mark.mocked
-def test_python_literal_products_reach_the_tool_as_a_list(monkeypatch):
+def test_python_literal_products_reach_the_tool_as_a_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The #362 case: llama3.2 sent ``"products": "['dtm']"``."""
     execute, resp = _run_execute(
         monkeypatch,
@@ -829,7 +926,10 @@ def test_python_literal_products_reach_the_tool_as_a_list(monkeypatch):
 
 
 @pytest.mark.mocked
-def test_json_string_geometry_reaches_the_tool_as_an_object(monkeypatch):
+def test_json_string_geometry_reaches_the_tool_as_an_object(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A geometry sent as a JSON string reaches the tool as an object."""
     geometry = {"type": "Point", "coordinates": [-72.5, 46.1]}
     arguments = json.dumps(
         {
@@ -847,7 +947,10 @@ def test_json_string_geometry_reaches_the_tool_as_an_object(monkeypatch):
 
 
 @pytest.mark.mocked
-def test_string_input_of_a_process_outside_the_catalog_is_unchanged(monkeypatch):
+def test_string_input_of_a_process_outside_the_catalog_is_unchanged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A process outside the catalog gets its inputs as sent."""
     execute, resp = _run_execute(
         monkeypatch,
         '{"process_id": "unknown-process", "inputs": {"products": "[\'dtm\']"}}',

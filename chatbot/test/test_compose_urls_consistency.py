@@ -85,6 +85,7 @@ def url_errors(compose_path: Path, env_path: Path) -> list[str]:
 
 @pytest.mark.unit
 def test_chatbot_backend_urls_name_exposed_service_ports() -> None:
+    """Every chatbot-backend URL names a compose service and an exposed port."""
     if not COMPOSE.exists():
         pytest.skip("docker-compose.yml is not in this image")
     assert url_errors(COMPOSE, ENV_TEMPLATE) == []
@@ -100,6 +101,7 @@ def test_chatbot_backend_urls_name_exposed_service_ports() -> None:
     ],
 )
 def test_wrong_url_is_reported(tmp_path: Path, url: str, expected: str) -> None:
+    """A wrong scheme, service or port is reported for its variable."""
     compose = {
         "services": {
             "chatbot-backend": {
@@ -129,6 +131,7 @@ def test_wrong_url_is_reported(tmp_path: Path, url: str, expected: str) -> None:
 
 @pytest.mark.unit
 def test_missing_variable_is_reported(tmp_path: Path) -> None:
+    """Every missing variable is reported."""
     compose_path = tmp_path / "docker-compose.yml"
     compose_path.write_text(
         yaml.safe_dump({"services": {"chatbot-backend": {"environment": []}}})
