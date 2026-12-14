@@ -27,8 +27,8 @@ docker compose up -d stac-api
 
 - **Spatial search** — `bbox` and GeoJSON geometry filters
 - **Temporal search** — `datetime` parameter with open/closed intervals (e.g. `2023-01-01/2023-12-31`)
-- **CQL2 filtering** — property filters such as `cloud_cover < 20` on `POST /search`
-- **STAC extensions** — EO, SAR, Projection, and Raster extensions supported on items
+- **CQL2 filtering** — property filters such as `agri_sdss:product = 'dtm'` on `POST /search`
+- **STAC extensions** — EO, Projection, Raster and Processing extensions published on items
 - **OGC API Features** — `/collections/{id}/items` follows OGC API Features Part 1
 
 ## Quick search
@@ -44,7 +44,7 @@ curl "https://<host>/stac-api/search?bbox=-73,45,-71,46"
 # Collection + CQL filter
 curl -X POST https://<host>/stac-api/search \
   -H "Content-Type: application/json" \
-  -d '{"collections":["sentinel2_eo_products"],"bbox":[-73,45,-71,46],"filter":{"op":"<","args":[{"property":"cloud_cover"},20]}}'
+  -d '{"collections":["lidar_quebec"],"bbox":[-73,45,-71,46],"filter":{"op":"=","args":[{"property":"agri_sdss:product"},"dtm"]}}'
 ```
 
 ## Configuration
@@ -67,4 +67,8 @@ OpenAPI plan and conformance checks: [docs/SECURITY.md](docs/SECURITY.md).
 ## Requirements
 
 - PostGIS database with the pgSTAC schema initialized
-- STAC items and collections are published by `gis-pipeline` after each pipeline run
+
+## Who uses it
+
+- **Publishers** — `gis-pipeline` (`StacApiClient`, after each pipeline run) and `process-api` (Sentinel-2 and LiDAR processes) write items through the internal URL `http://stac-api:8081`
+- **Readers** — STAC Browser, the chatbot and the home map

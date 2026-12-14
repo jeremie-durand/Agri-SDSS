@@ -58,7 +58,9 @@ SELECT 'default privileges on ' || d.defaclobjtype::text
 
 
 @pytest.fixture(scope="session")
-def _created_collection(stac_integration_client, sample_stac_collection):
+def _created_collection(
+    stac_integration_client: TestClient, sample_stac_collection: dict[str, Any]
+) -> Iterator[str]:
     """Create test collection; yield its ID; delete it after the session."""
     if not admin_credentials_available():
         skip_or_fail("PGSTAC admin credentials unset — cannot clean up")
@@ -76,7 +78,11 @@ def _created_collection(stac_integration_client, sample_stac_collection):
 
 
 @pytest.fixture(scope="session")
-def _created_item(stac_integration_client, _created_collection, sample_stac_item):
+def _created_item(
+    stac_integration_client: TestClient,
+    _created_collection: str,
+    sample_stac_item: dict[str, Any],
+) -> Iterator[str]:
     """Create test item inside the test collection; yield its ID; delete after session."""
     item_id = sample_stac_item["id"]
     resp = stac_integration_client.post(
@@ -170,7 +176,7 @@ def _walk_pages(
 
 
 @pytest.mark.integration
-def test_stac_root_returns_catalog(stac_integration_client):
+def test_stac_root_returns_catalog(stac_integration_client: TestClient) -> None:
     """GET / returns a valid STAC catalog landing page."""
     resp = stac_integration_client.get("/")
     assert resp.status_code == 200
@@ -181,7 +187,7 @@ def test_stac_root_returns_catalog(stac_integration_client):
 
 
 @pytest.mark.integration
-def test_stac_conformance_returns_classes(stac_integration_client):
+def test_stac_conformance_returns_classes(stac_integration_client: TestClient) -> None:
     """GET /conformance returns a conformsTo list with at least one OGC/STAC URI."""
     resp = stac_integration_client.get("/conformance")
     assert resp.status_code == 200
@@ -198,8 +204,9 @@ def test_stac_conformance_returns_classes(stac_integration_client):
 
 @pytest.mark.integration
 def test_stac_collections_list_includes_created_collection(
-    stac_integration_client, _created_collection
-):
+    stac_integration_client: TestClient,
+    _created_collection: str,
+) -> None:
     """GET /collections returns a list containing the created test collection."""
     resp = stac_integration_client.get("/collections")
     assert resp.status_code == 200
@@ -233,8 +240,9 @@ def test_every_listed_collection_serves_items(
 
 @pytest.mark.integration
 def test_stac_collection_metadata_is_valid(
-    stac_integration_client, _created_collection
-):
+    stac_integration_client: TestClient,
+    _created_collection: str,
+) -> None:
     """GET /collections/{id} returns a valid STAC Collection object."""
     resp = stac_integration_client.get(f"/collections/{_created_collection}")
     assert resp.status_code == 200
@@ -252,8 +260,10 @@ def test_stac_collection_metadata_is_valid(
 
 @pytest.mark.integration
 def test_stac_items_endpoint_returns_feature_collection(
-    stac_integration_client, _created_item, _created_collection
-):
+    stac_integration_client: TestClient,
+    _created_item: str,
+    _created_collection: str,
+) -> None:
     """GET /collections/{id}/items returns a FeatureCollection containing the test item."""
     resp = stac_integration_client.get(f"/collections/{_created_collection}/items")
     assert resp.status_code == 200
@@ -266,8 +276,10 @@ def test_stac_items_endpoint_returns_feature_collection(
 
 @pytest.mark.integration
 def test_stac_item_by_id_returns_feature(
-    stac_integration_client, _created_item, _created_collection
-):
+    stac_integration_client: TestClient,
+    _created_item: str,
+    _created_collection: str,
+) -> None:
     """GET /collections/{id}/items/{item_id} returns a valid STAC Feature."""
     resp = stac_integration_client.get(
         f"/collections/{_created_collection}/items/{_created_item}"
@@ -288,8 +300,10 @@ def test_stac_item_by_id_returns_feature(
 
 @pytest.mark.integration
 def test_stac_search_finds_created_item(
-    stac_integration_client, _created_item, _created_collection
-):
+    stac_integration_client: TestClient,
+    _created_item: str,
+    _created_collection: str,
+) -> None:
     """POST /search with collection filter returns the created item."""
     resp = stac_integration_client.post(
         "/search",
@@ -304,8 +318,10 @@ def test_stac_search_finds_created_item(
 
 @pytest.mark.integration
 def test_stac_search_bbox_filters_item(
-    stac_integration_client, _created_item, _created_collection
-):
+    stac_integration_client: TestClient,
+    _created_item: str,
+    _created_collection: str,
+) -> None:
     """POST /search with bbox enclosing the item returns at least one feature."""
     # item bbox is [-73.5, 45.5, -73.4, 45.6] — well inside [-74, 45, -73, 46]
     resp = stac_integration_client.post(
@@ -632,7 +648,9 @@ def test_app_role_cannot_write_pgstac_configuration(
 
 
 @pytest.mark.unit
-def test_collection_id_carries_random_suffix(sample_stac_collection):
+def test_collection_id_carries_random_suffix(
+    sample_stac_collection: dict[str, Any],
+) -> None:
     """A fixed id turns one leftover row into a permanent 409."""
     suffix = sample_stac_collection["id"].rsplit("-", 1)[-1]
     assert re.fullmatch(r"[0-9a-f]{8}", suffix)
