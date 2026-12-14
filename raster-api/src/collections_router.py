@@ -7,14 +7,13 @@ listing so the /data frontend catalog can detect ingested rasters.
 
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter
 
 router = APIRouter()
 
 
-def list_cog_files(data_dir: Optional[str] = None) -> List[Dict[str, Any]]:
+def list_cog_files(data_dir: Path | None = None) -> list[dict[str, str]]:
     """List all COG (.tif/.tiff) files in the given directory.
 
     Args:
@@ -24,7 +23,11 @@ def list_cog_files(data_dir: Optional[str] = None) -> List[Dict[str, Any]]:
     Returns:
         List of dicts with `id` (filename without extension) and `title`.
     """
-    directory = Path(data_dir or os.environ.get("RASTER_COG_DIR", "/data"))
+    directory = (
+        data_dir
+        if data_dir is not None
+        else Path(os.environ.get("RASTER_COG_DIR", "/data"))
+    )
     if not directory.exists():
         return []
     files = sorted(list(directory.glob("*.tif")) + list(directory.glob("*.tiff")))
@@ -32,6 +35,6 @@ def list_cog_files(data_dir: Optional[str] = None) -> List[Dict[str, Any]]:
 
 
 @router.get("/collections")
-async def list_collections() -> Dict[str, Any]:
+async def list_collections() -> dict[str, list[dict[str, str]]]:
     """List all COG files available in the mounted raster data directory."""
     return {"collections": list_cog_files()}

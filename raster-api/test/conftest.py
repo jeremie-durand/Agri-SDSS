@@ -1,3 +1,7 @@
+"""Shared fixtures for the raster-api tests."""
+
+from pathlib import Path
+
 import numpy as np
 import pytest
 import rasterio
@@ -5,7 +9,8 @@ from rasterio.transform import from_origin
 
 
 @pytest.fixture(scope="session")
-def tmp_raster_valid_fixture(tmp_path_factory):
+def tmp_raster_valid_fixture(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Write a 10x10 uint8 EPSG:4326 GeoTIFF of ones and return its path."""
     raster_path = tmp_path_factory.mktemp("raster") / "test.tif"
     data = np.ones((1, 10, 10), dtype=np.uint8)
     transform = from_origin(0, 10, 1, 1)

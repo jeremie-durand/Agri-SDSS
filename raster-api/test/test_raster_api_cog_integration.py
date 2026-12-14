@@ -5,13 +5,16 @@ All tests operate on a real in-memory GeoTIFF created by the session fixture,
 exercising actual rasterio/GDAL rendering and processing.
 """
 
+from collections.abc import Iterator
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 from titiler.application.main import app as titiler_app
 
 
 @pytest.fixture(scope="session")
-def tiler_client():
+def tiler_client() -> Iterator[TestClient]:
     """Session-scoped TestClient backed by the real TiTiler ASGI app."""
     with TestClient(titiler_app) as client:
         yield client
@@ -23,7 +26,9 @@ def tiler_client():
 
 
 @pytest.mark.integration
-def test_real_cog_info_returns_actual_metadata(tiler_client, tmp_raster_valid_fixture):
+def test_real_cog_info_returns_actual_metadata(
+    tiler_client: TestClient, tmp_raster_valid_fixture: Path
+) -> None:
     """TiTiler reads the fixture GeoTIFF and returns correct raster metadata."""
     resp = tiler_client.get(f"/cog/info?url={tmp_raster_valid_fixture.as_uri()}")
     assert resp.status_code == 200
@@ -34,7 +39,9 @@ def test_real_cog_info_returns_actual_metadata(tiler_client, tmp_raster_valid_fi
 
 
 @pytest.mark.integration
-def test_real_cog_info_bounds_match_fixture(tiler_client, tmp_raster_valid_fixture):
+def test_real_cog_info_bounds_match_fixture(
+    tiler_client: TestClient, tmp_raster_valid_fixture: Path
+) -> None:
     """Returned bounds match the fixture COG geographic extent (0–10°, EPSG:4326)."""
     resp = tiler_client.get(f"/cog/info?url={tmp_raster_valid_fixture.as_uri()}")
     assert resp.status_code == 200
@@ -52,7 +59,9 @@ def test_real_cog_info_bounds_match_fixture(tiler_client, tmp_raster_valid_fixtu
 
 
 @pytest.mark.integration
-def test_real_cog_tile_returns_png_bytes(tiler_client, tmp_raster_valid_fixture):
+def test_real_cog_tile_returns_png_bytes(
+    tiler_client: TestClient, tmp_raster_valid_fixture: Path
+) -> None:
     """z=0/x=0/y=0 covers the entire world; TiTiler renders a non-empty PNG."""
     resp = tiler_client.get(
         f"/cog/tiles/WebMercatorQuad/0/0/0.png?url={tmp_raster_valid_fixture.as_uri()}"
@@ -63,7 +72,9 @@ def test_real_cog_tile_returns_png_bytes(tiler_client, tmp_raster_valid_fixture)
 
 
 @pytest.mark.integration
-def test_real_cog_tile_png_has_valid_header(tiler_client, tmp_raster_valid_fixture):
+def test_real_cog_tile_png_has_valid_header(
+    tiler_client: TestClient, tmp_raster_valid_fixture: Path
+) -> None:
     """Rendered tile bytes start with the PNG magic byte sequence."""
     resp = tiler_client.get(
         f"/cog/tiles/WebMercatorQuad/0/0/0.png?url={tmp_raster_valid_fixture.as_uri()}"
@@ -78,7 +89,9 @@ def test_real_cog_tile_png_has_valid_header(tiler_client, tmp_raster_valid_fixtu
 
 
 @pytest.mark.integration
-def test_real_cog_statistics_returns_all_ones(tiler_client, tmp_raster_valid_fixture):
+def test_real_cog_statistics_returns_all_ones(
+    tiler_client: TestClient, tmp_raster_valid_fixture: Path
+) -> None:
     """Fixture has all pixels=1; statistics must report min=max=mean=1, std=0."""
     resp = tiler_client.get(f"/cog/statistics?url={tmp_raster_valid_fixture.as_uri()}")
     assert resp.status_code == 200
@@ -96,7 +109,9 @@ def test_real_cog_statistics_returns_all_ones(tiler_client, tmp_raster_valid_fix
 
 
 @pytest.mark.integration
-def test_real_cog_point_returns_pixel_value(tiler_client, tmp_raster_valid_fixture):
+def test_real_cog_point_returns_pixel_value(
+    tiler_client: TestClient, tmp_raster_valid_fixture: Path
+) -> None:
     """Sampling at lon=5°, lat=5° (centre of fixture) returns the pixel value 1."""
     resp = tiler_client.get(
         f"/cog/point/5.0,5.0?url={tmp_raster_valid_fixture.as_uri()}"
@@ -113,11 +128,14 @@ def test_real_cog_point_returns_pixel_value(tiler_client, tmp_raster_valid_fixtu
 
 
 @pytest.mark.integration
-def test_real_cog_validate_response_has_is_valid_field(
-    tiler_client, tmp_raster_valid_fixture
-):
-    """Validate endpoint returns a boolean is_valid field (value not asserted —
-    fixture is a plain GeoTIFF, not necessarily a Cloud-Optimized GeoTIFF)."""
+def test_real_cog_validate_response_has_cog_field(
+    tiler_client: TestClient, tmp_raster_valid_fixture: Path
+) -> None:
+    """Validate endpoint returns a boolean COG field.
+
+    The value is not asserted: the fixture is a plain GeoTIFF, not necessarily a
+    Cloud-Optimized GeoTIFF.
+    """
     resp = tiler_client.get(f"/cog/validate?url={tmp_raster_valid_fixture.as_uri()}")
     assert resp.status_code == 200
     data = resp.json()
