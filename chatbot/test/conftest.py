@@ -1,3 +1,5 @@
+"""Point the backend at the internal service URLs before any upstream import."""
+
 import os
 
 os.environ["STAC_API_URL"] = "http://stac-api:8081"

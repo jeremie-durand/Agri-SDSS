@@ -1,3 +1,5 @@
+"""Bounding boxes of a few Quebec agricultural regions."""
+
 REGION_BBOX: dict[str, str] = {
     "estrie": "-72.5,45.0,-71.0,45.8",
     "montérégie": "-74.0,45.0,-72.5,45.7",

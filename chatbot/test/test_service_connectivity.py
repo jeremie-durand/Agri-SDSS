@@ -1,8 +1,9 @@
-"""
-Verify chatbot backend is correctly connected to its four internal services.
-All tests are @pytest.mark.mocked — no live services required.
+"""Verify the chatbot backend reaches stac-api on its internal URL.
+
+All tests are @pytest.mark.mocked: no live services required.
 """
 
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -10,10 +11,14 @@ from fastapi.testclient import TestClient
 from fastapi_app import app
 
 
-def _aiohttp_mock(get_json=None, post_json=None, status: int = 200) -> MagicMock:
+def _aiohttp_mock(
+    get_json: dict[str, Any] | None = None,
+    post_json: dict[str, Any] | None = None,
+    status: int = 200,
+) -> MagicMock:
     """Return a mock aiohttp.ClientSession for a single GET or POST call."""
 
-    def _make_response(json_data):
+    def _make_response(json_data: dict[str, Any] | None) -> MagicMock:
         resp = MagicMock()
         resp.status = status
         resp.json = AsyncMock(return_value=json_data or {})
@@ -30,7 +35,7 @@ def _aiohttp_mock(get_json=None, post_json=None, status: int = 200) -> MagicMock
 
 
 @pytest.mark.mocked
-def test_health_check_reaches_internal_stac_api():
+def test_health_check_reaches_internal_stac_api() -> None:
     """GET /api/health must call STAC_API_URL (http://stac-api:8081) to verify connectivity."""
     mock_session = _aiohttp_mock(status=200)
     with patch("aiohttp.ClientSession", return_value=mock_session):
@@ -43,7 +48,7 @@ def test_health_check_reaches_internal_stac_api():
 
 
 @pytest.mark.mocked
-def test_stac_collections_calls_internal_stac_api():
+def test_stac_collections_calls_internal_stac_api() -> None:
     """GET /api/stac/collections must call http://stac-api:8081/collections."""
     fake_collections = {
         "collections": [{"id": "soil-om", "title": "Soil Organic Matter"}]
@@ -60,7 +65,7 @@ def test_stac_collections_calls_internal_stac_api():
 
 
 @pytest.mark.mocked
-def test_stac_search_proxies_to_internal_stac_api():
+def test_stac_search_proxies_to_internal_stac_api() -> None:
     """POST /api/stac-search must POST to http://stac-api:8081/search."""
     fake_geojson = {"type": "FeatureCollection", "features": []}
     mock_session = _aiohttp_mock(post_json=fake_geojson, status=200)

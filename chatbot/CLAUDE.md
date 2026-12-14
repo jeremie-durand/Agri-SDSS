@@ -10,7 +10,8 @@ Agri-SDSS assistant built on
 [OpenGeo-AI-Assistant](https://github.com/jeremie-durand/OpenGeo-AI-Assistant)
 (our own upstream). Two containers:
 
-- `chatbot-backend` — FastAPI + LLM agent, Python 3.12, port 8000.
+- `chatbot-backend` — FastAPI + LLM agent, port 8000; its Python
+  version is the base image of the `runtime` stage in `Dockerfile.chatbot-backend`.
 - `chatbot-frontend` — Vite/React SPA served by nginx, port 3001.
 
 Both use `expose:` only; users reach the UI through Caddy → `home` at
@@ -102,8 +103,9 @@ test/                        Copied to /app/chatbot/test in the test image
   schema types the catalog pass collects, and leaves every other value as
   sent; keep it on `execute_pygeoapi_process` calls when changing the loop.
 - `_TOOL_DEFS` and `_TOOL_FNS` in `sdss_api.py` are what the LLM sees. Adding a
-  tool means a function in `tools_registry.py` **and** entries in both.
-  `SDSS_TOOLS` is not consumed by upstream at this tag.
+  tool means a function in `tools_registry.py` **and** entries in both. A
+  tool's docstring is its description to the LLM (`inspect.getdoc`), so keep
+  it written for the model.
 - Tool results go to the external LLM, so `CHATBOT_PROCESSES` in
   `tools_registry.py` lists the processes the model may see, describe and run.
   `som-predict-soil` and `som-field-match` stay off it because they return

@@ -13,10 +13,12 @@ across releases, so these tests assert the behaviour rather than the version.
 import pathlib
 
 import pytest
+from rate_limit_middleware import RateLimitMiddleware, _llm_limit
 from starlette.applications import Starlette
 from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
+from starlette.types import Message, Receive, Scope, Send
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 PROXY_CHAIN = b"203.0.113.9, 10.0.0.5"
@@ -24,7 +26,7 @@ REAL_CLIENT = "203.0.113.9"
 NEAREST_PROXY = "10.0.0.5"
 
 
-def _scope(headers: list[tuple[bytes, bytes]]) -> dict:
+def _scope(headers: list[tuple[bytes, bytes]]) -> Scope:
     return {
         "type": "http",
         "scheme": "http",
@@ -33,17 +35,17 @@ def _scope(headers: list[tuple[bytes, bytes]]) -> dict:
     }
 
 
-async def _capture_client(scope, receive, send) -> None:
+async def _capture_client(scope: Scope, receive: Receive, send: Send) -> None:
     _capture_client.seen = scope["client"][0] if scope["client"] else None
     await send({"type": "http.response.start", "status": 200, "headers": []})
     await send({"type": "http.response.body", "body": b""})
 
 
-async def _drive(middleware, scope) -> str:
-    async def receive():
+async def _drive(middleware: ProxyHeadersMiddleware, scope: Scope) -> str | None:
+    async def receive() -> Message:
         return {"type": "http.request", "body": b"", "more_body": False}
 
-    async def send(_message):
+    async def send(_message: Message) -> None:
         return None
 
     await middleware(scope, receive, send)
@@ -51,7 +53,7 @@ async def _drive(middleware, scope) -> str:
 
 
 @pytest.mark.unit
-async def test_trusting_whole_chain_resolves_the_real_client():
+async def test_trusting_whole_chain_resolves_the_real_client() -> None:
     """forwarded-allow-ips="*" must yield the leftmost X-Forwarded-For entry.
 
     Caddy runs without trusted_proxies and so replaces any client-supplied
@@ -63,7 +65,7 @@ async def test_trusting_whole_chain_resolves_the_real_client():
 
 
 @pytest.mark.unit
-async def test_default_trusted_hosts_resolve_only_to_the_nearest_proxy():
+async def test_default_trusted_hosts_resolve_only_to_the_nearest_proxy() -> None:
     """Without the flag uvicorn stops at the nearest untrusted hop.
 
     This is the behaviour the entrypoint flags exist to avoid: every visitor
@@ -75,7 +77,7 @@ async def test_default_trusted_hosts_resolve_only_to_the_nearest_proxy():
 
 
 @pytest.mark.unit
-async def test_no_forwarded_header_keeps_the_peer_address():
+async def test_no_forwarded_header_keeps_the_peer_address() -> None:
     """A request with no forwarded header must keep the socket peer."""
     middleware = ProxyHeadersMiddleware(_capture_client, trusted_hosts="*")
     seen = await _drive(middleware, _scope([]))
@@ -83,7 +85,7 @@ async def test_no_forwarded_header_keeps_the_peer_address():
 
 
 @pytest.mark.unit
-def test_entrypoint_enables_proxy_header_resolution():
+def test_entrypoint_enables_proxy_header_resolution() -> None:
     """The flags must stay on the uvicorn command line.
 
     Overrides are flattened into /app in the runtime image, so look there as
@@ -102,10 +104,8 @@ def test_entrypoint_enables_proxy_header_resolution():
 
 
 @pytest.mark.unit
-def test_rate_limiter_buckets_per_resolved_client():
+def test_rate_limiter_buckets_per_resolved_client() -> None:
     """Two clients behind the same proxy must not share a rate-limit bucket."""
-    from rate_limit_middleware import RateLimitMiddleware, _llm_limit
-
     app = Starlette(
         routes=[
             Route("/api/query", lambda r: PlainTextResponse("ok"), methods=["POST"])

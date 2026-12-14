@@ -93,9 +93,8 @@ URLs are set in `docker-compose.yml` from each target's port variable:
 ## SDSS tools
 
 The `/sdss/query` agent loop in `sdss_api.py` exposes these `tools_registry.py`
-functions to the LLM through its own `_TOOL_DEFS` / `_TOOL_FNS` tables. The
-`SDSS_TOOLS` set exported by `tools_registry.py` is not read by upstream at the
-pinned tag.
+functions to the LLM through its own `_TOOL_DEFS` / `_TOOL_FNS` tables. Each
+tool's description is its docstring, cleaned by `inspect.getdoc`.
 
 | Tool | Description |
 | --- | --- |
@@ -110,7 +109,7 @@ tool returns that body. Every async-capable process (listed in
 `201`: the tool takes the job id from the `Location` header and polls
 `{PYGEOAPI_INTERNAL_URL}/jobs/<id>` every 3 s, never the public origin that
 header names, then returns the `/results` body. A `failed` job raises
-`ProcessJobFailed` with the job's message, which the loop hands to the model as
+`ProcessJobFailedError` with the job's message, which the loop hands to the model as
 `{"error": …}`. Every request carries `Accept-Language`.
 
 The wait is capped by `CHATBOT_PROCESS_WAIT_SECONDS` (default 480, below the
@@ -123,7 +122,7 @@ run the process again. The job keeps running on `process-worker`. Each HTTP
 request keeps its 30 s timeout, so a sync-only process slower than that still
 fails.
 
-Domain-specific stubs (`predict_soil_organic_matter`, `query_agricultural_parcels`, `search_soil_datasets`, `run_som_process`) exist in the same file but are not yet exported.
+Domain-specific stubs (`predict_soil_organic_matter`, `query_agricultural_parcels`, `search_soil_datasets`, `run_som_process`) exist in the same file but are not wired into any tool yet.
 
 ## Key data sources
 

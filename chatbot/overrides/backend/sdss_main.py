@@ -1,8 +1,9 @@
-"""
-Entry point wrapper — imports the upstream FastAPI app and mounts the SDSS router.
+"""Entry point wrapper: the upstream FastAPI app with the SDSS additions.
 
-uvicorn runs this module (sdss_main:app) instead of fastapi_app:app so that
-/sdss/* routes are available alongside all upstream routes.
+uvicorn runs this module (sdss_main:app) instead of fastapi_app:app. At import
+it mounts the /sdss/* router, adds the locale middleware, moves CORS
+outermost, and wraps upstream's /api/query feature lookup in the
+public-collection gate.
 """
 
 import routers.query
