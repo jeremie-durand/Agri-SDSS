@@ -1,8 +1,7 @@
-"""
-Quebec SDSS (Spatial Decision Support System) Tools
+"""Quebec SDSS (Spatial Decision Support System) tools.
 
-Plain async functions following the upstream FunctionTool pattern.
-Called by the /sdss/query agent loop in sdss_api.py.
+Plain async functions following the upstream FunctionTool pattern, called by
+the /sdss/query agent loop in sdss_api.py.
 """
 
 import asyncio
@@ -10,7 +9,7 @@ import logging
 import os
 import time
 from contextvars import ContextVar
-from typing import Callable, Set
+from typing import Any
 
 import httpx
 
@@ -51,17 +50,20 @@ _wait_deadline: ContextVar[float | None] = ContextVar(
 )
 
 
-class ProcessJobFailed(RuntimeError):
+class ProcessJobFailedError(RuntimeError):
     """An async process job ended ``failed``; the message is the job's."""
 
 
 def start_process_wait_budget() -> None:
-    """Share one ``PROCESS_WAIT_SECONDS`` budget among every process tool call
-    of the current request, so their waits together stay below its timeout."""
+    """Start the process wait budget of the current request.
+
+    Every process tool call of the request shares one ``PROCESS_WAIT_SECONDS``
+    budget, so their waits together stay below the request's timeout.
+    """
     _wait_deadline.set(time.monotonic() + PROCESS_WAIT_SECONDS)
 
 
-def _locale_headers() -> dict:
+def _locale_headers() -> dict[str, str]:
     """Forward the request's language to process-api.
 
     These are server-side calls, so no browser header reaches them. Without
@@ -71,27 +73,30 @@ def _locale_headers() -> dict:
     return {"Accept-Language": get_locale()}
 
 
-async def predict_soil_organic_matter(lat: float, lon: float, land_use: str) -> dict:
+async def predict_soil_organic_matter(
+    lat: float, lon: float, land_use: str
+) -> dict[str, Any]:
     """Predicts soil organic matter potential for a Quebec agricultural location."""
     raise NotImplementedError
 
 
-async def query_agricultural_parcels(region: str) -> dict:
+async def query_agricultural_parcels(region: str) -> dict[str, Any]:
     """Returns agricultural parcel boundaries and attributes for a Quebec region."""
     raise NotImplementedError
 
 
-async def search_soil_datasets(keywords: str) -> dict:
+async def search_soil_datasets(keywords: str) -> dict[str, Any]:
     """Searches available STAC datasets related to soil organic matter in Quebec."""
     raise NotImplementedError
 
 
-async def run_som_process(parcel_id: str, year: int) -> dict:
+async def run_som_process(parcel_id: str, year: int) -> dict[str, Any]:
     """Runs an OGC process to compute soil organic matter potential for a parcel."""
     raise NotImplementedError
 
 
-def _refusal(process_id: str) -> dict:
+def _refusal(process_id: str) -> dict[str, str]:
+    """Return the translated error for a process outside ``CHATBOT_PROCESSES``."""
     return {
         "error": _(
             "The process {process_id} is not available in the assistant."
@@ -99,9 +104,9 @@ def _refusal(process_id: str) -> dict:
     }
 
 
-async def list_pygeoapi_processes() -> list:
-    """
-    List the OGC processes available to the assistant.
+async def list_pygeoapi_processes() -> list[dict[str, Any]]:
+    """List the OGC processes available to the assistant.
+
     Call this first to discover what spatial analyses are possible.
     Returns a list of objects with id, title, and description.
     """
@@ -120,9 +125,9 @@ async def list_pygeoapi_processes() -> list:
         ]
 
 
-async def get_process_schema(process_id: str) -> dict:
-    """
-    Get the full input/output schema for a specific OGC process.
+async def get_process_schema(process_id: str) -> dict[str, Any]:
+    """Get the full input/output schema for a specific OGC process.
+
     Call this before executing a process to understand required inputs.
     Returns the process metadata including inputs and outputs schemas.
     """
@@ -134,9 +139,11 @@ async def get_process_schema(process_id: str) -> dict:
         return resp.json()
 
 
-async def execute_pygeoapi_process(process_id: str, inputs: dict) -> dict:
-    """
-    Execute an OGC API process on the Process API server.
+async def execute_pygeoapi_process(
+    process_id: str, inputs: dict[str, Any]
+) -> dict[str, Any]:
+    """Execute an OGC API process on the Process API server.
+
     Use list_pygeoapi_processes to discover available processes and
     get_process_schema to know what inputs each one requires.
     Returns the process outputs as a dict. Long processes (Sentinel, LiDAR)
@@ -158,7 +165,7 @@ async def execute_pygeoapi_process(process_id: str, inputs: dict) -> dict:
         return await _wait_for_job(client, resp.headers["Location"])
 
 
-async def _wait_for_job(client: httpx.AsyncClient, location: str) -> dict:
+async def _wait_for_job(client: httpx.AsyncClient, location: str) -> dict[str, Any]:
     """Poll a job on the internal URL until it finishes or the wait ends."""
     job_id = location.rstrip("/").rsplit("/", 1)[-1]
     job_url = f"{PYGEOAPI_URL}/jobs/{job_id}"
@@ -176,7 +183,7 @@ async def _wait_for_job(client: httpx.AsyncClient, location: str) -> dict:
             results.raise_for_status()
             return results.json()
         if status == "failed":
-            raise ProcessJobFailed(job.get("message") or f"Job {job_id} failed")
+            raise ProcessJobFailedError(job.get("message") or f"Job {job_id} failed")
         if time.monotonic() + PROCESS_POLL_SECONDS >= deadline:
             logger.info("Stopped waiting for job %s (%s)", job_id, status)
             return {
@@ -185,11 +192,3 @@ async def _wait_for_job(client: httpx.AsyncClient, location: str) -> dict:
                 "status": status,
                 "message": STILL_RUNNING_MESSAGE,
             }
-
-
-def create_sdss_tools() -> Set[Callable]:
-    """Return the set of SDSS tool functions for registration with the agent."""
-    return {list_pygeoapi_processes, get_process_schema, execute_pygeoapi_process}
-
-
-SDSS_TOOLS = create_sdss_tools()

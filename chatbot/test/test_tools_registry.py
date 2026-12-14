@@ -3,21 +3,12 @@ import asyncio
 import pytest
 import tools_registry
 from tools_registry import (
-    SDSS_TOOLS,
     execute_pygeoapi_process,
     get_process_schema,
     list_pygeoapi_processes,
 )
 
 import agri_i18n
-
-
-@pytest.mark.unit
-def test_sdss_tools_contains_pygeoapi_tools():
-    assert isinstance(SDSS_TOOLS, set)
-    assert list_pygeoapi_processes in SDSS_TOOLS
-    assert get_process_schema in SDSS_TOOLS
-    assert execute_pygeoapi_process in SDSS_TOOLS
 
 
 @pytest.mark.unit
@@ -193,7 +184,9 @@ def test_failed_job_raises_with_its_message(job_client):
         _JobResponse(200, {"status": "failed", "message": "Paramètres invalides"}),
     ]
 
-    with pytest.raises(tools_registry.ProcessJobFailed, match="Paramètres invalides"):
+    with pytest.raises(
+        tools_registry.ProcessJobFailedError, match="Paramètres invalides"
+    ):
         asyncio.run(execute_pygeoapi_process("lidar-fetch", {}))
 
 

@@ -1,6 +1,8 @@
 import copy
+import inspect
 import json
 import logging
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
@@ -63,6 +65,19 @@ def test_extract_text_tool_call_empty_string():
 def test_extract_text_tool_call_missing_name_key():
     """JSON object with no name/function field must return None."""
     assert _extract_text_tool_call('{"parameters": {}}') is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "tool", sdss_api._TOOL_DEFS, ids=lambda tool: tool["function"]["name"]
+)
+def test_tool_description_is_the_cleaned_docstring(tool: dict[str, Any]) -> None:
+    """Each tool reaches the model with its docstring, without indentation."""
+    function = tool["function"]
+    description = function["description"]
+    assert description == inspect.getdoc(sdss_api._TOOL_FNS[function["name"]])
+    assert description == description.strip()
+    assert "\n    " not in description
 
 
 @pytest.mark.unit

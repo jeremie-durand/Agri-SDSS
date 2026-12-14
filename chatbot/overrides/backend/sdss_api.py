@@ -1,5 +1,4 @@
-"""
-SDSS standalone router — handles spatial process queries via OGC API - Processes.
+"""SDSS standalone router: spatial process queries via OGC API - Processes.
 
 Bypasses upstream router_agent.py which misclassifies intent queries like
 "What processes are available?" as location names via its bare-location heuristic.
@@ -7,9 +6,11 @@ Bypasses upstream router_agent.py which misclassifies intent queries like
 
 import ast
 import hmac
+import inspect
 import json
 import logging
 import os
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -42,6 +43,11 @@ _misconfigured_key_logged = False
 
 
 async def _verify_api_key(x_api_key: str | None = Depends(_api_key_header)) -> None:
+    """Reject the request with a 401 unless auth is off or the key matches.
+
+    With auth on, an empty ``API_KEY`` or the ``.env.example`` placeholder
+    rejects every request, whatever key it sends.
+    """
     global _misconfigured_key_logged
     if os.environ.get("ENABLE_AUTH", "false").lower() != "true":
         return
@@ -59,12 +65,12 @@ async def _verify_api_key(x_api_key: str | None = Depends(_api_key_header)) -> N
         raise HTTPException(status_code=401, detail=_("Invalid or missing API key."))
 
 
-_TOOL_DEFS = [
+_TOOL_DEFS: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
             "name": "list_pygeoapi_processes",
-            "description": list_pygeoapi_processes.__doc__,
+            "description": inspect.getdoc(list_pygeoapi_processes),
             "parameters": {"type": "object", "properties": {}, "required": []},
         },
     },
@@ -72,7 +78,7 @@ _TOOL_DEFS = [
         "type": "function",
         "function": {
             "name": "get_process_schema",
-            "description": get_process_schema.__doc__,
+            "description": inspect.getdoc(get_process_schema),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -89,7 +95,7 @@ _TOOL_DEFS = [
         "type": "function",
         "function": {
             "name": "execute_pygeoapi_process",
-            "description": execute_pygeoapi_process.__doc__,
+            "description": inspect.getdoc(execute_pygeoapi_process),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -108,7 +114,7 @@ _TOOL_DEFS = [
     },
 ]
 
-_TOOL_FNS: dict = {
+_TOOL_FNS: dict[str, Callable[..., Awaitable[Any]]] = {
     "list_pygeoapi_processes": list_pygeoapi_processes,
     "get_process_schema": get_process_schema,
     "execute_pygeoapi_process": execute_pygeoapi_process,
@@ -217,13 +223,17 @@ def _coerce_process_inputs(
 
 
 class _QueryRequest(BaseModel):
+    """Body of POST /sdss/query."""
+
     query: str
     session_id: str | None = None
-    conversation_history: list[dict] | None = None
+    conversation_history: list[dict[str, Any]] | None = None
     language: str | None = None
 
 
 class _QueryResponse(BaseModel):
+    """Answer of POST /sdss/query."""
+
     response: str
     action: str | None = None
 
@@ -336,7 +346,7 @@ async def sdss_query(req: _QueryRequest) -> _QueryResponse:
     return _QueryResponse(response=_("I was unable to complete the spatial analysis."))
 
 
-def _extract_text_tool_call(content: str) -> list[dict] | None:
+def _extract_text_tool_call(content: str) -> list[dict[str, Any]] | None:
     """Parse a tool call that Llama/Ollama returned as JSON text content."""
     content = content.strip()
     if not content.startswith("{"):
