@@ -125,6 +125,7 @@ test-caddy:
 	docker run --rm \
 		--network eoapi-network \
 		-v $(CURDIR)/caddy/test:/test:ro \
+		-v $(CURDIR)/caddy/requirements-caddy-test.txt:/requirements-caddy-test.txt:ro \
 		-e CADDY_BASE_URL=https://caddy \
 		-e RATE_LIMIT_PYGEOAPI_EXEC_EVENTS=3 \
 		-e RATE_LIMIT_PYGEOAPI_BROWSE_EVENTS=5 \
@@ -133,7 +134,7 @@ test-caddy:
 		-e RATE_LIMIT_CHATBOT_BROWSE_EVENTS=4 \
 		-e RATE_LIMIT_COG_DOWNLOAD_EVENTS=4 \
 		python:3.13-slim \
-		sh -c "pip install pytest requests urllib3 -q && pytest /test/ -v -m integration -p no:cacheprovider" \
+		sh -c "pip install -q -r /requirements-caddy-test.txt && pytest /test/ -v -m integration -p no:cacheprovider" \
 		|| status=$$?; \
 	echo "Restoring production Caddyfile..."; \
 	docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile \

@@ -50,7 +50,8 @@ HTML templates load:
 
 1. It copies `Caddyfile.test` into the container and hot-reloads Caddy with it.
 2. It runs `caddy/test/` from a `python:3.13-slim` container on
-   `eoapi-network` against `https://caddy`.
+   `eoapi-network` against `https://caddy`, after installing the pinned
+   `requirements-caddy-test.txt`.
 3. It reloads the production `Caddyfile`.
 
 Step 3 runs even when tests fail, and the target still exits non-zero.

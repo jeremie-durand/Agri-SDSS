@@ -126,6 +126,22 @@ updates:
       prefix: "chore"
       include: "scope"
 
+  # make test-caddy installs these in a throwaway python container
+  - package-ecosystem: "pip"
+    directory: "/caddy/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
+    allow:
+      - dependency-type: "all"
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+
   # ── docker: base-image pins in every service Dockerfile directory ──
   - package-ecosystem: "docker"
     directory: "/gis-pipeline/"
