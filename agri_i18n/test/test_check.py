@@ -25,6 +25,7 @@ class I18nTree:
     """A minimal repository root that the gate scans instead of the real one."""
 
     def __init__(self, root: Path) -> None:
+        """Create the fr catalog folder, ``src/`` and a ``babel.cfg`` that scans it."""
         self.root = root
         self.catalog = root / "agri_i18n" / "locales" / "fr" / "LC_MESSAGES"
         self.catalog.mkdir(parents=True)
@@ -32,6 +33,7 @@ class I18nTree:
         (root / "src").mkdir()
 
     def source(self, name: str, code: str) -> None:
+        """Write ``code``, dedented, to ``src/<name>``."""
         (self.root / "src" / name).write_text(textwrap.dedent(code))
 
     def po(self, *entries: tuple[str, str, bool]) -> None:
@@ -45,6 +47,7 @@ class I18nTree:
 
 @pytest.fixture
 def tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> I18nTree:
+    """Point the gate at a fresh throwaway tree."""
     require(shutil.which("pybabel") is not None, "pybabel CLI not installed")
     monkeypatch.setattr(check, "ROOT", tmp_path)
     monkeypatch.setattr(check, "BABEL_CFG", tmp_path / "agri_i18n" / "babel.cfg")
@@ -67,6 +70,7 @@ def tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> I18nTree:
 def test_dynamic_msgid_is_reported_with_file_and_line(
     tree: I18nTree, call: str, kind: str
 ) -> None:
+    """A non-literal ``_()`` argument is reported with its file, line and kind."""
     tree.source("bad.py", f"from agri_i18n import _\n\n{call}\n")
 
     errors = check.check_no_dynamic_msgids()
@@ -78,6 +82,7 @@ def test_dynamic_msgid_is_reported_with_file_and_line(
 
 @pytest.mark.unit
 def test_non_literal_plural_msgid_is_reported(tree: I18nTree) -> None:
+    """A non-literal plural msgid is reported as argument 2."""
     tree.source("bad.py", 'ngettext("one field", plural, n)\n')
 
     errors = check.check_no_dynamic_msgids()
@@ -88,6 +93,7 @@ def test_non_literal_plural_msgid_is_reported(tree: I18nTree) -> None:
 
 @pytest.mark.unit
 def test_literal_msgids_are_not_reported(tree: I18nTree) -> None:
+    """Literal msgids, formatted after lookup or not, pass."""
     tree.source(
         "good.py",
         """\
@@ -104,6 +110,7 @@ def test_literal_msgids_are_not_reported(tree: I18nTree) -> None:
 
 @pytest.mark.unit
 def test_every_file_under_the_cfg_roots_is_walked(tree: I18nTree) -> None:
+    """Nested files under a cfg root are scanned; files outside are not."""
     (tree.root / "src" / "nested").mkdir()
     (tree.root / "src" / "nested" / "deep.py").write_text("_(name)\n")
     (tree.root / "elsewhere.py").write_text("_(name)\n")
@@ -118,6 +125,7 @@ def test_every_file_under_the_cfg_roots_is_walked(tree: I18nTree) -> None:
 
 @pytest.mark.unit
 def test_source_msgid_missing_from_catalog_is_reported(tree: I18nTree) -> None:
+    """A source msgid the catalog lacks is reported; a known one is not."""
     tree.source("api.py", '_("Known message")\n_("New message")\n')
     tree.po(("Known message", "Message connu", False))
 
@@ -129,6 +137,7 @@ def test_source_msgid_missing_from_catalog_is_reported(tree: I18nTree) -> None:
 
 @pytest.mark.unit
 def test_stale_catalog_msgid_is_reported(tree: I18nTree) -> None:
+    """A catalog msgid no source uses is reported as stale."""
     tree.source("api.py", '_("Known message")\n')
     tree.po(("Known message", "Message connu", False), ("Gone", "Parti", False))
 
@@ -139,6 +148,7 @@ def test_stale_catalog_msgid_is_reported(tree: I18nTree) -> None:
 
 @pytest.mark.unit
 def test_catalog_in_sync_with_source_reports_nothing(tree: I18nTree) -> None:
+    """Matching source and catalog msgids pass."""
     tree.source("api.py", '_("Known message")\n')
     tree.po(("Known message", "Message connu", False))
 
@@ -147,6 +157,7 @@ def test_catalog_in_sync_with_source_reports_nothing(tree: I18nTree) -> None:
 
 @pytest.mark.unit
 def test_missing_catalogs_are_reported(tree: I18nTree) -> None:
+    """A tree with no catalog under ``locales`` gives a single error."""
     tree.source("api.py", '_("Known message")\n')
 
     errors = check.check_catalogs_cover_source()
@@ -160,6 +171,7 @@ def test_missing_catalogs_are_reported(tree: I18nTree) -> None:
 
 @pytest.mark.unit
 def test_empty_msgstr_is_reported(tree: I18nTree) -> None:
+    """An empty ``msgstr`` is reported as untranslated."""
     tree.po(("Known message", "Message connu", False), ("New message", "", False))
 
     errors = check.check_catalogs_complete()
@@ -170,6 +182,7 @@ def test_empty_msgstr_is_reported(tree: I18nTree) -> None:
 
 @pytest.mark.unit
 def test_fuzzy_entry_is_reported(tree: I18nTree) -> None:
+    """A ``#, fuzzy`` entry is reported for review."""
     tree.po(("Known message", "Message connu", False), ("Guess", "Devine", True))
 
     errors = check.check_catalogs_complete()
@@ -180,6 +193,7 @@ def test_fuzzy_entry_is_reported(tree: I18nTree) -> None:
 
 @pytest.mark.unit
 def test_translated_catalog_reports_nothing(tree: I18nTree) -> None:
+    """A fully translated catalog passes."""
     tree.po(("Known message", "Message connu", False))
 
     assert check.check_catalogs_complete() == []
@@ -189,16 +203,19 @@ def test_translated_catalog_reports_nothing(tree: I18nTree) -> None:
 
 
 def _break_dynamic_msgid(tree: I18nTree) -> None:
+    """Break only the no-dynamic-msgids rule."""
     tree.source("api.py", '_("Known message")\n_(f"Hi {name}")\n')
     tree.po(("Known message", "Message connu", False))
 
 
 def _break_catalog_coverage(tree: I18nTree) -> None:
+    """Break only the catalogs-cover-the-source rule."""
     tree.source("api.py", '_("Known message")\n_("New message")\n')
     tree.po(("Known message", "Message connu", False))
 
 
 def _break_translation(tree: I18nTree) -> None:
+    """Break only the catalogs-fully-translated rule."""
     tree.source("api.py", '_("Known message")\n')
     tree.po(("Known message", "", False))
 
@@ -218,6 +235,7 @@ def test_main_fails_when_one_rule_fails(
     break_rule: Callable[[I18nTree], None],
     label: str,
 ) -> None:
+    """One broken rule exits 1 and prints exactly one ``FAIL`` line."""
     break_rule(tree)
 
     assert check.main() == 1
@@ -230,6 +248,7 @@ def test_main_fails_when_one_rule_fails(
 def test_main_passes_when_every_rule_passes(
     tree: I18nTree, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """A clean tree exits 0 and prints three ``ok`` lines."""
     tree.source("api.py", '_("Known message")\n')
     tree.po(("Known message", "Message connu", False))
 

@@ -9,12 +9,14 @@ from agri_i18n.test.support import REQUIRE_INTEGRATION_ENV, import_or_skip, requ
 
 @pytest.mark.unit
 def test_require_passes_when_available(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An available artifact neither skips nor fails, even under the flag."""
     monkeypatch.setenv(REQUIRE_INTEGRATION_ENV, "1")
     require(True, "catalog absent")
 
 
 @pytest.mark.unit
 def test_require_skips_without_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A missing artifact skips when the flag is unset."""
     monkeypatch.delenv(REQUIRE_INTEGRATION_ENV, raising=False)
     with pytest.raises(pytest.skip.Exception, match="catalog absent"):
         require(False, "catalog absent")
@@ -25,6 +27,7 @@ def test_require_skips_without_flag(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_require_skips_unless_flag_is_one(
     monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
+    """Only the exact value ``1`` turns the skip into a failure."""
     monkeypatch.setenv(REQUIRE_INTEGRATION_ENV, value)
     with pytest.raises(pytest.skip.Exception):
         require(False, "catalog absent")
@@ -32,6 +35,7 @@ def test_require_skips_unless_flag_is_one(
 
 @pytest.mark.unit
 def test_require_fails_under_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A missing artifact fails under the flag."""
     monkeypatch.setenv(REQUIRE_INTEGRATION_ENV, "1")
     with pytest.raises(pytest.fail.Exception, match="catalog absent"):
         require(False, "catalog absent")
