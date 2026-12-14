@@ -25,6 +25,21 @@ updates:
       include: "scope"
 
   - package-ecosystem: "pip"
+    directory: "/hyperspectral/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
+    allow:
+      - dependency-type: "all"
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+
+  - package-ecosystem: "pip"
     directory: "/stac-api/"
     schedule:
       interval: "weekly"
@@ -129,6 +144,19 @@ updates:
   # ── docker: base-image pins in every service Dockerfile directory ──
   - package-ecosystem: "docker"
     directory: "/gis-pipeline/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+
+  - package-ecosystem: "docker"
+    directory: "/hyperspectral/"
     schedule:
       interval: "weekly"
       day: "monday"
