@@ -11,7 +11,8 @@ protocols, so they cost no dependency in any image.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, Iterable, Optional
+from collections.abc import Callable, Iterable
+from typing import Any
 from urllib.parse import parse_qs
 
 from . import negotiate, reset_locale, set_locale
@@ -19,7 +20,7 @@ from . import negotiate, reset_locale, set_locale
 QUERY_PARAM = "lang"
 
 
-def _query_override(query_string: str) -> Optional[str]:
+def _query_override(query_string: str) -> str | None:
     """Return the ``lang`` query parameter, or ``None`` when absent."""
     values = parse_qs(query_string).get(QUERY_PARAM)
     return values[0] if values else None
@@ -34,14 +35,16 @@ class LocaleASGIMiddleware:
     """
 
     def __init__(self, app: Any) -> None:
+        """Wrap the downstream ASGI application ``app``."""
         self.app = app
 
-    async def __call__(self, scope: Dict[str, Any], receive: Any, send: Any) -> None:
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        """Run ``app`` for one connection, with the locale bound for HTTP."""
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
 
-        header: Optional[str] = None
+        header: str | None = None
         for name, value in scope.get("headers") or []:
             if name == b"accept-language":
                 header = value.decode("latin-1")
@@ -66,9 +69,11 @@ class LocaleWSGIMiddleware:
     """
 
     def __init__(self, app: Callable[..., Iterable[bytes]]) -> None:
+        """Wrap the WSGI application ``app``."""
         self.app = app
 
-    def __call__(self, environ: Dict[str, Any], start_response: Any) -> Iterable[bytes]:
+    def __call__(self, environ: dict[str, Any], start_response: Any) -> Iterable[bytes]:
+        """Run ``app`` for one request with the negotiated locale bound."""
         token = set_locale(
             negotiate(
                 environ.get("HTTP_ACCEPT_LANGUAGE"),
