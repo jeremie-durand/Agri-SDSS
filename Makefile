@@ -1,13 +1,16 @@
 build:
-	mkdir -p data/input data/duckdb/duckdb_extensions data/output/raster_cog
+	mkdir -p data/input data/duckdb/duckdb_extensions data/output/raster_cog data/output/hyperspectral
 	docker compose build || docker compose build
 
-test-all: test-i18n test-home test-gis-pipeline test-stac-api test-vector-api test-raster-api test-process-api test-repo-consistency test-scripts test-chatbot
+test-all: test-i18n test-home test-gis-pipeline test-hyperspectral test-stac-api test-vector-api test-raster-api test-process-api test-repo-consistency test-scripts test-chatbot
 	docker compose up -d --force-recreate --wait vector-api raster-api process-api
 	docker compose restart home
 
 test-gis-pipeline:
 	docker compose run --build --rm gis-pipeline pytest gis_pipeline/test/ -v
+
+test-hyperspectral:
+	docker compose run --build --rm --no-deps hyperspectral pytest test/ -v
 
 test-repo-consistency:
 	docker compose run --rm --no-deps -T -v $(CURDIR):/repo -w /repo \
@@ -195,6 +198,8 @@ smoke-entrypoints:
 	$(SMOKE_RUN) process-api sh -c "python /app/generate_openapi.py > /dev/null && python -c 'import processes.wsgi; processes.wsgi.APP'"
 	@echo "→ process-worker python -m processes.worker"
 	$(SMOKE_RUN) process-worker python -c "import processes.worker; processes.worker.main"
+	@echo "→ hyperspectral  python -m hyperspectral"
+	$(SMOKE_RUN) hyperspectral python -m hyperspectral residue --help > /dev/null
 	@echo "All entrypoints resolve."
 
 STAC_BROWSER_EXEC = docker compose exec -T stac-browser
