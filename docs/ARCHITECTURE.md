@@ -47,6 +47,7 @@ flowchart LR
 | Service | Internal port | Role |
 | --- | --- | --- |
 | `gis-pipeline` | — | Ingestion: geodata → PostGIS + COGs + GeoParquet + STAC |
+| `hyperspectral` | — | On-demand EMIT hyperspectral analysis: crop residue per BDPPAD parcel → GeoParquet |
 | `stac-api` | 8081 | STAC catalog (stac-fastapi + pgSTAC); items and collections follow STAC 1.1.0 |
 | `vector-api` | 8083 | OGC Features — PostGIS (TiPg) and DuckDB/Parquet backends |
 | `raster-api` | 8082 | Dynamic tiles, previews and statistics for COGs (TiTiler) |

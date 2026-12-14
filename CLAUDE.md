@@ -12,6 +12,7 @@ opening any file.
 | Service | Service guide |
 | --- | --- |
 | `gis-pipeline` | [gis-pipeline/CLAUDE.md](gis-pipeline/CLAUDE.md) |
+| `hyperspectral` | [hyperspectral/CLAUDE.md](hyperspectral/CLAUDE.md) |
 | `chatbot` | [chatbot/CLAUDE.md](chatbot/CLAUDE.md) |
 | `stac-api` | [stac-api/CLAUDE.md](stac-api/CLAUDE.md) |
 | `vector-api` | [vector-api/CLAUDE.md](vector-api/CLAUDE.md) |
@@ -114,7 +115,7 @@ Recreating any API container (`stac-api`, `vector-api`, `raster-api`,
 
 ```bash
 make test-all               # Everything CI runs
-make test-<service>         # gis-pipeline|stac-api|vector-api|raster-api|process-api|chatbot|i18n|home
+make test-<service>         # gis-pipeline|hyperspectral|stac-api|vector-api|raster-api|process-api|chatbot|i18n|home
 make test-repo-consistency  # Code duplicated across services (list in .claude/rules/testing.md)
 make test-caddy             # Rate-limit integration tests (hot-reloads Caddyfile.test)
 make test-scripts           # Unit tests of scripts/: release notes and the smoke scripts' pure helpers
@@ -157,10 +158,11 @@ Three contracts matter more than the rest:
 agri_i18n/        Shared gettext package (catalogs, middleware, CI check)
 caddy/            Caddyfile, rate-limit test config
 chatbot/          Overrides on a cloned upstream + tests
-data/             input/, output/raster_cog/, duckdb/ — gitignored payloads
+data/             input/, output/raster_cog/, output/hyperspectral/, duckdb/ — gitignored payloads
 docs/             ARCHITECTURE, DEPLOYMENT, I18N, data catalog and guides
 frontend/home/    Nginx entry point + Leaflet map page
 gis-pipeline/     Ingestion CLI (src/ layout)
+hyperspectral/    On-demand EMIT scene analysis, crop residue per parcel (src/ layout)
 process-api/      PyGeoAPI processes/ and config/
 raster-api/       TiTiler wiring (src/)
 scripts/          DB role creation, spatial index builds, restore helpers

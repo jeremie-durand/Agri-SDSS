@@ -33,6 +33,7 @@ Recommended server specs:
 Notes:
 
 - "With pipeline" figures add the pipeline's compose ceilings (2 GiB / 2 vCPU) and database insert activity (~2–3 GiB, 6 GiB ceiling) to the measured serving load.
+- A hyperspectral residue run (on demand, `docker compose exec hyperspectral …`) adds up to its compose ceilings (6 GiB / 2 vCPU) while it runs: plan it for the full-usage tiers, not the Minimum one, and outside pipeline runs on the 8 GB tier.
 - Running Ollama inside the chatbot backend adds ~4 GiB during inference — the main reason to pick 16 GB for production.
 - Compose resource limits are ceilings, not reservations — idle usage of the whole stack is under 1 GiB.
 
@@ -79,6 +80,7 @@ Edit `.env` and set every value marked below. Leave others at their defaults unl
 | `HOST_URL` | Your domain name (e.g. `mon-domaine.ca`) or server IP |
 | `HOST_PROTOCOL` | `https` (once Caddy + TLS is configured) |
 | `OPENEO_REFRESH_TOKEN` | OIDC refresh token for Copernicus Data Space — see the [OpenEO setup guide](../process-api/docs/OPENEO_SETUP.md) |
+| `EARTHDATA_USERNAME`, `EARTHDATA_PASSWORD` | Optional: NASA Earthdata Login, used only by the on-demand `hyperspectral` service to download EMIT granules |
 
 > **Gate: `HOST_URL` must be the real public domain before you publish anything.**
 > process-api and gis-pipeline both build STAC asset hrefs from
@@ -254,7 +256,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-Expected healthy services: `caddy`, `home`, `database`, `stac-api`, `raster-api`, `vector-api`, `process-api`, `chatbot-backend`, `chatbot-frontend`, `stac-browser`, `gis-pipeline`.
+Expected healthy services: `caddy`, `home`, `database`, `stac-api`, `raster-api`, `vector-api`, `process-api`, `chatbot-backend`, `chatbot-frontend`, `stac-browser`, `gis-pipeline`, `hyperspectral`.
 
 ---
 
@@ -268,6 +270,7 @@ docker build --target runtime -f vector-api/Dockerfile.vector-api .
 docker build --target runtime -f raster-api/Dockerfile.raster-api .
 docker build --target runtime -f process-api/Dockerfile.process-api .
 docker build --target runtime -f gis-pipeline/Dockerfile.gis-pipeline .
+docker build --target runtime -f hyperspectral/Dockerfile.hyperspectral .
 ```
 
 ---

@@ -122,6 +122,7 @@ make test-all
 
 # Run a specific service's tests
 make test-gis-pipeline
+make test-hyperspectral
 make test-stac-api
 make test-vector-api
 make test-raster-api
