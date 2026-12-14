@@ -10,7 +10,8 @@ Agri-SDSS assistant built on
 [OpenGeo-AI-Assistant](https://github.com/jeremie-durand/OpenGeo-AI-Assistant)
 (our own upstream). Two containers:
 
-- `chatbot-backend` — FastAPI + LLM agent, Python 3.12, port 8000.
+- `chatbot-backend` — FastAPI + LLM agent, port 8000; its Python
+  version is the base image of the `runtime` stage in `Dockerfile.chatbot-backend`.
 - `chatbot-frontend` — Vite/React SPA served by nginx, port 3001.
 
 Both use `expose:` only; users reach the UI through Caddy → `home` at
