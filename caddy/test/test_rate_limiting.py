@@ -6,16 +6,17 @@ Zones under test include:
 - chatbot_llm, chatbot_search, chatbot_browse
 - cog_download   : GET  /cog/*                              (public COG files)
 
-Run the stack with short windows before executing these tests:
-    RATE_LIMIT_PYGEOAPI_EXEC_EVENTS=3   RATE_LIMIT_PYGEOAPI_EXEC_WINDOW=5s
-    RATE_LIMIT_PYGEOAPI_BROWSE_EVENTS=5 RATE_LIMIT_PYGEOAPI_BROWSE_WINDOW=5s
-    RATE_LIMIT_COG_DOWNLOAD_EVENTS=4    RATE_LIMIT_COG_DOWNLOAD_WINDOW=5s
+Run with ``make test-caddy``: it hot-reloads the running Caddy with
+caddy/Caddyfile.test (the same zones with 5 s windows), then runs this suite.
+The RATE_LIMIT_*_EVENTS variables it passes only tell the tests the limits
+Caddyfile.test sets; they configure nothing.
 """
 
 import os
 import time
 
 import pytest
+import requests
 
 CADDY_BASE_URL = os.getenv("CADDY_BASE_URL", "https://localhost")
 EXEC_URL = f"{CADDY_BASE_URL}/process-api/processes/eo-sentinel-fetch/execution"
@@ -33,7 +34,7 @@ WINDOW_SECONDS = 6  # safe margin above the 5s test window
 
 
 @pytest.mark.integration
-def test_execution_within_limit_not_blocked(caddy_session):
+def test_execution_within_limit_not_blocked(caddy_session: requests.Session) -> None:
     """Every request up to the limit must reach PyGeoAPI (not return 429)."""
     for i in range(EXEC_LIMIT):
         r = caddy_session.post(EXEC_URL, json={})
@@ -43,7 +44,7 @@ def test_execution_within_limit_not_blocked(caddy_session):
 
 
 @pytest.mark.integration
-def test_execution_over_limit_returns_429(caddy_session):
+def test_execution_over_limit_returns_429(caddy_session: requests.Session) -> None:
     """The (limit + 1)th POST must be rejected with 429."""
     for _ in range(EXEC_LIMIT):
         caddy_session.post(EXEC_URL, json={})
@@ -52,7 +53,7 @@ def test_execution_over_limit_returns_429(caddy_session):
 
 
 @pytest.mark.integration
-def test_execution_429_has_retry_after_header(caddy_session):
+def test_execution_429_has_retry_after_header(caddy_session: requests.Session) -> None:
     """A 429 response must carry a Retry-After header so clients can back off."""
     for _ in range(EXEC_LIMIT + 1):
         r = caddy_session.post(EXEC_URL, json={})
@@ -62,7 +63,7 @@ def test_execution_429_has_retry_after_header(caddy_session):
 
 
 @pytest.mark.integration
-def test_execution_limit_resets_after_window(caddy_session):
+def test_execution_limit_resets_after_window(caddy_session: requests.Session) -> None:
     """After the window expires the counter resets and requests pass again."""
     for _ in range(EXEC_LIMIT + 1):
         caddy_session.post(EXEC_URL, json={})
@@ -77,7 +78,7 @@ def test_execution_limit_resets_after_window(caddy_session):
 
 
 @pytest.mark.integration
-def test_browse_within_limit_not_blocked(caddy_session):
+def test_browse_within_limit_not_blocked(caddy_session: requests.Session) -> None:
     """Every GET up to the browse limit must return a non-429 status."""
     for i in range(BROWSE_LIMIT):
         r = caddy_session.get(BROWSE_URL)
@@ -87,7 +88,7 @@ def test_browse_within_limit_not_blocked(caddy_session):
 
 
 @pytest.mark.integration
-def test_browse_over_limit_returns_429(caddy_session):
+def test_browse_over_limit_returns_429(caddy_session: requests.Session) -> None:
     """The (limit + 1)th GET must be rejected with 429."""
     for _ in range(BROWSE_LIMIT):
         caddy_session.get(BROWSE_URL)
@@ -101,7 +102,9 @@ def test_browse_over_limit_returns_429(caddy_session):
 
 
 @pytest.mark.integration
-def test_exec_zone_does_not_bleed_into_browse_zone(caddy_session):
+def test_exec_zone_does_not_bleed_into_browse_zone(
+    caddy_session: requests.Session,
+) -> None:
     """Exhausting the exec quota must not block browse requests."""
     time.sleep(
         WINDOW_SECONDS
@@ -115,7 +118,9 @@ def test_exec_zone_does_not_bleed_into_browse_zone(caddy_session):
 
 
 @pytest.mark.integration
-def test_browse_zone_does_not_bleed_into_exec_zone(caddy_session):
+def test_browse_zone_does_not_bleed_into_exec_zone(
+    caddy_session: requests.Session,
+) -> None:
     """Exhausting the browse quota must not block execution requests."""
     time.sleep(
         WINDOW_SECONDS
@@ -134,7 +139,7 @@ def test_browse_zone_does_not_bleed_into_exec_zone(caddy_session):
 
 
 @pytest.mark.integration
-def test_non_pygeoapi_path_not_rate_limited(caddy_session):
+def test_non_pygeoapi_path_not_rate_limited(caddy_session: requests.Session) -> None:
     """Paths outside /process-api/ must never receive 429 regardless of volume."""
     for _ in range(EXEC_LIMIT + BROWSE_LIMIT + 5):
         r = caddy_session.get(OTHER_URL)
@@ -162,7 +167,7 @@ CHAT_BROWSE_LIMIT = int(os.getenv("RATE_LIMIT_CHATBOT_BROWSE_EVENTS", "4"))
 
 
 @pytest.mark.integration
-def test_llm_query_within_limit_not_blocked(caddy_session):
+def test_llm_query_within_limit_not_blocked(caddy_session: requests.Session) -> None:
     """Every POST /api/query up to the limit must reach the backend."""
     time.sleep(WINDOW_SECONDS)
     for i in range(LLM_LIMIT):
@@ -173,7 +178,7 @@ def test_llm_query_within_limit_not_blocked(caddy_session):
 
 
 @pytest.mark.integration
-def test_llm_query_over_limit_returns_429(caddy_session):
+def test_llm_query_over_limit_returns_429(caddy_session: requests.Session) -> None:
     """The (limit + 1)th POST /api/query must be rejected with 429."""
     time.sleep(WINDOW_SECONDS)
     for _ in range(LLM_LIMIT):
@@ -183,7 +188,7 @@ def test_llm_query_over_limit_returns_429(caddy_session):
 
 
 @pytest.mark.integration
-def test_sdss_query_shares_the_llm_zone(caddy_session):
+def test_sdss_query_shares_the_llm_zone(caddy_session: requests.Session) -> None:
     """POST /sdss/query runs the same agent loop and must share the LLM quota."""
     time.sleep(WINDOW_SECONDS)
     for _ in range(LLM_LIMIT):
@@ -193,7 +198,7 @@ def test_sdss_query_shares_the_llm_zone(caddy_session):
 
 
 @pytest.mark.integration
-def test_geoint_subpaths_are_rate_limited(caddy_session):
+def test_geoint_subpaths_are_rate_limited(caddy_session: requests.Session) -> None:
     """The /api/geoint/* wildcard must cover nested paths, not just one level."""
     time.sleep(WINDOW_SECONDS)
     for _ in range(LLM_LIMIT + 1):
@@ -202,7 +207,7 @@ def test_geoint_subpaths_are_rate_limited(caddy_session):
 
 
 @pytest.mark.integration
-def test_llm_429_has_retry_after_header(caddy_session):
+def test_llm_429_has_retry_after_header(caddy_session: requests.Session) -> None:
     """A 429 on the LLM zone must carry Retry-After so clients can back off."""
     time.sleep(WINDOW_SECONDS)
     for _ in range(LLM_LIMIT + 1):
@@ -213,7 +218,7 @@ def test_llm_429_has_retry_after_header(caddy_session):
 
 
 @pytest.mark.integration
-def test_llm_limit_resets_after_window(caddy_session):
+def test_llm_limit_resets_after_window(caddy_session: requests.Session) -> None:
     """After the window expires the LLM counter resets and requests pass again."""
     for _ in range(LLM_LIMIT + 1):
         caddy_session.post(LLM_URL, json={})
@@ -223,7 +228,7 @@ def test_llm_limit_resets_after_window(caddy_session):
 
 
 @pytest.mark.integration
-def test_chatbot_search_over_limit_returns_429(caddy_session):
+def test_chatbot_search_over_limit_returns_429(caddy_session: requests.Session) -> None:
     """POST search endpoints have their own, looser quota."""
     time.sleep(WINDOW_SECONDS)
     for _ in range(CHAT_SEARCH_LIMIT):
@@ -233,7 +238,7 @@ def test_chatbot_search_over_limit_returns_429(caddy_session):
 
 
 @pytest.mark.integration
-def test_chatbot_browse_over_limit_returns_429(caddy_session):
+def test_chatbot_browse_over_limit_returns_429(caddy_session: requests.Session) -> None:
     """GET /api/* is capped by the browse zone."""
     time.sleep(WINDOW_SECONDS)
     for _ in range(CHAT_BROWSE_LIMIT):
@@ -243,7 +248,9 @@ def test_chatbot_browse_over_limit_returns_429(caddy_session):
 
 
 @pytest.mark.integration
-def test_llm_zone_does_not_bleed_into_chatbot_browse_zone(caddy_session):
+def test_llm_zone_does_not_bleed_into_chatbot_browse_zone(
+    caddy_session: requests.Session,
+) -> None:
     """Exhausting the LLM quota must leave GET /api/* reachable."""
     time.sleep(WINDOW_SECONDS)
     for _ in range(LLM_LIMIT + 1):
@@ -255,7 +262,9 @@ def test_llm_zone_does_not_bleed_into_chatbot_browse_zone(caddy_session):
 
 
 @pytest.mark.integration
-def test_llm_zone_does_not_bleed_into_pygeoapi_zone(caddy_session):
+def test_llm_zone_does_not_bleed_into_pygeoapi_zone(
+    caddy_session: requests.Session,
+) -> None:
     """Chatbot and PyGeoAPI quotas must stay independent."""
     time.sleep(WINDOW_SECONDS)
     for _ in range(LLM_LIMIT + 1):
@@ -280,13 +289,13 @@ COG_URL = f"{CADDY_BASE_URL}/cog/corg_fr_siigsol_cog.tif"
 COG_LIMIT = int(os.getenv("RATE_LIMIT_COG_DOWNLOAD_EVENTS", "4"))
 
 
-def _cog_get(session):
+def _cog_get(session: requests.Session) -> requests.Response:
     """Send one rate-limited COG GET, transferring a kilobyte at most."""
     return session.get(COG_URL, headers={"Range": "bytes=0-1023"})
 
 
 @pytest.mark.integration
-def test_cog_download_within_limit_not_blocked(caddy_session):
+def test_cog_download_within_limit_not_blocked(caddy_session: requests.Session) -> None:
     """Every request up to the limit must return a non-429 status."""
     time.sleep(WINDOW_SECONDS)
     for i in range(COG_LIMIT):
@@ -297,7 +306,7 @@ def test_cog_download_within_limit_not_blocked(caddy_session):
 
 
 @pytest.mark.integration
-def test_cog_download_over_limit_returns_429(caddy_session):
+def test_cog_download_over_limit_returns_429(caddy_session: requests.Session) -> None:
     """The (limit + 1)th request must be rejected with 429."""
     time.sleep(WINDOW_SECONDS)
     for _ in range(COG_LIMIT):
@@ -307,7 +316,9 @@ def test_cog_download_over_limit_returns_429(caddy_session):
 
 
 @pytest.mark.integration
-def test_cog_download_429_has_retry_after_header(caddy_session):
+def test_cog_download_429_has_retry_after_header(
+    caddy_session: requests.Session,
+) -> None:
     """A 429 on the COG zone must carry Retry-After so clients can back off."""
     time.sleep(WINDOW_SECONDS)
     for _ in range(COG_LIMIT + 1):
@@ -318,7 +329,7 @@ def test_cog_download_429_has_retry_after_header(caddy_session):
 
 
 @pytest.mark.integration
-def test_cog_head_is_not_rate_limited(caddy_session):
+def test_cog_head_is_not_rate_limited(caddy_session: requests.Session) -> None:
     """HEAD carries no body, so it is deliberately outside the GET-only zone."""
     time.sleep(WINDOW_SECONDS)
     for _ in range(COG_LIMIT + 2):
@@ -327,7 +338,9 @@ def test_cog_head_is_not_rate_limited(caddy_session):
 
 
 @pytest.mark.integration
-def test_cog_zone_does_not_bleed_into_pygeoapi_zone(caddy_session):
+def test_cog_zone_does_not_bleed_into_pygeoapi_zone(
+    caddy_session: requests.Session,
+) -> None:
     """Exhausting the COG quota must not block unrelated PyGeoAPI reads."""
     time.sleep(WINDOW_SECONDS)
     for _ in range(COG_LIMIT + 1):
