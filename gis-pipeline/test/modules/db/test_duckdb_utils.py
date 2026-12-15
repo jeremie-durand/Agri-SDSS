@@ -14,13 +14,15 @@ from gis_pipeline.modules.db.materialize import (
     materialize_collection,
 )
 from shapely.geometry import Point
+from structlog.testing import capture_logs
 
 
 @pytest.fixture(autouse=True)
 def in_memory_duckdb():
     """Fixture to provide an in-memory DuckDB instance."""
-    with patch.object(Config, "DUCKDB_DATABASE", ":memory:"), patch.object(
-        Config, "DUCKDB_DATA_DIR", "/tmp"
+    with (
+        patch.object(Config, "DUCKDB_DATABASE", ":memory:"),
+        patch.object(Config, "DUCKDB_DATA_DIR", "/tmp"),
     ):
         yield
 
@@ -369,11 +371,15 @@ def test_save_gdf_to_geoparquet_column_rename_logged(tmp_path, monkeypatch):
         crs="EPSG:4326",
     )
 
-    with patch("gis_pipeline.modules.db.duckdb_utils.logger") as mock_logger:
+    with capture_logs() as logs:
         DuckDBManager.save_gdf_to_geoparquet(gdf=gdf, output_file_name="test_logging")
 
-    logged = [call.args[0] for call in mock_logger.info.call_args_list if call.args]
-    assert any("Renamed column 'id' to 'gid'" in msg for msg in logged)
+    assert {
+        "event": "column_alias_renamed",
+        "column": "id",
+        "canonical": "gid",
+        "log_level": "info",
+    } in logs
 
 
 def test_save_gdf_to_geoparquet_multiple_id_columns_conflicting_values(
@@ -423,7 +429,7 @@ def test_save_gdf_to_geoparquet_multiple_id_columns_identical_values(
     )
 
     output_file_name = "test_multiple_ids_identical"
-    with patch("gis_pipeline.modules.db.duckdb_utils.logger") as mock_logger:
+    with capture_logs() as logs:
         DuckDBManager.save_gdf_to_geoparquet(gdf=gdf, output_file_name=output_file_name)
 
     expected_path = tmp_path / f"{output_file_name}.parquet"
@@ -434,8 +440,12 @@ def test_save_gdf_to_geoparquet_multiple_id_columns_identical_values(
     assert "id" not in gdf_read.columns
     assert "station_id" not in gdf_read.columns  # dropped as redundant
     assert list(gdf_read["gid"]) == [1, 2]
-    logged = [call.args[0] for call in mock_logger.info.call_args_list if call.args]
-    assert any("Dropped redundant alias" in msg for msg in logged)
+    assert {
+        "event": "column_alias_dropped",
+        "column": "station_id",
+        "canonical": "gid",
+        "log_level": "info",
+    } in logs
 
 
 @pytest.mark.unit
@@ -651,3 +661,271 @@ def test_geoparquet_and_materialized_types_follow_pandas(tmp_path, monkeypatch):
         "geometry": "GEOMETRY",
     }
     assert any("USING RTREE (geometry)" in sql for (sql,) in index_sql)
+
+
+# ------------------------------------------
+# Error paths of the Parquet exports
+# ------------------------------------------
+@pytest.mark.mocked
+def test_save_df_to_parquet_missing_file_after_rename_raises_and_cleans_tmp(
+    tmp_path: Path,
+) -> None:
+    """A rename that leaves no Parquet file re-raises the RuntimeError, tmp removed."""
+    df = pd.DataFrame({"a": [1]})
+    with (
+        patch.object(Path, "replace", lambda self, target: target),
+        pytest.raises(RuntimeError, match="was not created after rename"),
+    ):
+        DuckDBManager.save_df_to_parquet(df=df, output_file_name="no_rename")
+
+    assert not (tmp_path / "no_rename.tmp").exists()
+    assert not (tmp_path / "no_rename.parquet").exists()
+
+
+@pytest.mark.mocked
+def test_save_df_to_parquet_unexpected_error_wraps_and_cleans_tmp(
+    tmp_path: Path,
+) -> None:
+    """A non-OS error from to_parquet becomes a RuntimeError and the tmp is removed."""
+    df = pd.DataFrame({"a": [1]})
+
+    def write_then_fail(self: pd.DataFrame, path: Path, **kwargs: object) -> None:
+        Path(path).write_bytes(b"partial")
+        raise ValueError("bad column type")
+
+    with (
+        patch.object(pd.DataFrame, "to_parquet", write_then_fail),
+        pytest.raises(
+            RuntimeError,
+            match="Unexpected error saving DataFrame to Parquet: bad column type",
+        ),
+    ):
+        DuckDBManager.save_df_to_parquet(df=df, output_file_name="unexpected")
+
+    assert not (tmp_path / "unexpected.tmp").exists()
+
+
+@pytest.mark.unit
+def test_save_gdf_to_geoparquet_empty_filename_raises(
+    gdf_points_fixture_id: gpd.GeoDataFrame,
+) -> None:
+    """A blank output name is rejected before any write."""
+    with pytest.raises(ValueError, match="Output file name must not be empty"):
+        DuckDBManager.save_gdf_to_geoparquet(
+            gdf=gdf_points_fixture_id, output_file_name=" "
+        )
+
+
+@pytest.mark.unit
+def test_save_gdf_to_geoparquet_existing_file_without_overwrite_raises(
+    tmp_path: Path, gdf_points_fixture_id: gpd.GeoDataFrame
+) -> None:
+    """overwrite=False on an existing file raises FileExistsError, file untouched."""
+    target = tmp_path / "kept.parquet"
+    target.write_bytes(b"existing")
+
+    with pytest.raises(FileExistsError, match="already exists and overwrite=False"):
+        DuckDBManager.save_gdf_to_geoparquet(
+            gdf=gdf_points_fixture_id, output_file_name="kept", overwrite=False
+        )
+
+    assert target.read_bytes() == b"existing"
+
+
+@pytest.mark.unit
+def test_save_gdf_to_geoparquet_removes_stale_tmp_and_logs_it(
+    tmp_path: Path, gdf_points_fixture_id: gpd.GeoDataFrame
+) -> None:
+    """A stale tmp file is removed before the write, and the removal is logged."""
+    (tmp_path / "stale.tmp").write_bytes(b"stale")
+
+    with capture_logs() as logs:
+        DuckDBManager.save_gdf_to_geoparquet(
+            gdf=gdf_points_fixture_id, output_file_name="stale"
+        )
+
+    assert not (tmp_path / "stale.tmp").exists()
+    assert gpd.read_parquet(tmp_path / "stale.parquet")["gid"].tolist() == [1, 2]
+    assert [log for log in logs if log["log_level"] == "warning"] == [
+        {
+            "event": "stale_temp_file_removed",
+            "path": str(tmp_path / "stale.tmp"),
+            "log_level": "warning",
+        }
+    ]
+
+
+@pytest.mark.mocked
+def test_save_gdf_to_geoparquet_tmp_not_written_raises(
+    tmp_path: Path, gdf_points_fixture_id: gpd.GeoDataFrame
+) -> None:
+    """A writer that leaves no tmp file raises before any rename."""
+    with (
+        patch.object(gpd.GeoDataFrame, "to_parquet", lambda self, *a, **k: None),
+        pytest.raises(RuntimeError, match="Temporary file .* was not created"),
+    ):
+        DuckDBManager.save_gdf_to_geoparquet(
+            gdf=gdf_points_fixture_id, output_file_name="no_tmp"
+        )
+
+    assert not (tmp_path / "no_tmp.parquet").exists()
+
+
+@pytest.mark.mocked
+def test_save_gdf_to_geoparquet_missing_file_after_rename_raises(
+    tmp_path: Path, gdf_points_fixture_id: gpd.GeoDataFrame
+) -> None:
+    """A rename that leaves no GeoParquet file raises, without cleaning the tmp."""
+    with (
+        patch.object(Path, "replace", lambda self, target: target),
+        pytest.raises(RuntimeError, match="Failed to create GeoParquet file"),
+    ):
+        DuckDBManager.save_gdf_to_geoparquet(
+            gdf=gdf_points_fixture_id, output_file_name="no_rename"
+        )
+
+    assert (tmp_path / "no_rename.tmp").exists()
+
+
+@pytest.mark.mocked
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (OSError("disk full"), "File system error saving GeoDataFrame"),
+        (duckdb.IOException("io"), "Unexpected error saving GeoDataFrame"),
+    ],
+)
+def test_save_gdf_to_geoparquet_write_error_wraps_and_cleans_tmp(
+    tmp_path: Path,
+    gdf_points_fixture_id: gpd.GeoDataFrame,
+    error: Exception,
+    message: str,
+) -> None:
+    """OS and DuckDB errors become RuntimeError, and the partial tmp is removed."""
+
+    def write_then_fail(self: gpd.GeoDataFrame, path: Path, **kwargs: object) -> None:
+        Path(path).write_bytes(b"partial")
+        raise error
+
+    with (
+        patch.object(gpd.GeoDataFrame, "to_parquet", write_then_fail),
+        pytest.raises(RuntimeError, match=message),
+    ):
+        DuckDBManager.save_gdf_to_geoparquet(
+            gdf=gdf_points_fixture_id, output_file_name="write_error"
+        )
+
+    assert not (tmp_path / "write_error.tmp").exists()
+
+
+@pytest.mark.unit
+def test_finalize_chunked_geoparquet_unreadable_chunk_raises_and_keeps_chunks(
+    tmp_path: Path, gdf_points_fixture_id: gpd.GeoDataFrame
+) -> None:
+    """A corrupt chunk fails the combine: RuntimeError, no output, chunks kept."""
+    staging_dir = tmp_path / ".chunks" / "broken"
+    staging_dir.mkdir(parents=True)
+    gdf_points_fixture_id.to_parquet(staging_dir / "part0000.parquet")
+    (staging_dir / "part0001.parquet").write_bytes(b"not parquet")
+
+    with pytest.raises(
+        RuntimeError, match="Failed to combine chunked GeoParquet for table 'broken'"
+    ):
+        DuckDBManager.finalize_chunked_geoparquet("broken")
+
+    assert not (tmp_path / "broken.parquet").exists()
+    assert not (tmp_path / "broken.tmp").exists()
+    assert sorted(p.name for p in staging_dir.iterdir()) == [
+        "part0000.parquet",
+        "part0001.parquet",
+    ]
+
+
+# ------------------------------------------
+# Export events
+# ------------------------------------------
+@pytest.mark.unit
+def test_save_df_to_parquet_logs_parquet_saved(tmp_path: Path) -> None:
+    """parquet_saved carries the path, the file size and the row count."""
+    df = pd.DataFrame({"a": [1, 2, 3]})
+
+    with capture_logs() as logs:
+        DuckDBManager.save_df_to_parquet(df=df, output_file_name="logged")
+
+    path = tmp_path / "logged.parquet"
+    assert logs == [
+        {
+            "event": "parquet_saved",
+            "path": str(path),
+            "size_bytes": path.stat().st_size,
+            "row_count": 3,
+            "log_level": "info",
+        }
+    ]
+
+
+@pytest.mark.unit
+def test_save_df_to_parquet_existing_file_logs_parquet_exists_skipped(
+    tmp_path: Path,
+) -> None:
+    """overwrite=False on an existing file logs parquet_exists_skipped."""
+    target = tmp_path / "kept.parquet"
+    target.write_bytes(b"existing")
+
+    with capture_logs() as logs:
+        DuckDBManager.save_df_to_parquet(
+            df=pd.DataFrame({"a": [1]}), output_file_name="kept", overwrite=False
+        )
+
+    assert logs == [
+        {"event": "parquet_exists_skipped", "path": str(target), "log_level": "warning"}
+    ]
+
+
+@pytest.mark.unit
+def test_save_gdf_to_geoparquet_logs_geoparquet_saved(
+    tmp_path: Path, gdf_points_fixture_id: gpd.GeoDataFrame
+) -> None:
+    """geoparquet_saved carries the table, path, file size and row count."""
+    with capture_logs() as logs:
+        DuckDBManager.save_gdf_to_geoparquet(
+            gdf=gdf_points_fixture_id, output_file_name="logged_geo"
+        )
+
+    path = tmp_path / "logged_geo.parquet"
+    assert logs == [
+        {
+            "event": "geoparquet_saved",
+            "table": "logged_geo",
+            "path": str(path),
+            "size_bytes": path.stat().st_size,
+            "row_count": 2,
+            "log_level": "info",
+        }
+    ]
+
+
+@pytest.mark.mocked
+def test_save_df_to_parquet_failed_write_logs_temp_file_removed(
+    tmp_path: Path,
+) -> None:
+    """The cleanup of a partial temp file logs temp_file_removed with its path."""
+
+    def write_then_fail(self: pd.DataFrame, path: Path, **kwargs: object) -> None:
+        Path(path).write_bytes(b"partial")
+        raise OSError("disk full")
+
+    with (
+        patch.object(pd.DataFrame, "to_parquet", write_then_fail),
+        capture_logs() as logs,
+        pytest.raises(RuntimeError),
+    ):
+        DuckDBManager.save_df_to_parquet(
+            df=pd.DataFrame({"a": [1]}), output_file_name="partial"
+        )
+
+    assert {
+        "event": "temp_file_removed",
+        "path": str(tmp_path / "partial.tmp"),
+        "log_level": "info",
+    } in logs
