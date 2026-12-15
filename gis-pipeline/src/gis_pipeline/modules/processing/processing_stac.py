@@ -1,10 +1,13 @@
+"""STAC items and collections built from COG metadata, and their publication."""
+
 from __future__ import annotations
 
+import contextlib
 import re
 import xml.etree.ElementTree as ET
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, overload
 
 import geopandas as gpd
 import numpy as np
@@ -21,11 +24,12 @@ from gis_pipeline.services.mapping import (
 )
 from pydantic import BaseModel, Field, ValidationError
 from pystac import Asset, Collection, Extent, Item, SpatialExtent, TemporalExtent
-from requests import RequestException, Session
+from requests import RequestException, Response, Session
 from requests.adapters import HTTPAdapter, Retry
 from shapely.geometry import box
 from stac_pydantic.collection import Collection as PydanticCollection
 from stac_pydantic.item import Item as PydanticItem
+from structlog.typing import FilteringBoundLogger
 
 logger = structlog.get_logger()
 
@@ -40,14 +44,15 @@ _DATETIME_KEYS_LOWER = ColumnMappings.DATETIME.value.all_names()
 # ---------------------------------------
 # Helper functions
 # ---------------------------------------
-def _ensure_datetime_with_tz(dt: str | datetime | date) -> datetime:
+def _ensure_datetime_with_tz(dt: object) -> datetime | None:
     """Ensure a datetime object is timezone-aware (UTC).
 
     Args:
-        dt: The input date or datetime.
+        dt: A date, datetime or date string; anything else gives None.
 
     Returns:
-        Timezone-aware datetime object.
+        Timezone-aware datetime object, or None when ``dt`` is not a date,
+        a datetime or a parseable string.
 
     Notes:
         STAC requires datetime fields to be timezone-aware.
@@ -60,18 +65,30 @@ def _ensure_datetime_with_tz(dt: str | datetime | date) -> datetime:
 
     # Handle date and datetime objects
     if isinstance(dt, date) and not isinstance(dt, datetime):
-        return datetime(dt.year, dt.month, dt.day, tzinfo=timezone.utc)
+        return datetime(dt.year, dt.month, dt.day, tzinfo=UTC)
 
     if isinstance(dt, datetime):
         if dt.tzinfo is None:
-            return dt.replace(tzinfo=timezone.utc)
-        return dt.astimezone(timezone.utc)
+            return dt.replace(tzinfo=UTC)
+        return dt.astimezone(UTC)
 
-    logger.debug("Invalid datetime value: %r", dt)
+    logger.debug("datetime_value_invalid", value=repr(dt))
     return None
 
 
-def _clean_metadata(obj) -> dict:
+@overload
+def _clean_metadata(obj: dict) -> dict: ...
+
+
+@overload
+def _clean_metadata(obj: list) -> list: ...
+
+
+@overload
+def _clean_metadata(obj: object) -> object: ...
+
+
+def _clean_metadata(obj: object) -> object:
     """Recursively clean metadata for STAC compliance.
 
     Args:
@@ -82,11 +99,8 @@ def _clean_metadata(obj) -> dict:
     """
     # If given a numpy scalar at top level, convert it to native Python type
     if isinstance(obj, np.generic):
-        try:
+        with contextlib.suppress(Exception):
             obj = obj.item()
-        except Exception:
-            # Fallback: leave as-is if conversion unexpectedly fails
-            pass
     if isinstance(obj, dict):  # Recursively clean dictionary values
         return {k: _clean_metadata(v) for k, v in obj.items()}
     elif isinstance(obj, list):  # Recursively clean list elements
@@ -108,51 +122,72 @@ def _parse_xml_metadata(xml_path: Path) -> dict:
         xml_path: Path to the XML metadata file.
 
     Returns:
-        Parsed metadata as a dictionary.
+        The band descriptions, or ``DefaultMetadata`` defaults when the file is
+        missing, unreadable or has none.
     """
-    logger.info("Parsing XML metadata from file.")
-
-    properties = {}
+    logger.info("aux_xml_parsing", path=str(xml_path))
 
     try:
-        if not xml_path.exists():
-            logger.warning(f"aux.xml file {xml_path} does not exist.")
+        if not _is_readable_aux_xml(xml_path):
             return DefaultMetadata.get_defaults()
-
-        if not xml_path.is_file():
-            logger.warning(f"aux.xml path {xml_path} is not a file.")
-            return DefaultMetadata.get_defaults()
-
-        # Parse the XML file
-        tree = ET.parse(xml_path)
-        root = tree.getroot()
-
-        # Find all band elements and extract their descriptions
-        for band in root.findall(".//PAMRasterBand"):
-            band_num = band.attrib.get("band")
-            desc_elem = band.find("Description")
-            if band_num and desc_elem is not None and desc_elem.text:
-                properties[f"band_{band_num}_description"] = desc_elem.text
-
-        logger.info(f"Extracted band descriptions: {properties}")
-
+        properties = _read_band_descriptions(xml_path)
     except ET.ParseError as e:
-        logger.error(f"XML parsing error for {xml_path}: {e}")
+        logger.error("aux_xml_parse_failed", path=str(xml_path), error=str(e))
         return DefaultMetadata.get_defaults()
     except FileNotFoundError as e:
-        logger.error(f"File not found: {xml_path} - {e}")
+        logger.error("aux_xml_not_found", path=str(xml_path), error=str(e))
         return DefaultMetadata.get_defaults()
     except PermissionError as e:
-        logger.error(f"Permission denied reading {xml_path}: {e}")
+        logger.error("aux_xml_permission_denied", path=str(xml_path), error=str(e))
         return DefaultMetadata.get_defaults()
     except Exception as e:
-        logger.error(f"Unexpected error reading aux.xml {xml_path}: {e}")
+        logger.error("aux_xml_read_failed", path=str(xml_path), error=str(e))
         return DefaultMetadata.get_defaults()
 
     if not properties:
-        logger.warning(f"No band descriptions found in {xml_path}.")
+        logger.warning("aux_xml_no_band_descriptions", path=str(xml_path))
         return DefaultMetadata.get_defaults()
 
+    return properties
+
+
+def _is_readable_aux_xml(xml_path: Path) -> bool:
+    """Return True when ``xml_path`` is an existing file, logging why otherwise.
+
+    Args:
+        xml_path: Path to the XML metadata file.
+    """
+    if not xml_path.exists():
+        logger.warning("aux_xml_missing", path=str(xml_path))
+        return False
+    if not xml_path.is_file():
+        logger.warning("aux_xml_not_a_file", path=str(xml_path))
+        return False
+    return True
+
+
+def _read_band_descriptions(xml_path: Path) -> dict[str, str]:
+    """Read the ``Description`` of every ``PAMRasterBand`` in an aux.xml file.
+
+    Args:
+        xml_path: Path to the XML metadata file.
+
+    Returns:
+        ``band_<n>_description`` -> description, for the bands that have one.
+
+    Raises:
+        ET.ParseError: If the file is not well-formed XML.
+        OSError: If the file cannot be read.
+    """
+    properties: dict[str, str] = {}
+    root = ET.parse(xml_path).getroot()
+    for band in root.findall(".//PAMRasterBand"):
+        band_num = band.attrib.get("band")
+        desc_elem = band.find("Description")
+        if band_num and desc_elem is not None and desc_elem.text:
+            properties[f"band_{band_num}_description"] = desc_elem.text
+
+    logger.info("aux_xml_band_descriptions_extracted", descriptions=properties)
     return properties
 
 
@@ -175,9 +210,7 @@ def _extract_datetime_from_metadata(metadata: dict | None) -> datetime | None:
     for key_lc in _DATETIME_KEYS_LOWER:
         if key_lc in meta_lc:
             val = meta_lc[key_lc]
-            logger.debug(
-                "Found datetime in metadata key/tag (normalized) '%s': %r", key_lc, val
-            )
+            logger.debug("datetime_found_in_metadata", key=key_lc, value=val)
             dt = _ensure_datetime_with_tz(val)
             if dt is not None:
                 return dt
@@ -197,60 +230,79 @@ def _extract_datetime_from_filename(filename: str | None) -> datetime | None:
 
     Args:
         filename: Filename string.
+
+    Returns:
+        The first valid timestamp or date in the name, else January 1st of a
+        standalone 19xx/20xx year, else None.
     """
     if not filename:
         return None
 
-    # 1) full timestamp or date
     for pat in DatePatterns.PATTERNS.value:
         m = re.search(pat, filename)
-        if not m:
-            continue
+        if m:
+            dt = _datetime_from_digits(m.group(0))
+            if dt is not None:
+                return dt
 
-        val = m.group(0)
-        cleaned = re.sub(r"[_T-]", "", val)
+    return _year_start_from_filename(filename)
 
-        # Full timestamp = 14 digits
-        if len(cleaned) == 14 and cleaned.isdigit():
-            try:
-                y = int(cleaned[0:4])
-                mo = int(cleaned[4:6])
-                d = int(cleaned[6:8])
-                hh = int(cleaned[8:10])
-                mm = int(cleaned[10:12])
-                ss = int(cleaned[12:14])
-                return datetime(y, mo, d, hh, mm, ss, tzinfo=timezone.utc)
-            except ValueError:
-                pass
 
-        # Pure date YYYYMMDD
-        if len(val) == 8 and val.isdigit():
-            try:
-                y = int(val[0:4])
-                mo = int(val[4:6])
-                d = int(val[6:8])
-                return datetime(y, mo, d, 0, 0, 0, tzinfo=timezone.utc)
-            except ValueError:
-                pass
+def _datetime_from_digits(val: str) -> datetime | None:
+    """Build a UTC datetime from a ``YYYYMMDD[_T-]HHMMSS`` or ``YYYYMMDD`` match.
 
-    # 2) fallback: year-only
-    m = re.search(DatePatterns.YEAR_PATTERN.value, filename)
-    if m:
-        try:
-            year = int(m.group("year"))
-            return datetime(year, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
-        except ValueError:
-            pass
+    Args:
+        val: Matched digits, optionally with one ``_``, ``T`` or ``-`` separator.
+
+    Returns:
+        The datetime, or None when the digits are not a valid date or time.
+    """
+    cleaned = re.sub(r"[_T-]", "", val)
+
+    if len(cleaned) == 14 and cleaned.isdigit():
+        with contextlib.suppress(ValueError):
+            return datetime(
+                int(cleaned[0:4]),
+                int(cleaned[4:6]),
+                int(cleaned[6:8]),
+                int(cleaned[8:10]),
+                int(cleaned[10:12]),
+                int(cleaned[12:14]),
+                tzinfo=UTC,
+            )
+
+    if len(val) == 8 and val.isdigit():
+        with contextlib.suppress(ValueError):
+            return datetime(int(val[0:4]), int(val[4:6]), int(val[6:8]), tzinfo=UTC)
 
     return None
 
 
-def _extract_datetime_from_sources(
-    metadata: Optional[dict] = None,
-    filename: Optional[str] = None,
-) -> Optional[datetime]:
-    """Try metadata first, then filename, else fallback."""
+def _year_start_from_filename(filename: str) -> datetime | None:
+    """Return January 1st (UTC) of a standalone 19xx/20xx year in ``filename``.
 
+    Args:
+        filename: Filename string.
+    """
+    m = re.search(DatePatterns.YEAR_PATTERN.value, filename)
+    if m is None:
+        return None
+    return datetime(int(m.group("year")), 1, 1, tzinfo=UTC)
+
+
+def _extract_datetime_from_sources(
+    metadata: dict | None = None,
+    filename: str | None = None,
+) -> datetime | None:
+    """Try metadata first, then filename, else fallback.
+
+    Args:
+        metadata: Raster properties or tags.
+        filename: File path or name of the raster.
+
+    Returns:
+        The first datetime found, else ``Config.DEFAULT_DATETIME``.
+    """
     # 1. Try metadata
     dt = _extract_datetime_from_metadata(metadata)
     if dt:
@@ -281,50 +333,15 @@ def _create_stac_item_from_raster(
     Returns:
         pystac.Item: The generated STAC Item.
 
-    Notes:
-        This function expects the raster_dict to contain geometry, bbox, datetime, and properties.
+    Raises:
+        ValueError: If ``raster_dict`` has no geometry or no bbox.
     """
-    # Validate required fields
-    geometry = raster_dict.get("geometry")
-    if geometry is None:
-        error_msg = "Raster data does not contain geometry information."
-        handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
-
-    bbox = raster_dict.get("bbox")
-    if bbox is None:
-        error_msg = "Raster data does not contain bbox information."
-        handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
-
-    # Prepare properties using template
+    geometry, bbox = _required_geometry_and_bbox(raster_dict)
     template = STAC_ITEM_TEMPLATE.copy()
+    raster_props = _collect_raster_properties(raster_dict)
+    dt_value = _resolve_item_datetime(raster_dict)
+
     properties = template["properties"].copy()
-
-    # Update with raster data
-    raster_props = raster_dict.get("properties", {})
-    if "metadata" in raster_dict:
-        raster_props.update(raster_dict.get("metadata", {}))
-    else:
-        # Attempt to parse aux.xml for additional metadata
-        file_url = raster_dict.get("file_url")
-        if file_url:
-            aux_path = Path(file_url).with_suffix(".aux.xml")
-            aux_metadata = _parse_xml_metadata(aux_path)
-            raster_props.update(aux_metadata)
-
-    dt_raw = raster_dict.get("datetime")
-    if dt_raw is None:
-        dt_raw = _extract_datetime_from_sources(
-            metadata=raster_dict.get("properties", {}) or raster_dict.get("tags", {}),
-            filename=raster_dict.get("file_url"),
-        )
-
-    dt_value = _ensure_datetime_with_tz(dt_raw)
-
-    # Fallback to default if still None
-    if dt_value is None:
-        dt_value = Config.DEFAULT_DATETIME
-
-    # Update properties
     properties.update(_clean_metadata(raster_props))
     properties.update(
         {
@@ -335,10 +352,8 @@ def _create_stac_item_from_raster(
             "description": raster_dict.get("description"),
         }
     )
-
     properties = {key: value for key, value in properties.items() if value is not None}
 
-    # Create item
     item = Item(
         id=unique_id,
         geometry=geometry,
@@ -349,26 +364,103 @@ def _create_stac_item_from_raster(
         or template.get("stac_extensions", []),
     )
 
-    # Add main asset. `href` is the public URL; `file_url` is the local path
-    # kept for older callers that never set one.
-    asset_href = raster_dict.get("href") or raster_dict.get("file_url")
-    if asset_href:
-        cog_bands = (raster_dict.get("assets") or {}).get("cog", {}).get("bands")
-        item.add_asset(
-            asset_key,
-            Asset(
-                href=asset_href,
-                media_type="image/tiff; application=geotiff; profile=cloud-optimized",
-                roles=["data"],
-                extra_fields=(
-                    {"bands": _clean_metadata(cog_bands)} if cog_bands else None
-                ),
-            ),
-        )
-
+    _add_cog_asset(item, raster_dict, asset_key)
     _add_render_assets(item, raster_dict)
 
     return item
+
+
+def _required_geometry_and_bbox(raster_dict: dict) -> tuple[dict, list]:
+    """Return the geometry and bbox of a raster, which an item cannot lack.
+
+    Args:
+        raster_dict: Raster metadata.
+
+    Returns:
+        ``(geometry, bbox)``.
+
+    Raises:
+        ValueError: If either is missing.
+    """
+    geometry = raster_dict.get("geometry")
+    if geometry is None:
+        error_msg = "Raster data does not contain geometry information."
+        handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
+
+    bbox = raster_dict.get("bbox")
+    if bbox is None:
+        error_msg = "Raster data does not contain bbox information."
+        handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
+
+    return geometry, bbox
+
+
+def _collect_raster_properties(raster_dict: dict) -> dict:
+    """Merge the raster metadata, else the aux.xml band descriptions, into properties.
+
+    The ``properties`` dict of ``raster_dict`` is updated in place and returned:
+    the datetime lookup that follows reads the merged values.
+
+    Args:
+        raster_dict: Raster metadata.
+
+    Returns:
+        The raster properties.
+    """
+    raster_props = raster_dict.get("properties", {})
+    if "metadata" in raster_dict:
+        raster_props.update(raster_dict.get("metadata", {}))
+    else:
+        file_url = raster_dict.get("file_url")
+        if file_url:
+            aux_path = Path(file_url).with_suffix(".aux.xml")
+            raster_props.update(_parse_xml_metadata(aux_path))
+    return raster_props
+
+
+def _resolve_item_datetime(raster_dict: dict) -> datetime:
+    """Return the item datetime: the explicit one, else one found in the sources.
+
+    Args:
+        raster_dict: Raster metadata.
+
+    Returns:
+        A UTC datetime, ``Config.DEFAULT_DATETIME`` when none can be parsed.
+    """
+    dt_raw = raster_dict.get("datetime")
+    if dt_raw is None:
+        dt_raw = _extract_datetime_from_sources(
+            metadata=raster_dict.get("properties", {}) or raster_dict.get("tags", {}),
+            filename=raster_dict.get("file_url"),
+        )
+
+    dt_value = _ensure_datetime_with_tz(dt_raw)
+    return dt_value if dt_value is not None else Config.DEFAULT_DATETIME
+
+
+def _add_cog_asset(item: Item, raster_dict: dict, asset_key: str) -> None:
+    """Attach the COG itself as the item's main asset, when it has an href.
+
+    Args:
+        item: STAC Item to attach the asset to.
+        raster_dict: Raster metadata.
+        asset_key: Asset key name.
+    """
+    # `href` is the public URL; `file_url` is the local path kept for older
+    # callers that never set one.
+    asset_href = raster_dict.get("href") or raster_dict.get("file_url")
+    if not asset_href:
+        return
+    cog_bands = (raster_dict.get("assets") or {}).get("cog", {}).get("bands")
+    item.add_asset(
+        asset_key,
+        Asset(
+            href=asset_href,
+            media_type="image/tiff; application=geotiff; profile=cloud-optimized",
+            roles=["data"],
+            extra_fields=({"bands": _clean_metadata(cog_bands)} if cog_bands else None),
+        ),
+    )
 
 
 def _add_render_assets(item: Item, raster_dict: dict) -> None:
@@ -418,7 +510,7 @@ def _build_single_stac_item(raster_dict: dict, idx: int, source_name: str) -> It
 
     # Generate unique ID
     unique_id = raster_dict.get("id", f"{source_name}_{idx}")
-    logger.debug(f"Processing raster data {idx}: {unique_id}")
+    logger.debug("stac_item_building", index=idx, item=unique_id)
 
     # Create the STAC item
     item = _create_stac_item_from_raster(raster_dict=raster_dict, unique_id=unique_id)
@@ -428,7 +520,7 @@ def _build_single_stac_item(raster_dict: dict, idx: int, source_name: str) -> It
         handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
 
     item.properties.update({"source": source_name})
-    logger.debug(f"Successfully created item {unique_id}")
+    logger.debug("stac_item_built", item=unique_id)
     return item
 
 
@@ -457,30 +549,28 @@ def build_stac_items_from_cog(
     Returns:
         list: List of STAC items created from the raster metadata.
     """
-    logger.info(
-        f"Building STAC items from {len(raster_metadata_list)} raster metadata entries"
-    )
+    logger.info("stac_items_building", count=len(raster_metadata_list))
 
-    items = []
-    errors = []
+    items: list[Item] = []
+    errors: list[str] = []
 
     for idx, raster_dict in enumerate(raster_metadata_list):
         try:
             items.append(_build_single_stac_item(raster_dict, idx, source_name))
         except Exception as e:
-            error_msg = f"Error creating STAC item {idx}: {e}"
-            logger.error(error_msg)
-            errors.append(error_msg)
-            continue
+            logger.error("stac_item_failed", index=idx, error=str(e))
+            errors.append(f"Error creating STAC item {idx}: {e}")
 
     if not items and errors:
         error_msg = f"Failed to create any STAC items. Errors: {errors}"
         handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
 
     if errors:
-        logger.warning(f"Created {len(items)} items with {len(errors)} errors")
+        logger.warning(
+            "stac_items_built_with_errors", count=len(items), errors=len(errors)
+        )
 
-    logger.info(f"Created {len(items)} STAC items from raster metadata")
+    logger.info("stac_items_built", count=len(items))
 
     # Validate all STAC items
     _validate_stac_items(items)
@@ -544,9 +634,7 @@ def build_stac_collection_from_items(
     Returns:
         pystac.Collection: The generated STAC Collection.
     """
-    logger.info(
-        f"Creating STAC Collection with ID: {collection_id}, Title: {collection_id}"
-    )
+    logger.info("stac_collection_building", collection=collection_id)
 
     if not items:
         error_msg = "The list of items is empty."
@@ -563,7 +651,7 @@ def build_stac_collection_from_items(
     template["title"] = collection_id
 
     collection = Collection(**template)
-    logger.info(f"Collection {collection_id} created with {len(items)} items.")
+    logger.info("stac_collection_built", collection=collection_id, items=len(items))
 
     # Validate STAC collection
     if hasattr(collection, "to_dict"):
@@ -576,12 +664,15 @@ def build_stac_collection_from_items(
 # ---------------------------------------
 # STAC API interaction functions
 # ---------------------------------------
-def validate_stac(stac_obj: dict, stac_type: str):
+def validate_stac(stac_obj: dict, stac_type: str) -> None:
     """Validate a STAC object (item or collection) using Pydantic models.
 
     Args:
         stac_obj: The STAC object as a dictionary.
         stac_type: Either 'item' or 'collection'.
+
+    Raises:
+        ValueError: If ``stac_type`` is unknown or the object is not valid STAC.
     """
     if stac_type not in ("item", "collection"):
         error_msg = (
@@ -595,7 +686,7 @@ def validate_stac(stac_obj: dict, stac_type: str):
             PydanticItem(**stac_obj)
         else:
             PydanticCollection(**stac_obj)
-        logger.info(f"STAC {stac_type} validation successful.")
+        logger.info("stac_validated", stac_type=stac_type)
     except ValidationError as e:
         error_msg = f"STAC {stac_type} validation error: {str(e)}"
         handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
@@ -610,12 +701,12 @@ class StacApiResponse(BaseModel):
     success: bool = Field(..., description="Whether the operation succeeded")
     status_code: int = Field(..., description="HTTP status code")
     message: str = Field(..., description="Informative message about the result")
-    data: Optional[Any] = Field(
-        None, description="Payload data (JSON or pystac object)"
-    )
+    data: Any | None = Field(None, description="Payload data (JSON or pystac object)")
 
 
 class StacApiClient:
+    """Publish one collection and its items to the STAC API, with HTTP retries."""
+
     def __init__(
         self,
         api_url: str,
@@ -624,9 +715,19 @@ class StacApiClient:
         stac_items: list[Item],  # list of pystac.Item
         retries: int = 3,
         backoff_factor: float = 0.3,
-        logger: Optional[Any] = None,
-    ):
-        """Initialize the STAC API client with the base URL."""
+        logger: FilteringBoundLogger | None = None,
+    ) -> None:
+        """Initialize the STAC API client with the base URL.
+
+        Args:
+            api_url: Internal STAC API base URL.
+            collection_id: Collection the items belong to.
+            stac_collection: Collection to POST.
+            stac_items: Items to upsert.
+            retries: Retries on connection errors and 500, 502, 503 and 504 responses.
+            backoff_factor: Backoff factor between retries.
+            logger: Logger to use instead of the module's structlog logger.
+        """
         self.api_url = api_url
         self.collection_id = collection_id
         self.stac_collection = stac_collection
@@ -646,9 +747,11 @@ class StacApiClient:
         self.session.mount("https://", adapter)
 
     def _request(
-        self, method: str, endpoint: str, payload: Optional[Dict[str, Any]] = None
+        self, method: str, endpoint: str, payload: dict[str, Any] | None = None
     ) -> StacApiResponse:
-        """Generic HTTP request wrapper with retries and structured response.
+        """Send one HTTP request and wrap the response.
+
+        The session retries 500, 502, 503 and 504 responses.
 
         Args:
             method: HTTP method (e.g., GET, POST, DELETE, PUT).
@@ -656,10 +759,13 @@ class StacApiClient:
             payload: JSON payload for POST/PUT requests.
 
         Returns:
-            StacApiResponse: Structured response object.
+            StacApiResponse: Structured response object; a network error gives
+            ``success=False`` and ``status_code=0``.
         """
         url = f"{self.api_url}{endpoint}"
-        self.logger.info(f"Making {method} request to {url} with payload: {payload}")
+        self.logger.info(
+            "stac_request_sending", method=method, url=url, payload=payload
+        )
 
         try:
             response = self.session.request(
@@ -670,33 +776,46 @@ class StacApiClient:
                 timeout=30,
             )
             self.logger.info(
-                f"Received response: {response.status_code} {response.text}"
+                "stac_response_received",
+                status=response.status_code,
+                body=response.text,
             )
-
-            # Build response model
-            data = None
-            if response.content:
-                try:
-                    data = response.json()
-                except ValueError:
-                    data = response.text
-
-            return StacApiResponse(
-                success=response.ok,
-                status_code=response.status_code,
-                message=(
-                    "Success"
-                    if response.ok
-                    else f"Error {response.status_code}: {response.text}"
-                ),
-                data=data,
-            )
-
+            return self._to_api_response(response)
         except RequestException as e:
-            self.logger.error(f"RequestException during {method} to {url}: {e}")
+            self.logger.error(
+                "stac_request_failed", method=method, url=url, error=str(e)
+            )
             return StacApiResponse(
                 success=False, status_code=0, message=f"Network error: {e}"
             )
+
+    @staticmethod
+    def _to_api_response(response: Response) -> StacApiResponse:
+        """Wrap an HTTP response, decoding a JSON body and keeping any other as text.
+
+        Args:
+            response: Response returned by the session.
+
+        Returns:
+            StacApiResponse: Structured response object.
+        """
+        data = None
+        if response.content:
+            try:
+                data = response.json()
+            except ValueError:
+                data = response.text
+
+        return StacApiResponse(
+            success=response.ok,
+            status_code=response.status_code,
+            message=(
+                "Success"
+                if response.ok
+                else f"Error {response.status_code}: {response.text}"
+            ),
+            data=data,
+        )
 
     def post_collection(self) -> StacApiResponse:
         """Post a STAC collection to the API.
@@ -704,7 +823,7 @@ class StacApiClient:
         Returns:
             StacApiResponse: Structured response object.
         """
-        self.logger.info(f"Posting collection {self.collection_id} to STAC API.")
+        self.logger.info("stac_collection_posting", collection=self.collection_id)
         collection_dict = _clean_metadata(self.stac_collection.to_dict())
         resp = self._request(
             method="POST",
@@ -732,14 +851,14 @@ class StacApiClient:
         """
         endpoint = f"/collections/{self.collection_id}/items"
         self.logger.info(
-            f"Posting item {item_id} to collection {self.collection_id} (POST)"
+            "stac_item_posting", item=item_id, collection=self.collection_id
         )
 
         resp = self._request(method="POST", endpoint=endpoint, payload=item_dict)
 
         # Retry with PUT if item already exists (409 Conflict)
         if resp.status_code == 409:
-            self.logger.info(f"Item {item_id} already exists, updating via PUT...")
+            self.logger.info("stac_item_exists_updating", item=item_id)
             resp = self._request(
                 method="PUT",
                 endpoint=f"{endpoint}/{item_id}",
@@ -758,7 +877,7 @@ class StacApiClient:
         """
         success_count = 0
         error_count = 0
-        results: Dict[str, str] = {}
+        results: dict[str, str] = {}
 
         for stac_item in self.stac_items:
             item_dict = _clean_metadata(stac_item.to_dict())
@@ -774,7 +893,9 @@ class StacApiClient:
             except Exception as e:
                 error_count += 1
                 results[item_id] = f"exception ({e})"
-                self.logger.exception(f"Error while upserting {item_id}: {e}")
+                self.logger.exception(
+                    "stac_item_upsert_failed", item=item_id, error=str(e)
+                )
 
         return StacApiResponse(
             success=(error_count == 0),

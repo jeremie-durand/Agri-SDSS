@@ -1,8 +1,9 @@
 import logging
 import os
 from datetime import date, datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import geopandas as gpd
 import numpy as np
@@ -15,6 +16,7 @@ from gis_pipeline.modules.processing.processing_stac import (
     _clean_metadata,
     _create_stac_item_from_raster,
     _ensure_datetime_with_tz,
+    _extract_datetime_from_filename,
     _extract_datetime_from_sources,
     _parse_xml_metadata,
     build_stac_collection_from_items,
@@ -1497,7 +1499,7 @@ def test_stac_api_client_post_collection_logging(stac_api_client):
 
     # Check that logging was called with collection info
     stac_api_client.logger.info.assert_called_with(
-        f"Posting collection {stac_api_client.collection_id} to STAC API."
+        "stac_collection_posting", collection=stac_api_client.collection_id
     )
 
 
@@ -1669,9 +1671,9 @@ def test_stac_api_client_upsert_items_payload_validation(stac_api_client):
 
     # Check that correct payloads were sent
     calls = mock_request.call_args_list
-    for i, call in enumerate(calls):
+    for i, sent in enumerate(calls):
         expected_payload = stac_api_client.stac_items[i].to_dict()
-        assert call[1]["payload"] == expected_payload
+        assert sent[1]["payload"] == expected_payload
 
 
 # ------------------------------------------
@@ -1894,3 +1896,83 @@ def test_raster_item_without_assets_still_builds() -> None:
     item = _create_stac_item_from_raster(raster_dict=raster_dict, unique_id="demo_cog")
 
     assert set(item.assets) == {"data"}
+
+
+# ------------------------------------------
+# aux.xml read errors, datetime fallbacks and the 409 upsert
+# ------------------------------------------
+@pytest.mark.mocked
+@pytest.mark.parametrize(
+    "error", [FileNotFoundError("gone"), RuntimeError("boom")], ids=["missing", "other"]
+)
+def test_parse_xml_metadata_read_errors_return_defaults(
+    tmp_path: Path, error: Exception
+) -> None:
+    """A file vanishing mid-read or any other read error yields the defaults."""
+    xml_path = tmp_path / "test.tif.aux.xml"
+    xml_path.write_text("irrelevant")
+
+    with patch(
+        "gis_pipeline.modules.processing.processing_stac.ET.parse", side_effect=error
+    ):
+        assert _parse_xml_metadata(xml_path) == DefaultMetadata.get_defaults()
+
+
+@pytest.mark.unit
+def test_extract_datetime_from_filename_invalid_time_falls_back_to_date() -> None:
+    """A timestamp with an impossible hour falls back to its YYYYMMDD part."""
+    result = _extract_datetime_from_filename("img_20240615_256100.tif")
+
+    assert result == datetime(2024, 6, 15, tzinfo=timezone.utc)
+
+
+@pytest.mark.unit
+def test_create_stac_item_from_raster_unparseable_datetime_uses_default() -> None:
+    """A datetime value that cannot be parsed falls back to DEFAULT_DATETIME."""
+    raster_dict = {
+        "geometry": mapping(Point(0, 0).buffer(1)),
+        "bbox": [-1, -1, 1, 1],
+        "datetime": "not a date",
+        "metadata": {},
+    }
+
+    item = _create_stac_item_from_raster(raster_dict, unique_id="r1")
+
+    assert item.datetime == Config.DEFAULT_DATETIME
+
+
+@pytest.mark.mocked
+def test_stac_api_client_upsert_item_conflict_retries_with_put(
+    stac_api_client: StacApiClient,
+) -> None:
+    """A 409 on POST is retried as a PUT on the item URL with the same payload."""
+    conflict = StacApiResponse(success=False, status_code=409, message="exists")
+    updated = StacApiResponse(success=True, status_code=200, message="Success")
+    item_dict = {"id": "i1"}
+
+    with patch.object(
+        stac_api_client, "_request", side_effect=[conflict, updated]
+    ) as mock_request:
+        result = stac_api_client._upsert_single_item(item_dict, "i1")
+
+    endpoint = "/collections/test_collection/items"
+    assert mock_request.call_args_list == [
+        call(method="POST", endpoint=endpoint, payload=item_dict),
+        call(method="PUT", endpoint=f"{endpoint}/i1", payload=item_dict),
+    ]
+    assert result == (True, "success")
+
+
+@pytest.mark.mocked
+def test_stac_api_client_upsert_item_failed_put_reports_status(
+    stac_api_client: StacApiClient,
+) -> None:
+    """A failed PUT after a 409 reports the PUT status code."""
+    conflict = StacApiResponse(success=False, status_code=409, message="exists")
+    failed = StacApiResponse(success=False, status_code=500, message="Error 500")
+
+    with patch.object(stac_api_client, "_request", side_effect=[conflict, failed]):
+        assert stac_api_client._upsert_single_item({"id": "i1"}, "i1") == (
+            False,
+            "error (500)",
+        )
