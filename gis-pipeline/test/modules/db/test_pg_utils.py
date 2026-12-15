@@ -721,6 +721,9 @@ def test_insert_table_data_gid_offset_shifts_gids(postgis_manager):
 
     gdf_arg = mock_insert.call_args[0][0]
     assert gdf_arg["gid"].tolist() == [1001, 1002]
+    # The GeoParquet export reads the caller's frame: the offset must land on it.
+    assert gdf_arg is gdf
+    assert gdf["gid"].tolist() == [1001, 1002]
 
 
 def test_insert_table_data_gid_offset_zero_no_shift(postgis_manager):
@@ -1881,3 +1884,202 @@ def test_postgres_dtypes_rejects_what_pandas_rejects(column, message):
 @pytest.mark.unit
 def test_postgres_dtypes_of_empty_frame_is_empty():
     assert TypeMapper.postgres_dtypes(pd.DataFrame()) == {}
+
+
+# ------------------------------------------
+# Branches of the GID, constraint and insert steps
+# ------------------------------------------
+def _pg_error(pgcode: str) -> sqlalchemy.exc.ProgrammingError:
+    """Return a ProgrammingError whose driver error carries ``pgcode``."""
+    error = sqlalchemy.exc.ProgrammingError("stmt", {}, Exception("boom"))
+    error.orig = type("Orig", (), {"pgcode": pgcode})()
+    return error
+
+
+@pytest.mark.unit
+def test_validate_gid_column_fractional_float_raises_wrapped_error() -> None:
+    """A fractional gid is reported through the conversion error message."""
+    gdf = gpd.GeoDataFrame(
+        {"gid": [1.0, 2.5]}, geometry=[Point(0, 0), Point(1, 1)], crs="EPSG:4326"
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="cannot be converted to integers: GID column contains non-integer",
+    ):
+        GIDValidator._validate_gid_column(gdf)
+
+
+@pytest.mark.mocked
+def test_ensure_gid_column_repair_failure_falls_back_to_sequential() -> None:
+    """When repairing null gids fails, sequential gids replace the column."""
+    gdf = gpd.GeoDataFrame(
+        {"gid": [7, None, 9]},
+        geometry=[Point(0, 0), Point(1, 1), Point(2, 2)],
+        crs="EPSG:4326",
+    )
+
+    with patch.object(
+        GIDValidator, "_repair_null_gids", side_effect=RuntimeError("repair failed")
+    ):
+        result = GIDValidator._ensure_gid_column(gdf)
+
+    assert result["gid"].tolist() == [1, 2, 3]
+
+
+@pytest.mark.unit
+def test_ensure_gid_column_keeps_non_zero_range_index() -> None:
+    """A RangeIndex that does not start at 0 is used as gid unchanged."""
+    gdf = gpd.GeoDataFrame(
+        {"name": ["a", "b"]},
+        geometry=[Point(0, 0), Point(1, 1)],
+        crs="EPSG:4326",
+        index=pd.RangeIndex(5, 7),
+    )
+
+    result = GIDValidator._ensure_gid_column(gdf)
+
+    assert result["gid"].tolist() == [5, 6]
+
+
+@pytest.mark.unit
+def test_ensure_gid_column_non_range_index_generates_sequential() -> None:
+    """Any other index gives gids 1..n."""
+    gdf = gpd.GeoDataFrame(
+        {"name": ["a", "b"]},
+        geometry=[Point(0, 0), Point(1, 1)],
+        crs="EPSG:4326",
+        index=["x", "y"],
+    )
+
+    result = GIDValidator._ensure_gid_column(gdf)
+
+    assert result["gid"].tolist() == [1, 2]
+
+
+@pytest.mark.mocked
+def test_add_primary_key_constraint_runs_drop_not_null_add_in_order(
+    postgis_manager: PostGISManager,
+) -> None:
+    """The PK is dropped, gid made NOT NULL, then the PK added, in one transaction."""
+    mock_conn = create_mock_context_manager()
+
+    with patch.object(postgis_manager.engine, "begin", return_value=mock_conn) as begin:
+        postgis_manager._add_primary_key_constraint("my_table")
+
+    statements = [
+        " ".join(str(c.args[0]).split()) for c in mock_conn.execute.call_args_list
+    ]
+    assert begin.call_count == 1
+    assert statements == [
+        'ALTER TABLE "my_table" DROP CONSTRAINT IF EXISTS "my_table_pkey" CASCADE',
+        'ALTER TABLE "my_table" ALTER COLUMN gid SET NOT NULL',
+        'ALTER TABLE "my_table" ADD CONSTRAINT "my_table_pkey" PRIMARY KEY (gid)',
+    ]
+
+
+@pytest.mark.mocked
+def test_add_primary_key_constraint_sqlalchemy_error_is_not_raised(
+    postgis_manager: PostGISManager,
+) -> None:
+    """A database error on the PK step is logged as a warning, not raised."""
+    mock_conn = create_mock_context_manager()
+    mock_conn.execute.side_effect = sqlalchemy.exc.OperationalError("stmt", {}, None)
+
+    with (
+        patch.object(postgis_manager.engine, "begin", return_value=mock_conn),
+        capture_logs() as logs,
+    ):
+        postgis_manager._add_primary_key_constraint("my_table")
+
+    assert [log["event"] for log in logs if log["log_level"] == "warning"] == [
+        "primary_key_failed"
+    ]
+
+
+@pytest.mark.mocked
+def test_add_fk_constraints_runs_unique_then_fk_for_each_definition(
+    postgis_manager: PostGISManager,
+) -> None:
+    """Each definition adds UNIQUE on the target, then the NOT VALID FK."""
+    conns: list[Mock] = []
+
+    def new_conn() -> Mock:
+        conns.append(create_mock_context_manager())
+        return conns[-1]
+
+    fk_defs = [
+        {"from_table": "c1", "from_col": "p", "to_table": "par", "to_col": "code"},
+        {"from_table": "c2", "from_col": "q", "to_table": "par", "to_col": "id2"},
+    ]
+    with patch.object(postgis_manager.engine, "begin", side_effect=new_conn):
+        postgis_manager.apply_foreign_keys(fk_defs)
+
+    statements = [str(conn.execute.call_args.args[0]) for conn in conns]
+    assert statements == [
+        'ALTER TABLE "par" ADD CONSTRAINT "uq_par_code" UNIQUE ("code")',
+        'ALTER TABLE "c1" ADD CONSTRAINT "fk_c1_p" FOREIGN KEY ("p") '
+        'REFERENCES "par" ("code") NOT VALID',
+        'ALTER TABLE "par" ADD CONSTRAINT "uq_par_id2" UNIQUE ("id2")',
+        'ALTER TABLE "c2" ADD CONSTRAINT "fk_c2_q" FOREIGN KEY ("q") '
+        'REFERENCES "par" ("id2") NOT VALID',
+    ]
+
+
+@pytest.mark.mocked
+@pytest.mark.parametrize(
+    ("unique_error", "fk_error", "begin_calls", "event"),
+    [
+        (_pg_error("42710"), None, 2, "gpkg_fk_unique_already_exists"),
+        (_pg_error("42P01"), None, 1, "gpkg_fk_unique_failed"),
+        (None, _pg_error("42710"), 2, "gpkg_fk_already_exists"),
+        (None, _pg_error("42P01"), 2, "gpkg_fk_constraint_failed"),
+    ],
+)
+def test_add_fk_constraints_routes_error_codes_to_their_event(
+    postgis_manager: PostGISManager,
+    unique_error: Exception | None,
+    fk_error: Exception | None,
+    begin_calls: int,
+    event: str,
+) -> None:
+    """Each pgcode logs its own event; an existing UNIQUE still goes on to the FK."""
+    conns: list[Mock] = []
+
+    def new_conn() -> Mock:
+        conn = create_mock_context_manager()
+        conn.execute.side_effect = unique_error if not conns else fk_error
+        conns.append(conn)
+        return conn
+
+    fk_defs = [{"from_table": "c", "from_col": "p", "to_table": "par", "to_col": "k"}]
+    with (
+        patch.object(postgis_manager.engine, "begin", side_effect=new_conn),
+        capture_logs() as logs,
+    ):
+        postgis_manager.apply_foreign_keys(fk_defs)
+
+    assert len(conns) == begin_calls
+    assert event in [log["event"] for log in logs]
+
+
+@pytest.mark.mocked
+def test_insert_table_data_dispose_failure_still_raises_insert_error(
+    postgis_manager: PostGISManager, gdf_points_fixture: gpd.GeoDataFrame
+) -> None:
+    """A failing engine.dispose() during error handling keeps the insert error."""
+    with (
+        patch.object(
+            postgis_manager, "_insert_geodataframe", side_effect=Exception("DB Error")
+        ),
+        patch.object(
+            postgis_manager.engine, "dispose", side_effect=Exception("dispose failed")
+        ) as dispose,
+        pytest.raises(
+            RuntimeError,
+            match="Error inserting GeoDataFrame/DataFrame into PostGIS: DB Error",
+        ),
+    ):
+        postgis_manager.insert_table_data(gdf=gdf_points_fixture, table_name="t")
+
+    dispose.assert_called_once_with()

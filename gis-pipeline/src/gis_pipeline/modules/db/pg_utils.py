@@ -1,6 +1,11 @@
+"""PostGIS access: connection, gid handling, type mapping, DDL and inserts."""
+
+import contextlib
 import json
 import re
-from typing import Mapping, Optional
+from collections.abc import Mapping
+from types import TracebackType
+from typing import Self
 
 import geopandas as gpd
 import pandas as pd
@@ -38,17 +43,31 @@ class ConnectionManager:
         host: str = Config.POSTGRES_HOST,
         port: int = Config.POSTGRES_PORT,
         db: str = Config.POSTGRES_DB,
-        engine: Optional[sqlalchemy.engine.Engine] = None,
-    ):
+        engine: sqlalchemy.engine.Engine | None = None,
+    ) -> None:
+        """Connect, or reuse ``engine``, then check PostGIS and the name limit.
+
+        Args:
+            user: Database username.
+            password: Database password.
+            host: Database host.
+            port: Database port.
+            db: Database name.
+            engine: Existing engine; the connection parameters are then ignored.
+
+        Raises:
+            RuntimeError: If the connection fails or PostGIS is not enabled.
+            ValueError: If ``POSTGRES_MAX_NAME_LENGTH`` is out of range.
+        """
         if engine is not None:
             self.engine = engine
-            logger.info("PostGIS manager initialized with existing engine.")
+            logger.info("postgis_engine_reused")
         else:
             try:
                 self.engine = sqlalchemy.create_engine(
                     f"postgresql+psycopg://{user}:{password}@{host}:{port}/{db}"
                 )
-                logger.info(f"Successfully connected to PostGIS database '{db}'")
+                logger.info("postgis_connected", database=db)
             except Exception:
                 error_msg = f"Error connecting to PostGIS database '{db}'"
                 handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
@@ -79,7 +98,7 @@ class ConnectionManager:
                         logger=logger, error_msg=error_msg, exc_class=RuntimeError
                     )
                 else:
-                    logger.info("PostGIS extension is enabled in the database")
+                    logger.info("postgis_extension_enabled")
         except RuntimeError:
             raise
         except Exception:
@@ -94,18 +113,23 @@ class ConnectionManager:
         if Config.POSTGRES_MAX_NAME_LENGTH >= 63:
             error_msg = "POSTGRES_MAX_NAME_LENGTH must be less than 63"
             handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
-        logger.info("PostGIS configuration variables are valid")
+        logger.info("postgis_config_valid")
 
     def close(self) -> None:
         """Close the database connection."""
         self.engine.dispose()
-        logger.info("PostGIS database connection closed")
+        logger.info("postgis_connection_closed")
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         """Support for context manager."""
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         """Context manager exit."""
         self.close()
 
@@ -135,6 +159,35 @@ class GIDValidator:
             valid_ids.add(next_id)
             next_id += 1
         return new_gids.astype("int64")
+
+    @staticmethod
+    def _check_gid_integers(gid_series: pd.Series) -> None:
+        """Raise unless every gid is a non-negative integer; whole floats pass.
+
+        Args:
+            gid_series: The gid column, already checked for nulls and duplicates.
+
+        Raises:
+            ValueError: If a gid cannot be converted to an integer. A fractional
+                or negative gid raises inside the conversion check, so its message
+                is wrapped in the conversion error message.
+        """
+        try:
+            gid_as_int = pd.to_numeric(gid_series, errors="raise")
+            # Whole floats (1.0, 2.0) are accepted as integers.
+            if (
+                not pd.api.types.is_integer_dtype(gid_as_int)
+                and not (gid_as_int == gid_as_int.astype(int)).all()
+            ):
+                error_msg = "GID column contains non-integer values. All GID values must be integers."
+                handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
+
+            if (gid_as_int < 0).any():
+                error_msg = "GID column contains negative values. All GID values must be positive integers."
+                handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
+        except (ValueError, TypeError) as e:
+            error_msg = f"GID column contains invalid values that cannot be converted to integers: {e}"
+            handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
 
     @staticmethod
     def _validate_gid_column(gdf: gpd.GeoDataFrame) -> None:
@@ -168,26 +221,52 @@ class GIDValidator:
             error_msg = f"GID column contains duplicate values: {dup_values_str}... ({len(duplicates)} total duplicates)"
             handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
 
-        # Check for non-integer values
+        GIDValidator._check_gid_integers(gid_series)
+
+        logger.info("gid_validated", count=len(gdf))
+
+    @staticmethod
+    def _gid_from_existing_column(gdf: gpd.GeoDataFrame) -> None:
+        """Cast an existing gid column to int64 in place, repairing invalid entries.
+
+        Invalid entries get unique ids above the valid ones. When the column
+        cannot be used at all, it is replaced by 1..n.
+
+        Args:
+            gdf: GeoDataFrame with a gid column, modified in place.
+        """
         try:
-            gid_as_int = pd.to_numeric(gid_series, errors="raise")
-            if not pd.api.types.is_integer_dtype(gid_as_int):
-                # Check if float values are actually integers (e.g., 1.0, 2.0)
-                if not (gid_as_int == gid_as_int.astype(int)).all():
-                    error_msg = "GID column contains non-integer values. All GID values must be integers."
-                    handle_error(
-                        logger=logger, error_msg=error_msg, exc_class=ValueError
-                    )
+            # Convert to numeric first, check for nulls before casting to int
+            gid_numeric = pd.to_numeric(gdf["gid"], errors="coerce")
+            if gid_numeric.isnull().any():
+                null_count = int(gid_numeric.isnull().sum())
+                logger.warning("gid_invalid_values_repairing", count=null_count)
+                gdf["gid"] = GIDValidator._repair_null_gids(gid_numeric)
+                logger.info("gid_repaired", count=null_count)
+            else:
+                gdf["gid"] = gid_numeric.astype("int64")
+                logger.info("gid_from_source_column")
+        except Exception as e:
+            logger.warning("gid_conversion_failed", error=str(e))
+            gdf["gid"] = range(1, len(gdf) + 1)
 
-            # Check for negative values
-            if (gid_as_int < 0).any():
-                error_msg = "GID column contains negative values. All GID values must be positive integers."
-                handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
-        except (ValueError, TypeError) as e:
-            error_msg = f"GID column contains invalid values that cannot be converted to integers: {e}"
-            handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
+    @staticmethod
+    def _gid_from_index_or_sequence(gdf: gpd.GeoDataFrame) -> None:
+        """Add a gid column in place from the RangeIndex, else as 1..n.
 
-        logger.info(f"GID validation passed: {len(gdf)} unique GID values.")
+        A 0-based RangeIndex is shifted to start at 1; one starting higher is
+        used unchanged.
+
+        Args:
+            gdf: GeoDataFrame without a gid column, modified in place.
+        """
+        if isinstance(gdf.index, pd.RangeIndex) and gdf.index.start >= 0:
+            shifted = gdf.index.start == 0
+            logger.info("gid_from_index", index_start=gdf.index.start, shifted=shifted)
+            gdf["gid"] = gdf.index + 1 if shifted else gdf.index
+        else:
+            logger.info("gid_generated")
+            gdf["gid"] = range(1, len(gdf) + 1)
 
     @staticmethod
     def _ensure_gid_column(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
@@ -204,44 +283,10 @@ class GIDValidator:
         Returns:
             GeoDataFrame with valid gid column.
         """
-        # If gid column already exists (from column renaming), validate and use it
         if "gid" in gdf.columns:
-            try:
-                # Convert to numeric first, check for nulls before casting to int
-                gid_numeric = pd.to_numeric(gdf["gid"], errors="coerce")
-                if gid_numeric.isnull().any():
-                    null_count = int(gid_numeric.isnull().sum())
-                    logger.warning(
-                        f"Existing gid column contains {null_count} invalid value(s). "
-                        "Preserving valid IDs and generating unique IDs for invalid entries."
-                    )
-                    gdf["gid"] = GIDValidator._repair_null_gids(gid_numeric)
-                    logger.info(
-                        f"GID column repaired: {null_count} missing value(s) filled "
-                        "with unique IDs while preserving existing valid IDs."
-                    )
-                else:
-                    gdf["gid"] = gid_numeric.astype("int64")
-                    logger.info("Using existing gid column from source data.")
-            except Exception as e:
-                logger.warning(
-                    f"Could not convert existing gid column: {e}. Generating sequential IDs."
-                )
-                gdf["gid"] = range(1, len(gdf) + 1)
-        # Check if index could be used as gid
-        elif isinstance(gdf.index, pd.RangeIndex) and gdf.index.start >= 0:
-            if gdf.index.start == 0:
-                logger.info("Using 0-based DataFrame index as gid.")
-                gdf["gid"] = gdf.index + 1  # Start from 1 instead of 0
-            else:
-                logger.info(
-                    "Using non-zero-based DataFrame index as gid without shifting values."
-                )
-                gdf["gid"] = gdf.index
+            GIDValidator._gid_from_existing_column(gdf)
         else:
-            # Generate sequential integers
-            logger.info("Generating sequential gid values starting from 1.")
-            gdf["gid"] = range(1, len(gdf) + 1)
+            GIDValidator._gid_from_index_or_sequence(gdf)
 
         GIDValidator._validate_gid_column(gdf)
 
@@ -427,6 +472,11 @@ class SchemaBuilder:
     """Handles DDL operations: table creation, schema validation, primary key management."""
 
     def __init__(self, engine: sqlalchemy.engine.Engine) -> None:
+        """Keep the engine the DDL runs on.
+
+        Args:
+            engine: SQLAlchemy engine of the target database.
+        """
         self.engine = engine
 
     @staticmethod
@@ -466,7 +516,7 @@ class SchemaBuilder:
         self,
         table_name: str,
         column_mapping: dict[str, str],
-        schema: Optional[str] = None,
+        schema: str | None = None,
     ) -> None:
         """Create a PostGIS table based on a provided column mapping.
 
@@ -497,7 +547,7 @@ class SchemaBuilder:
             table = sqlalchemy.Table(table_name, metadata, *columns)
             metadata.create_all(self.engine, tables=[table])
 
-            logger.info(f"Table '{table_name}' created successfully from mapping.")
+            logger.info("table_created_from_mapping", table=table_name)
 
         except Exception as exc:
             error_msg = f"Error creating table '{table_name}' from mapping: {exc}"
@@ -508,53 +558,50 @@ class SchemaBuilder:
 
         This ensures TiPg can detect gid as the primary key for clean feature IDs.
         The operation is idempotent - existing PRIMARY KEY constraints are dropped first.
+        A database error is logged as ``primary_key_failed`` and not raised.
 
         Args:
             table_name: Name of the table (optionally schema-qualified, e.g., 'public.my_table').
-
-        Raises:
-            Warning: If PRIMARY KEY constraint cannot be added (logged, does not raise).
         """
         # Validate table name to prevent SQL injection
         schema, table = SchemaBuilder._validate_and_split_table_name(table_name)
 
         try:
-            # Build qualified table name for SQL statements
             qualified_table_sql = (
                 f'"{schema}"."{table}"' if "." in table_name else f'"{table}"'
             )
-            constraint_name = f"{table}_pkey"
+            self._run_primary_key_ddl(qualified_table_sql, f"{table}_pkey", table_name)
+        except sqlalchemy.exc.SQLAlchemyError as pk_error:
+            logger.warning("primary_key_failed", table=table_name, error=str(pk_error))
 
-            # Use a fresh connection to avoid transaction issues
-            with self.engine.begin() as conn:
-                # Step 1: Drop existing PRIMARY KEY if any (idempotent)
-                drop_pk = sqlalchemy.text(f"""
+    def _run_primary_key_ddl(
+        self, qualified_table_sql: str, constraint_name: str, table_name: str
+    ) -> None:
+        """Drop the PK, set gid NOT NULL and add the PK, in one transaction.
+
+        Args:
+            qualified_table_sql: Quoted, validated table name for the DDL.
+            constraint_name: Name of the PRIMARY KEY constraint.
+            table_name: Table name as given, for the log events.
+        """
+        # A fresh connection avoids inheriting a failed transaction.
+        with self.engine.begin() as conn:
+            conn.execute(sqlalchemy.text(f"""
                     ALTER TABLE {qualified_table_sql}
                     DROP CONSTRAINT IF EXISTS "{constraint_name}" CASCADE
-                    """)
-                conn.execute(drop_pk)
-
-                # Step 2: Ensure gid column is NOT NULL (required for PRIMARY KEY)
-                set_not_null = sqlalchemy.text(f"""
+                    """))
+            # A PRIMARY KEY requires gid to be NOT NULL.
+            conn.execute(sqlalchemy.text(f"""
                     ALTER TABLE {qualified_table_sql}
                     ALTER COLUMN gid SET NOT NULL
-                    """)
-                conn.execute(set_not_null)
-                logger.info(f"Set gid column to NOT NULL for table '{table_name}'.")
-
-                # Step 3: Add PRIMARY KEY constraint with explicit name
-                add_pk = sqlalchemy.text(f"""
+                    """))
+            logger.info("gid_set_not_null", table=table_name)
+            conn.execute(sqlalchemy.text(f"""
                     ALTER TABLE {qualified_table_sql}
                     ADD CONSTRAINT "{constraint_name}" PRIMARY KEY (gid)
-                    """)
-                conn.execute(add_pk)
-                logger.info(
-                    f"Added PRIMARY KEY constraint '{constraint_name}' on gid for table '{table_name}'."
-                )
-
-        except sqlalchemy.exc.SQLAlchemyError as pk_error:
-            logger.warning(
-                f"Could not add PRIMARY KEY to table '{table_name}': {pk_error}"
+                    """))
+            logger.info(
+                "primary_key_added", constraint=constraint_name, table=table_name
             )
 
     def add_fk_constraints(self, fk_defs: list[dict]) -> None:
@@ -575,76 +622,101 @@ class SchemaBuilder:
                 returned by extract_gpkg_fk_schema().
         """
         for fk in fk_defs:
-            from_table = fk["from_table"]
-            from_col = fk["from_col"]
-            to_table = fk["to_table"]
-            to_col = fk["to_col"]
+            from_table, from_col = fk["from_table"], fk["from_col"]
+            to_table, to_col = fk["to_table"], fk["to_col"]
+            if self._add_unique_for_fk(to_table, to_col):
+                self._add_fk_not_valid(from_table, from_col, to_table, to_col)
 
-            uq_name = f"uq_{to_table}_{to_col}"[:63]
-            fk_name = f"fk_{from_table}_{from_col}"[:63]
+    def _add_unique_for_fk(self, to_table: str, to_col: str) -> bool:
+        """Add the UNIQUE constraint an FK needs on its referenced column.
 
-            # Step 1: UNIQUE constraint on referenced column
-            try:
-                with self.engine.begin() as conn:
-                    conn.execute(
-                        sqlalchemy.text(
-                            f'ALTER TABLE "{to_table}" '
-                            f'ADD CONSTRAINT "{uq_name}" UNIQUE ("{to_col}")'
-                        )
-                    )
-                logger.info("gpkg_fk_unique_added", constraint=uq_name, table=to_table)
-            except (
-                sqlalchemy.exc.ProgrammingError,
-                sqlalchemy.exc.IntegrityError,
-            ) as exc:
-                pgcode = getattr(exc.orig, "pgcode", None)
-                if pgcode == "42710":
-                    logger.debug("gpkg_fk_unique_already_exists", constraint=uq_name)
-                elif pgcode == "23505":
-                    logger.warning(
-                        "gpkg_fk_unique_skipped_duplicate_data",
-                        constraint=uq_name,
-                        table=to_table,
-                    )
-                    continue
-                else:
-                    logger.warning(
-                        "gpkg_fk_unique_failed",
-                        constraint=uq_name,
-                        table=to_table,
-                        error=str(exc),
-                    )
-                    continue  # Cannot add FK without UNIQUE on the referenced column
+        Args:
+            to_table: Referenced table.
+            to_col: Referenced column.
 
-            # Step 2: FK constraint NOT VALID
-            try:
-                with self.engine.begin() as conn:
-                    conn.execute(
-                        sqlalchemy.text(
-                            f'ALTER TABLE "{from_table}" '
-                            f'ADD CONSTRAINT "{fk_name}" '
-                            f'FOREIGN KEY ("{from_col}") '
-                            f'REFERENCES "{to_table}" ("{to_col}") '
-                            f"NOT VALID"
-                        )
+        Returns:
+            True when the column is unique (added now or already), so the FK can
+            follow; False when duplicate data or another error prevents it.
+        """
+        uq_name = f"uq_{to_table}_{to_col}"[:63]
+        try:
+            with self.engine.begin() as conn:
+                conn.execute(
+                    sqlalchemy.text(
+                        f'ALTER TABLE "{to_table}" '
+                        f'ADD CONSTRAINT "{uq_name}" UNIQUE ("{to_col}")'
                     )
-                logger.info("gpkg_fk_constraint_added", constraint=fk_name)
-            except sqlalchemy.exc.ProgrammingError as exc:
-                if getattr(exc.orig, "pgcode", None) == "42710":
-                    logger.debug("gpkg_fk_already_exists", constraint=fk_name)
-                else:
-                    logger.warning(
-                        "gpkg_fk_constraint_failed",
-                        constraint=fk_name,
-                        from_table=from_table,
-                        error=str(exc),
+                )
+            logger.info("gpkg_fk_unique_added", constraint=uq_name, table=to_table)
+        except (
+            sqlalchemy.exc.ProgrammingError,
+            sqlalchemy.exc.IntegrityError,
+        ) as exc:
+            pgcode = getattr(exc.orig, "pgcode", None)
+            if pgcode == "42710":
+                logger.debug("gpkg_fk_unique_already_exists", constraint=uq_name)
+            elif pgcode == "23505":
+                logger.warning(
+                    "gpkg_fk_unique_skipped_duplicate_data",
+                    constraint=uq_name,
+                    table=to_table,
+                )
+                return False
+            else:
+                logger.warning(
+                    "gpkg_fk_unique_failed",
+                    constraint=uq_name,
+                    table=to_table,
+                    error=str(exc),
+                )
+                return False
+        return True
+
+    def _add_fk_not_valid(
+        self, from_table: str, from_col: str, to_table: str, to_col: str
+    ) -> None:
+        """Add one FK constraint NOT VALID, so orphaned rows do not abort ingestion.
+
+        Args:
+            from_table: Referencing table.
+            from_col: Referencing column.
+            to_table: Referenced table.
+            to_col: Referenced column, already unique.
+        """
+        fk_name = f"fk_{from_table}_{from_col}"[:63]
+        try:
+            with self.engine.begin() as conn:
+                conn.execute(
+                    sqlalchemy.text(
+                        f'ALTER TABLE "{from_table}" '
+                        f'ADD CONSTRAINT "{fk_name}" '
+                        f'FOREIGN KEY ("{from_col}") '
+                        f'REFERENCES "{to_table}" ("{to_col}") '
+                        f"NOT VALID"
                     )
+                )
+            logger.info("gpkg_fk_constraint_added", constraint=fk_name)
+        except sqlalchemy.exc.ProgrammingError as exc:
+            if getattr(exc.orig, "pgcode", None) == "42710":
+                logger.debug("gpkg_fk_already_exists", constraint=fk_name)
+            else:
+                logger.warning(
+                    "gpkg_fk_constraint_failed",
+                    constraint=fk_name,
+                    from_table=from_table,
+                    error=str(exc),
+                )
 
 
 class DataInserter:
     """Handles data insertion and retrieval for PostGIS tables."""
 
     def __init__(self, engine: sqlalchemy.engine.Engine) -> None:
+        """Keep the engine the inserts run on.
+
+        Args:
+            engine: SQLAlchemy engine of the target database.
+        """
         self.engine = engine
 
     def _drop_incoming_fk_constraints(self, table_name: str) -> None:
@@ -706,33 +778,13 @@ class DataInserter:
             self._drop_incoming_fk_constraints(table_name)
 
         if gdf.crs is None:
-            logger.warning(
-                f"GeoDataFrame for table '{table_name}' has no CRS defined. Fallback to DataFrame insertion."
-            )
-            # Convert to normal DataFrame
-            df = gdf.copy()
-            df["geometry"] = df["geometry"].apply(
-                lambda geom: geom.wkt if geom is not None else None
-            )
-            # Insert as plain DataFrame
-            df.to_sql(
-                name=table_name,
-                con=self.engine,
-                if_exists=override_method,
-                index=False,
-                dtype=TypeMapper.postgres_dtypes(df),
-            )
-            logger.info(
-                f"Fallback DataFrame inserted into PostGIS table '{table_name}'."
-            )
+            self._insert_without_crs(gdf, table_name, override_method)
             return
 
         if gdf.empty:
-            logger.warning(
-                f"GeoDataFrame for table '{table_name}' is empty. Creating empty table in PostGIS."
-            )
+            logger.warning("empty_geodataframe", table=table_name)
 
-        logger.info(f"Inserting {len(gdf)} rows into PostGIS table '{table_name}'...")
+        logger.info("postgis_insert_started", table=table_name, count=len(gdf))
         gdf.to_postgis(
             name=table_name,
             con=self.engine,
@@ -741,9 +793,31 @@ class DataInserter:
             chunksize=5000,
             dtype=TypeMapper.postgres_dtypes(gdf),
         )
-        logger.info(
-            f"GeoDataFrame inserted into PostGIS table '{table_name}' with preserved GID values."
+        logger.info("geodataframe_inserted", table=table_name)
+
+    def _insert_without_crs(
+        self, gdf: gpd.GeoDataFrame, table_name: str, override_method: str
+    ) -> None:
+        """Insert a GeoDataFrame that has no CRS as a DataFrame with WKT geometry.
+
+        Args:
+            gdf: GeoDataFrame without a CRS; left unmodified.
+            table_name: Name of the table in PostGIS.
+            override_method: 'replace', 'append', or 'fail' behavior if table exists.
+        """
+        logger.warning("geodataframe_without_crs_fallback", table=table_name)
+        df = gdf.copy()
+        df["geometry"] = df["geometry"].apply(
+            lambda geom: geom.wkt if geom is not None else None
         )
+        df.to_sql(
+            name=table_name,
+            con=self.engine,
+            if_exists=override_method,
+            index=False,
+            dtype=TypeMapper.postgres_dtypes(df),
+        )
+        logger.info("fallback_dataframe_inserted", table=table_name)
 
     def _insert_dataframe(
         self, df: pd.DataFrame, table_name: str, override_method: str
@@ -759,9 +833,7 @@ class DataInserter:
             self._drop_incoming_fk_constraints(table_name)
 
         if df.empty:
-            logger.warning(
-                f"Non-spatial DataFrame for table '{table_name}' is empty. Creating empty table in PostGIS."
-            )
+            logger.warning("empty_dataframe", table=table_name)
 
         df.to_sql(
             name=table_name,
@@ -771,12 +843,10 @@ class DataInserter:
             index=False,
             dtype=TypeMapper.postgres_dtypes(df),
         )
-        logger.info(
-            f"Non-spatial DataFrame inserted into PostGIS table '{table_name}'."
-        )
+        logger.info("dataframe_inserted", table=table_name)
 
     @staticmethod
-    def _normalize_cog_metadata(metadata) -> dict:
+    def _normalize_cog_metadata(metadata: object) -> dict:
         """Coerce metadata to a plain dict with normalized bbox and id types.
 
         Args:
@@ -792,19 +862,15 @@ class DataInserter:
                 else metadata.dict()
             )
         elif not isinstance(metadata, Mapping):
-            try:
+            # Left as-is when vars() fails; the checks that follow then raise.
+            with contextlib.suppress(TypeError):
                 metadata = vars(metadata)
-            except TypeError:
-                # leave as-is; subsequent validation will raise
-                pass
 
         # Coerce bbox to a list of floats if present (e.g. tuple, numpy types)
         if "bbox" in metadata and isinstance(metadata["bbox"], (list, tuple)):
-            try:
+            # Kept as-is when a value is not numeric; the validation then raises.
+            with contextlib.suppress(Exception):
                 metadata["bbox"] = [float(x) for x in metadata["bbox"]]
-            except Exception:
-                # keep original and let validation below raise
-                pass
 
         # Ensure id exists as a primitive
         if "id" in metadata and not isinstance(metadata["id"], (str, int)):
@@ -849,8 +915,8 @@ class PostGISManager:
         host: str = Config.POSTGRES_HOST,
         port: int = Config.POSTGRES_PORT,
         db: str = Config.POSTGRES_DB,
-        engine: Optional[sqlalchemy.engine.Engine] = None,
-    ):
+        engine: sqlalchemy.engine.Engine | None = None,
+    ) -> None:
         """Initialize PostGIS manager with database connection.
 
         Args:
@@ -871,11 +937,16 @@ class PostGISManager:
         """Close the database connection."""
         self._conn.close()
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         """Support for context manager."""
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         """Context manager exit."""
         self.close()
 
@@ -891,7 +962,7 @@ class PostGISManager:
         self,
         table_name: str,
         column_mapping: dict[str, str],
-        schema: Optional[str] = None,
+        schema: str | None = None,
     ) -> None:
         return self._schema._create_table_from_mapping(
             table_name, column_mapping, schema
@@ -972,7 +1043,7 @@ class PostGISManager:
         return self._inserter._insert_dataframe(df, table_name, override_method)
 
     @staticmethod
-    def _normalize_cog_metadata(metadata) -> dict:
+    def _normalize_cog_metadata(metadata: object) -> dict:
         return DataInserter._normalize_cog_metadata(metadata)
 
     @staticmethod
@@ -981,7 +1052,7 @@ class PostGISManager:
 
     def _ensure_cog_table(self, table_name: str) -> None:
         if not sqlalchemy.inspect(self.engine).has_table(table_name, schema="public"):
-            logger.info(f"Table '{table_name}' does not exist. Creating it.")
+            logger.info("cog_table_missing", table=table_name)
             self._create_table_from_mapping(
                 table_name=table_name,
                 column_mapping=self._convert_pg_mapping_to_sqlalchemy(
@@ -999,8 +1070,7 @@ class PostGISManager:
         override_method: str = "replace",
         gid_offset: int = 0,
     ) -> None:
-        """
-        Insert a GeoDataFrame or DataFrame into PostGIS.
+        """Insert a GeoDataFrame or DataFrame into PostGIS.
 
         Args:
             gdf: GeoDataFrame or DataFrame to insert.
@@ -1022,35 +1092,47 @@ class PostGISManager:
                 handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
 
             try:
-                # Ensure gid column exists for GeoDataFrames before creating table schema
-                gdf_with_gid = gdf
-                if isinstance(gdf, gpd.GeoDataFrame):
-                    gdf_with_gid = self._ensure_gid_column(gdf)
-                    if gid_offset > 0:
-                        gdf_with_gid["gid"] = gdf_with_gid["gid"] + gid_offset
-
-                # Insert data with to_postgis (handles PostGIS metadata correctly)
-                if isinstance(gdf, gpd.GeoDataFrame):
-                    self._insert_geodataframe(gdf_with_gid, table_name, override_method)
-                else:
-                    self._insert_dataframe(gdf, table_name, override_method)
-
-                # Add PRIMARY KEY constraint on gid after data insertion
-                # This ensures TiPg can detect gid as the primary key for clean IDs
-                if isinstance(gdf, gpd.GeoDataFrame):
-                    self._add_primary_key_constraint(table_name)
-
+                self._write_table(gdf, table_name, override_method, gid_offset)
             except Exception as e:
-                # Reset engine state to avoid invalid transaction errors
-                try:
-                    self.engine.dispose()
-                except Exception as dispose_exc:
-                    logger.warning(
-                        f"Failed to dispose SQLAlchemy engine during error handling: {dispose_exc}"
-                    )
-
+                self._reset_engine_after_error()
                 error_msg = f"Error inserting GeoDataFrame/DataFrame into PostGIS: {e}"
                 handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
+
+    def _write_table(
+        self,
+        gdf: pd.DataFrame,
+        table_name: str,
+        override_method: str,
+        gid_offset: int,
+    ) -> None:
+        """Write a frame to PostGIS; a GeoDataFrame gets its gid, then a PRIMARY KEY.
+
+        The gid offset is applied in place on ``gdf``: the GeoParquet export
+        reads the same frame afterwards and must see the offset gids.
+
+        Args:
+            gdf: GeoDataFrame or DataFrame to insert.
+            table_name: Name of the table in PostGIS.
+            override_method: 'replace', 'append', or 'fail' behavior if table exists.
+            gid_offset: Value added to each gid of a GeoDataFrame.
+        """
+        if not isinstance(gdf, gpd.GeoDataFrame):
+            self._insert_dataframe(gdf, table_name, override_method)
+            return
+
+        gdf_with_gid = self._ensure_gid_column(gdf)
+        if gid_offset > 0:
+            gdf_with_gid["gid"] = gdf_with_gid["gid"] + gid_offset
+        self._insert_geodataframe(gdf_with_gid, table_name, override_method)
+        # TiPg detects gid as the primary key only through this constraint.
+        self._add_primary_key_constraint(table_name)
+
+    def _reset_engine_after_error(self) -> None:
+        """Dispose the engine, so no later statement reuses a failed transaction."""
+        try:
+            self.engine.dispose()
+        except Exception as dispose_exc:
+            logger.warning("engine_dispose_failed", error=str(dispose_exc))
 
     def insert_cog_metadata(self, metadata: dict, table_name: str) -> None:
         """Insert COG metadata into a PostGIS table.
@@ -1072,37 +1154,43 @@ class PostGISManager:
             self._ensure_cog_table(table_name)
             self._validate_cog_metadata(metadata)
 
-            datetime = metadata.get("datetime", Config.DEFAULT_DATETIME)
-
-            with self.engine.begin() as conn:
-                insert_stmt = sqlalchemy.text(f"""
-                    INSERT INTO {qualified_table_sql} (gid, datetime, bbox, geometry, file_url, metadata)
-                    VALUES (:gid, :datetime, :bbox, ST_GeomFromText(:geometry, 4326), :file_url, :metadata)
-                    ON CONFLICT (gid) DO UPDATE
-                    SET datetime = EXCLUDED.datetime,
-                        bbox = EXCLUDED.bbox,
-                        geometry = EXCLUDED.geometry,
-                        file_url = EXCLUDED.file_url,
-                        metadata = EXCLUDED.metadata;
-                    """)
-                conn.execute(
-                    insert_stmt,
-                    {
-                        "gid": metadata["id"],
-                        "datetime": datetime,
-                        "bbox": metadata["bbox"],
-                        "geometry": box(*metadata["bbox"]).wkt,
-                        "file_url": metadata.get("file_url", ""),
-                        "metadata": json.dumps(metadata.get("metadata", {})),
-                    },
-                )
-
-            logger.info(
-                f"COG metadata inserted into PostGIS table '{table_name}' successfully."
-            )
+            self._upsert_cog_row(qualified_table_sql, metadata)
+            logger.info("cog_metadata_inserted", table=table_name)
 
         except ValueError:
             raise
         except Exception:
             error_msg = "Error inserting COG metadata into PostGIS"
             handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
+
+    def _upsert_cog_row(self, qualified_table_sql: str, metadata: dict) -> None:
+        """Insert one COG row, or update the row with the same gid.
+
+        Args:
+            qualified_table_sql: Quoted, validated table name.
+            metadata: Normalized and validated COG metadata.
+        """
+        datetime = metadata.get("datetime", Config.DEFAULT_DATETIME)
+
+        with self.engine.begin() as conn:
+            insert_stmt = sqlalchemy.text(f"""
+                INSERT INTO {qualified_table_sql} (gid, datetime, bbox, geometry, file_url, metadata)
+                VALUES (:gid, :datetime, :bbox, ST_GeomFromText(:geometry, 4326), :file_url, :metadata)
+                ON CONFLICT (gid) DO UPDATE
+                SET datetime = EXCLUDED.datetime,
+                    bbox = EXCLUDED.bbox,
+                    geometry = EXCLUDED.geometry,
+                    file_url = EXCLUDED.file_url,
+                    metadata = EXCLUDED.metadata;
+                """)
+            conn.execute(
+                insert_stmt,
+                {
+                    "gid": metadata["id"],
+                    "datetime": datetime,
+                    "bbox": metadata["bbox"],
+                    "geometry": box(*metadata["bbox"]).wkt,
+                    "file_url": metadata.get("file_url", ""),
+                    "metadata": json.dumps(metadata.get("metadata", {})),
+                },
+            )
