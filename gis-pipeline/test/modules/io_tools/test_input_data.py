@@ -76,6 +76,26 @@ def test_discover_geodata_empty_directory(tmp_path):
     assert isinstance(result["vectors"], list)
 
 
+@pytest.mark.unit
+def test_discover_geodata_logs_counts(tmp_path: Path) -> None:
+    """geodata_discovered carries the raster and vector counts."""
+    (tmp_path / "image.tif").write_text("dummy")
+    (tmp_path / "a.geojson").write_text("dummy")
+    (tmp_path / "b.csv").write_text("dummy")
+
+    with capture_logs() as logs:
+        discover_geodata(input_path=tmp_path)
+
+    assert logs == [
+        {
+            "event": "geodata_discovered",
+            "raster_count": 1,
+            "vector_count": 2,
+            "log_level": "info",
+        }
+    ]
+
+
 def test_discover_geodata_only_raster_files(tmp_path):
     """Test discover_geodata with only raster files."""
     raster_dir = tmp_path / "rasters"
@@ -282,12 +302,15 @@ def test_discover_geodata_edge_case_extensions(tmp_path):
     ]
 
     # Patch the Enums by replacing them with iterables of SimpleNamespace(value=...)
-    with patch(
-        "gis_pipeline.modules.io_tools.input_data.SupportedRasterFormats",
-        new=[SimpleNamespace(value=".tif"), SimpleNamespace(value=".")],
-    ), patch(
-        "gis_pipeline.modules.io_tools.input_data.SupportedVectorFormats",
-        new=[SimpleNamespace(value=".shp"), SimpleNamespace(value="")],
+    with (
+        patch(
+            "gis_pipeline.modules.io_tools.input_data.SupportedRasterFormats",
+            new=[SimpleNamespace(value=".tif"), SimpleNamespace(value=".")],
+        ),
+        patch(
+            "gis_pipeline.modules.io_tools.input_data.SupportedVectorFormats",
+            new=[SimpleNamespace(value=".shp"), SimpleNamespace(value="")],
+        ),
     ):
 
         for file in files:
@@ -359,6 +382,62 @@ def test_read_csv_file_propagates_last_exception_when_all_fail(tmp_path):
     ):
         with pytest.raises(RuntimeError, match="read failure"):
             read_csv_file(csv_file, encodings=["utf-8", "latin1"])
+
+
+@pytest.mark.mocked
+def test_read_csv_file_logs_each_failed_encoding_then_csv_read_failed(
+    tmp_path: Path,
+) -> None:
+    """Every failed encoding is logged, then csv_read_failed names the file."""
+    csv_file = tmp_path / "bad.csv"
+    csv_file.write_text("not,a,csv", encoding="utf-8")
+
+    with (
+        patch(
+            "gis_pipeline.modules.io_tools.input_data.pd.read_csv",
+            side_effect=RuntimeError("read failure"),
+        ),
+        capture_logs() as logs,
+        pytest.raises(RuntimeError, match="read failure"),
+    ):
+        read_csv_file(csv_file, encodings=["utf-8", "latin1"])
+
+    assert logs == [
+        {
+            "event": "csv_read_encoding_failed",
+            "path": str(csv_file),
+            "encoding": encoding,
+            "error": "read failure",
+            "log_level": "debug",
+        }
+        for encoding in ("utf-8", "latin1")
+    ] + [
+        {
+            "event": "csv_read_failed",
+            "path": str(csv_file),
+            "encodings": ["utf-8", "latin1"],
+            "log_level": "error",
+        }
+    ]
+
+
+@pytest.mark.unit
+def test_read_csv_file_logs_csv_read_with_the_encoding_used(tmp_path: Path) -> None:
+    """A successful read logs csv_read with the file and the encoding that worked."""
+    csv_file = tmp_path / "ok.csv"
+    csv_file.write_text("a,b\n1,2\n", encoding="utf-8")
+
+    with capture_logs() as logs:
+        read_csv_file(csv_file)
+
+    assert logs == [
+        {
+            "event": "csv_read",
+            "path": str(csv_file),
+            "encoding": "utf-8",
+            "log_level": "debug",
+        }
+    ]
 
 
 # ------------------------------------------
@@ -526,23 +605,6 @@ def test_extract_gpkg_fk_schema_no_fks_returns_empty(tmp_path):
     assert result == []
 
 
-@pytest.mark.unit
-def test_extract_gpkg_fk_schema_unknown_ref_table_skipped(tmp_path):
-    """FK referencing a table absent from layer_name_map is silently skipped."""
-    gpkg = tmp_path / "partial.gpkg"
-    with sqlite3.connect(str(gpkg)) as conn:
-        conn.execute("CREATE TABLE Parent (code TEXT PRIMARY KEY)")
-        conn.execute(
-            "CREATE TABLE Child (id INTEGER, code TEXT, "
-            "FOREIGN KEY (code) REFERENCES Parent (code))"
-        )
-
-    # Parent is NOT in the map — FK should be skipped
-    result = extract_gpkg_fk_schema(gpkg, {"Child": "child"})
-
-    assert result == []
-
-
 class _FlakyCursor:
     """Cursor that delegates to a real one but fails on the Nth execute()."""
 
@@ -605,6 +667,42 @@ def test_extract_gpkg_fk_schema_layer_failure_keeps_other_layers(tmp_path):
 
 
 @pytest.mark.unit
+def test_extract_gpkg_fk_schema_layer_failing_part_way_keeps_earlier_fks(
+    tmp_path: Path,
+) -> None:
+    """FKs read before a layer fails part-way are kept; the failure is logged."""
+    gpkg = tmp_path / "part_way.gpkg"
+    with sqlite3.connect(str(gpkg)) as conn:
+        conn.execute("CREATE TABLE Parent1 (code TEXT PRIMARY KEY)")
+        conn.execute("CREATE TABLE Parent2 (code TEXT PRIMARY KEY)")
+        # PRAGMA foreign_key_list lists FKs last-declared first. The FK with no
+        # parent column reads back with to=NULL and fails harmonization after
+        # the explicit one was already appended.
+        conn.execute(
+            "CREATE TABLE Child (id INTEGER, a TEXT, b TEXT, "
+            "FOREIGN KEY (b) REFERENCES Parent2, "
+            "FOREIGN KEY (a) REFERENCES Parent1 (code))"
+        )
+    layer_map = {"Child": "child", "Parent1": "parent1", "Parent2": "parent2"}
+
+    with capture_logs() as logs:
+        result = extract_gpkg_fk_schema(gpkg, layer_map)
+
+    assert result == [
+        {
+            "from_table": "child",
+            "from_col": "a",
+            "to_table": "parent1",
+            "to_col": "code",
+        }
+    ]
+    assert [(log["event"], log.get("layer")) for log in logs] == [
+        ("gpkg_fk_layer_failed", "Child"),
+        ("gpkg_fk_partial_extraction", None),
+    ]
+
+
+@pytest.mark.unit
 def test_extract_gpkg_fk_schema_layer_failure_is_logged(tmp_path):
     """The failing layer is named in the logs rather than silently dropped."""
     gpkg = tmp_path / "flaky_log.gpkg"
@@ -627,6 +725,59 @@ def test_extract_gpkg_fk_schema_layer_failure_is_logged(tmp_path):
     events = [call.args[0] for call in mock_logger.warning.call_args_list]
     assert "gpkg_fk_layer_failed" in events
     assert "gpkg_fk_partial_extraction" in events
+
+
+@pytest.mark.unit
+def test_extract_gpkg_fk_schema_unknown_ref_table_is_logged(tmp_path: Path) -> None:
+    """An FK whose target layer is not ingested is skipped and logged."""
+    gpkg = tmp_path / "partial_log.gpkg"
+    with sqlite3.connect(str(gpkg)) as conn:
+        conn.execute("CREATE TABLE Parent (code TEXT PRIMARY KEY)")
+        conn.execute(
+            "CREATE TABLE Child (id INTEGER, code TEXT, "
+            "FOREIGN KEY (code) REFERENCES Parent (code))"
+        )
+
+    # Parent is NOT in the map: the FK is skipped, and the skip is logged.
+    with capture_logs() as logs:
+        result = extract_gpkg_fk_schema(gpkg, {"Child": "child"})
+
+    assert result == []
+    assert logs == [
+        {
+            "event": "gpkg_fk_unknown_ref_table",
+            "from_table": "Child",
+            "ref_table": "Parent",
+            "path": str(gpkg),
+            "log_level": "warning",
+        }
+    ]
+
+
+@pytest.mark.unit
+def test_extract_gpkg_fk_schema_unopenable_file_logs_extraction_failed(
+    tmp_path: Path,
+) -> None:
+    """A file sqlite3 cannot open yields [] and logs gpkg_fk_extraction_failed."""
+    gpkg = tmp_path / "locked.gpkg"
+    with (
+        patch(
+            "gis_pipeline.modules.io_tools.input_data.sqlite3.connect",
+            side_effect=sqlite3.OperationalError("unable to open database file"),
+        ),
+        capture_logs() as logs,
+    ):
+        result = extract_gpkg_fk_schema(gpkg, {"Layer": "layer"})
+
+    assert result == []
+    assert logs == [
+        {
+            "event": "gpkg_fk_extraction_failed",
+            "path": str(gpkg),
+            "error": "unable to open database file",
+            "log_level": "warning",
+        }
+    ]
 
 
 @pytest.mark.unit
