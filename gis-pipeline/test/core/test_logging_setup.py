@@ -1,7 +1,9 @@
 """Unit tests for core/logging_setup.py."""
 
 import logging
+import sys
 from logging.handlers import RotatingFileHandler
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -39,7 +41,7 @@ class TestHandleError:
         msg = "log this"
         with pytest.raises(RuntimeError):
             handle_error(mock_logger, msg)
-        mock_logger.exception.assert_called_once_with(msg)
+        mock_logger.exception.assert_called_once_with("pipeline_error", message=msg)
 
     def test_always_raises_never_returns(self) -> None:
         mock_logger = MagicMock()
@@ -79,15 +81,39 @@ class TestSetupLogging:
         setup_logging()
         assert logging.getLogger().level == logging.DEBUG
 
+    def test_logs_logging_initialized_event(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """setup_logging() logs logging_initialized with the log file path."""
+        monkeypatch.setattr(
+            "gis_pipeline.core.logging_setup.Config.LOG_DIR", str(tmp_path)
+        )
+        with patch.object(structlog, "get_logger") as get_logger:
+            logger = setup_logging()
+        assert logger is get_logger.return_value
+        logger.info.assert_called_once_with(
+            "logging_initialized", log_file=str(tmp_path / "app.log")
+        )
+
     def test_permission_error_on_file_handler_does_not_raise(
         self, tmp_path, monkeypatch
     ) -> None:
         monkeypatch.setattr(
             "gis_pipeline.core.logging_setup.Config.LOG_DIR", str(tmp_path)
         )
+        root = logging.getLogger()
+        handlers_before = list(root.handlers)
         with patch.object(RotatingFileHandler, "__init__", side_effect=PermissionError):
-            # Must not raise even if file handler cannot be created
             setup_logging()
+        added = [h for h in root.handlers if h not in handlers_before]
+        assert not [h for h in added if isinstance(h, RotatingFileHandler)]
+        assert [
+            h
+            for h in added
+            if type(h) is logging.StreamHandler
+            and h.stream is sys.stdout
+            and isinstance(h.formatter, structlog.stdlib.ProcessorFormatter)
+        ]
 
 
 @pytest.mark.unit

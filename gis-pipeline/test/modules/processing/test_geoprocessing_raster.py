@@ -1897,7 +1897,7 @@ def test_warp_raster_stderr_empty(tmp_raster_valid_fixture: Path):
                 )
 
             mock_logger.exception.assert_called_once()
-            logged_msg = mock_logger.exception.call_args[0][0]
+            logged_msg = mock_logger.exception.call_args.kwargs["message"]
             assert "STDERR:" in logged_msg
 
 
@@ -1939,7 +1939,7 @@ def test_warp_raster_stderr_unicode(tmp_raster_valid_fixture: Path):
 
             # Verify unicode stderr is properly decoded and logged
             mock_logger.exception.assert_called_once()
-            logged_message = mock_logger.exception.call_args[0][0]
+            logged_message = mock_logger.exception.call_args.kwargs["message"]
             assert "caractères spéciaux éàç" in logged_message
 
 
@@ -2033,7 +2033,7 @@ def test_warp_raster_various_error_codes(
                 )
 
             mock_logger.exception.assert_called_once()
-            logged_msg = mock_logger.exception.call_args[0][0]
+            logged_msg = mock_logger.exception.call_args.kwargs["message"]
             assert f"exit code {return_code}" in logged_msg
 
 

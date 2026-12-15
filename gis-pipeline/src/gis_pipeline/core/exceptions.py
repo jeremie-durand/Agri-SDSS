@@ -1,3 +1,6 @@
+"""Exception hierarchy raised by the pipeline."""
+
+
 class GISPipelineError(Exception):
     """Base exception for all GIS pipeline errors."""
 

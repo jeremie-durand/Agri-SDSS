@@ -1,7 +1,8 @@
+"""Pipeline configuration: config.yaml defaults, environment settings, public URLs."""
+
+from datetime import UTC
 from datetime import datetime as dt
-from datetime import timezone
 from pathlib import Path
-from typing import Optional
 from urllib.parse import quote
 
 import yaml
@@ -46,8 +47,8 @@ class _DatabaseSettings(BaseSettings):
 class _ApiSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="")
 
-    STAC_API_URL: Optional[str] = None
-    VECTOR_API_URL: Optional[str] = None
+    STAC_API_URL: str | None = None
+    VECTOR_API_URL: str | None = None
     STAC_API_PORT: int = 8081
     RASTER_API_PORT: int = 8082
     VECTOR_API_PORT: int = 8083
@@ -156,10 +157,8 @@ class Config:
     GLOBAL_CRS = cfg["pipeline"]["GLOBAL_CRS"]
     PROJ_LIB = cfg["pipeline"]["PROJ_LIB"]
     STAC_COLLECTION_ID = cfg["pipeline"]["STAC_COLLECTION_ID"]
-    DEFAULT_DATETIME = dt(1950, 1, 1, tzinfo=timezone.utc)  # Fallback datetime
-    NOW_DATETIME = dt.now(tz=timezone.utc).replace(
-        hour=0, minute=0, second=0, microsecond=0
-    )
+    DEFAULT_DATETIME = dt(1950, 1, 1, tzinfo=UTC)  # Fallback datetime
+    NOW_DATETIME = dt.now(tz=UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     HASH_HEX_LENGTH = 6  # Number of hex characters taken from the MD5 hexdigest (6 chars = 24-bit collision resistance).
     HASH_SEPARATOR = "_"  # Character inserted between the truncated identifier and its hash suffix (e.g. 'my_table_a3f9c1').
     HASH_SUFFIX_LENGTH = HASH_HEX_LENGTH + len(

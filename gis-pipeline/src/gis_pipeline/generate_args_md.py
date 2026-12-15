@@ -1,3 +1,5 @@
+"""Write docs/ARGS.md from the CLI parser of ``gis_pipeline.main``."""
+
 import os
 from pathlib import Path
 
