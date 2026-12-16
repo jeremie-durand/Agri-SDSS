@@ -245,8 +245,8 @@ def spectral_angle(spectra: np.ndarray, references: np.ndarray) -> np.ndarray:
 def class_angle(cube: np.ndarray, library: ReferenceLibrary, name: str) -> np.ndarray:
     """Smallest angle from each pixel to the references of one class.
 
-    Thresholding this map gives the SAM class maps (residue at 0.1, 0.3 and
-    0.5 rad in the notebook).
+    Thresholding this map gives the SAM class maps (for example residue at
+    0.1, 0.3 and 0.5 rad).
 
     Args:
         cube: Reflectance, shape (..., bands), on the library's bands.

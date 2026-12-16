@@ -239,7 +239,6 @@ services:
       - ./hyperspectral/src/hyperspectral:/app/hyperspectral
       - ./hyperspectral/test:/app/test
       - ./hyperspectral/scripts:/app/scripts
-      - ./hyperspectral/notebooks:/app/notebooks
     depends_on:
       database:
         condition: service_healthy

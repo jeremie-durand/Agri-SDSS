@@ -21,7 +21,7 @@ docker compose run --rm --no-deps hyperspectral pytest test/test_settings.py -v
 docker compose up -d --build hyperspectral   # after a requirements or Dockerfile change
 ```
 
-`src/hyperspectral`, `test/`, `scripts/` and `notebooks/` are bind-mounted,
+`src/hyperspectral`, `test/` and `scripts/` are bind-mounted,
 so Python edits are live without a rebuild.
 
 ## Rules

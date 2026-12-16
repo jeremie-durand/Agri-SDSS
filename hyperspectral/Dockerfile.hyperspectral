@@ -32,13 +32,9 @@ CMD ["sleep", "infinity"]
 FROM runtime AS test
 USER root
 RUN --mount=type=bind,source=hyperspectral/requirements-hyperspectral-test.txt,target=/tmp/requirements-hyperspectral-test.txt \
-    --mount=type=bind,source=hyperspectral/requirements-hyperspectral-notebook.txt,target=/tmp/requirements-hyperspectral-notebook.txt \
-    pip install --no-cache-dir \
-        -r /tmp/requirements-hyperspectral-test.txt \
-        -r /tmp/requirements-hyperspectral-notebook.txt
+    pip install --no-cache-dir -r /tmp/requirements-hyperspectral-test.txt
 USER appuser
 COPY --chown=appuser:appuser hyperspectral/test /app/test
 COPY --chown=appuser:appuser hyperspectral/scripts /app/scripts
-COPY --chown=appuser:appuser hyperspectral/notebooks /app/notebooks
 COPY --chown=appuser:appuser hyperspectral/pytest.ini /app/pytest.ini
 CMD ["sleep", "infinity"]

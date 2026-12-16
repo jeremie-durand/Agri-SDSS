@@ -1,2 +1,0 @@
-jupyterlab==4.6.7
-matplotlib==3.11.2

@@ -17,8 +17,8 @@ when a command is executed in it.
 docker compose up -d hyperspectral          # start the idle container
 make test-hyperspectral                     # rebuild the image and run the tests
 
-# Run a command in the running container (src/, test/, scripts/ and
-# notebooks/ are bind-mounted, so code edits need no rebuild)
+# Run a command in the running container (src/, test/ and scripts/ are
+# bind-mounted, so code edits need no rebuild)
 docker compose exec hyperspectral python -m hyperspectral residue --help
 ```
 
@@ -124,22 +124,6 @@ vector-api lists the table under `/postgis/collections` as
 `public.<output-name>`; if it is missing, run
 `docker compose restart vector-api home`.
 
-## Notebook
-
-`notebooks/emit_residue.ipynb` reads the GeoParquet results of the
-`residue` command (`emit_residue_2025_spring` and `emit_residue_2026_fall`),
-the cached 2025-04-17 granule and the `bdppad_demo_an_2024` parcel table
-(database running), draws the course figures and records the
-tuned defaults. Open it in a one-off container bound to localhost, or run it
-headless; the figures go to `data/output/hyperspectral/figures/`:
-
-```bash
-docker compose run --rm -p 127.0.0.1:8888:8888 hyperspectral \
-    jupyter lab --ip 0.0.0.0 --no-browser
-docker compose exec hyperspectral jupyter nbconvert --execute --to notebook \
-    --output-dir /data/output/hyperspectral/figures notebooks/emit_residue.ipynb
-```
-
 ## Reference library
 
 `src/hyperspectral/resources/usgs_splib07_emit.csv` holds USGS splib07
@@ -156,7 +140,7 @@ docker compose exec hyperspectral python scripts/build_usgs_reference.py \
 
 | Path in the container | Host path | Content |
 | --- | --- | --- |
-| `/data/output/hyperspectral/` | `./data/output/hyperspectral/` (gitignored) | Granule cache, per-parcel GeoParquet results, figures |
+| `/data/output/hyperspectral/` | `./data/output/hyperspectral/` (gitignored) | Granule cache and per-parcel GeoParquet results |
 
 The cache sits outside `data/input/`, so the gis-pipeline ingestion run never
 picks up a granule.
