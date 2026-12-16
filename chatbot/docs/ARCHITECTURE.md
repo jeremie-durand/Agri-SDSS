@@ -192,9 +192,13 @@ local `.env` is untracked, so bump it by hand as well.
 
 Before merging:
 
-1. CI security scan passes (CVE, secrets)
-2. `verify-overrides` job lists each override against the new tag — note that it is
-   **informational only** and never fails the build; read its output
+1. Run the Security workflow by hand (`workflow_dispatch`) on the bump branch. The
+   release watcher opens its PR with the default `GITHUB_TOKEN`, so GitHub starts no
+   pull-request workflow on it, and the CVE scan runs only on schedule or by hand.
+   The CVE and secret scans pass.
+2. `verify-overrides` passes in that run: no backend override, and no frontend file
+   other than `nginx.conf`, shadows a path at the new tag (see
+   [The Override Rule](../CLAUDE.md#the-override-rule))
 3. `docker compose build chatbot-backend` succeeds
 4. `make test-chatbot` passes
 5. All chatbot tools resolve correctly against internal APIs
