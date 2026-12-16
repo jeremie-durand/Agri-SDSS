@@ -23,7 +23,10 @@ where it differs.
   `snake_case`, and always pick names distinct from builtins (`items`, instead
   of `list`).
 - Keep each function under about 50 lines: split a longer one into named
-  helpers. Group modules by feature, one concern per module.
+  helpers. A declarative function that reads as one flat list, such as an
+  argparse parser built from `add_argument` calls, stays whole instead,
+  because splitting it scatters the options across helpers.
+  Group modules by feature, one concern per module.
 - Validate inputs first, in a `validate_*()` function or a pydantic model, so
   bad input stops the run before any expensive work.
 - Use `pathlib.Path` for filesystem paths (`base / "file.txt"`, `.exists()`,
