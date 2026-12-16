@@ -50,6 +50,7 @@ function loadBridge() {
   const body = new FakeElement("body");
   const windowListeners = {};
   const fetchCalls = [];
+  const parentPosts = [];
   const document = {
     readyState: "complete",
     head: new FakeElement("head"),
@@ -87,21 +88,27 @@ function loadBridge() {
     console,
   };
   sandbox.window = sandbox;
-  sandbox.parent = { postMessage() {} };
+  sandbox.parent = { postMessage: (message) => parentPosts.push(message) };
   sandbox.addEventListener = (type, fn) => {
     (windowListeners[type] ||= []).push(fn);
   };
   sandbox.fetch = async (url) => {
     fetchCalls.push(String(url));
-    return { ok: true, json: async () => ({ collections: [], properties: { suphec: 4.2 } }) };
+    const body = String(url).startsWith("/api/query")
+      ? { action: "navigate_to", navigate_to: { latitude: 46.8, longitude: -71.2 } }
+      : { collections: [], properties: { suphec: 4.2 } };
+    const response = { ok: true, json: async () => body };
+    response.clone = () => response;
+    return response;
   };
+  const before = { fetch: sandbox.fetch, XMLHttpRequest, open: XMLHttpRequest.prototype.open, send: XMLHttpRequest.prototype.send };
   vm.runInNewContext(SOURCE, sandbox);
   const analyse = created.find((el) => el.tag === "button" && el.textContent.startsWith("Analyse"));
   const label = created.find((el) => el.tag === "span");
   const post = (data) => windowListeners.message.forEach((fn) => fn({ data: { type: "AGRI_SDSS_CONTEXT", ...data } }));
   const click = () => analyse.listeners.click.forEach((fn) => fn());
   const switchLang = (lang) => windowListeners["sdss-lang-change"].forEach((fn) => fn({ detail: { lang } }));
-  return { textarea, label, fetchCalls, post, click, switchLang };
+  return { sandbox, before, textarea, label, fetchCalls, parentPosts, post, click, switchLang };
 }
 
 test("a BDPPAD parcel gets its prompt", async () => {
@@ -134,4 +141,21 @@ test("the not-public notice follows the language toggle", async () => {
   assert.equal(bridge.label.textContent, "This layer is not public: nothing about it is sent to the assistant.");
   bridge.switchLang("fr");
   assert.match(bridge.label.textContent, /n’est pas publique/);
+});
+
+test("the bridge leaves the chatbot's requests untouched", () => {
+  const { sandbox, before } = loadBridge();
+  assert.equal(sandbox.fetch, before.fetch);
+  assert.equal(sandbox.XMLHttpRequest, before.XMLHttpRequest);
+  assert.equal(sandbox.XMLHttpRequest.prototype.open, before.open);
+  assert.equal(sandbox.XMLHttpRequest.prototype.send, before.send);
+});
+
+test("the bridge posts nothing to its parent window", async () => {
+  const bridge = loadBridge();
+  bridge.post({ featureId: "123", collection: "bdppad_demo_an_2025", properties: { typpar: "A" } });
+  bridge.click();
+  await bridge.sandbox.fetch("/api/query");
+  await flush();
+  assert.deepEqual(bridge.parentPosts, []);
 });

@@ -19,7 +19,7 @@ Both use `expose:` only; users reach the UI through Caddy → `home` at
 
 - Override layout, language contract, greeting override, upgrade checklist:
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- Map ↔ chatbot `postMessage` bridge (`AGRI_SDSS_*`): owned by `home` —
+- Chatbot bridge (`AGRI_SDSS_CONTEXT`, layout fit, greeting): owned by `home` —
   [frontend/home/README.md](../frontend/home/README.md).
 
 ## The Override Rule

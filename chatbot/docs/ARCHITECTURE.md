@@ -134,9 +134,10 @@ Domain-specific stubs (`predict_soil_organic_matter`, `query_agricultural_parcel
 ## Map integration
 
 The map bridge is owned by `home`, not by the chatbot: `frontend/home/html/js/chatbot-bridge.js`
-is injected into the chatbot page and posts `AGRI_SDSS_ZOOM` and `AGRI_SDSS_TILES` messages to
-the parent Leaflet map with `window.parent.postMessage`. See
-[frontend/home/README.md](../../frontend/home/README.md).
+is injected into the chatbot page, where it fits the layout, rewrites the greeting and turns
+an `AGRI_SDSS_CONTEXT` message into an analysis prompt. It posts nothing back to a parent
+window. The map's own chat panel (`chat.js`) calls the backend directly, then zooms the map
+and adds tile layers itself. See [frontend/home/README.md](../../frontend/home/README.md).
 
 ## LLM configuration
 
