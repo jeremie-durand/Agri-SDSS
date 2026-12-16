@@ -80,7 +80,6 @@ jobs:
 
   verify-overrides:
     runs-on: ubuntu-latest
-    needs: [build-and-scan]
     steps:
       - uses: actions/checkout@v7
 
@@ -90,14 +89,30 @@ jobs:
           git clone --depth 1 --branch "$VERSION" \
             https://github.com/jeremie-durand/OpenGeo-AI-Assistant.git /tmp/chatbot
 
-      - name: Verify backend override paths still exist upstream
+      # chatbot/CLAUDE.md "The Override Rule": backend overrides are all
+      # additive, and frontend nginx.conf is the only file that replaces upstream.
+      - name: Verify overrides shadow no upstream path
         run: |
-          UPSTREAM_ROOT=/tmp/chatbot/opengeo-ai-assistant/container-app
-          for f in $(find chatbot/overrides/backend -type f \
-              | sed 's|chatbot/overrides/backend/||'); do
-            if [ -f "$UPSTREAM_ROOT/$f" ]; then
-              echo "OK  override '$f' matches upstream path in container-app/"
-            else
-              echo "NEW override '$f' has no upstream counterpart in container-app/ (agri-sdss-specific)"
+          UPSTREAM=/tmp/chatbot/opengeo-ai-assistant
+          status=0
+          check() {
+            overrides="$1"; upstream_root="$2"; allowed="$3"
+            if [ ! -d "$upstream_root" ]; then
+              echo "::error::upstream layout changed: $upstream_root is missing"
+              status=1
+              return
             fi
-          done
+            for f in $(find "$overrides" -type f | sed "s|^$overrides/||"); do
+              if [ ! -e "$upstream_root/$f" ]; then
+                echo "OK    '$overrides/$f' is additive"
+              elif [ "$f" = "$allowed" ]; then
+                echo "OK    '$overrides/$f' replaces upstream, as allowed"
+              else
+                echo "::error file=$overrides/$f::shadows upstream $upstream_root/$f"
+                status=1
+              fi
+            done
+          }
+          check chatbot/overrides/backend "$UPSTREAM/container-app" ""
+          check chatbot/overrides/frontend "$UPSTREAM/web-ui" nginx.conf
+          exit $status

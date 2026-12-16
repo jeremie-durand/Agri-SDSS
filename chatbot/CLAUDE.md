@@ -32,6 +32,11 @@ replaces upstream, a new path is additive.
   shadows an upstream path. Keep it that way: every new backend override gets a
   path upstream lacks (unlike `fastapi_app.py` or `geoint/router_agent.py`).
 - `overrides/frontend/nginx.conf` is the only file that replaces upstream.
+- CI `Security / verify-overrides` enforces both rules against upstream at
+  `CHATBOT_VERSION` on every pull request and push to `develop` and `main`. The
+  release watcher's `CHATBOT_VERSION` bump PR starts no pull-request workflow
+  (default `GITHUB_TOKEN`), so run Security by hand (`workflow_dispatch`) on its
+  branch before merging.
 - Change upstream behaviour while keeping every upstream path intact:
   - wrap it at startup, as `sdss_main.py` does (mounts `/sdss`, adds
     `LocaleASGIMiddleware`, hoists CORS outside the API-key middleware, gates

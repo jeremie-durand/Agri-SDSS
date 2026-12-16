@@ -68,9 +68,9 @@ jobs:
             - `chatbot/Dockerfile.chatbot-frontend`
 
             **Before merging, verify:**
-            - [ ] CI security scan passes (CVE scan, secrets scan, Hadolint)
-            - [ ] `verify-overrides` job confirms all backend override paths still valid
-            - [ ] Tested locally with `make build-safe`
+            - [ ] Security run by hand (workflow_dispatch) on this branch passes: CVE scan, secret scan and `verify-overrides` (no override other than frontend `nginx.conf` shadows an upstream path)
+            - [ ] `make lint-dockerfiles` (Hadolint) passes locally
+            - [ ] `docker compose build chatbot-backend chatbot-frontend` and `make test-chatbot` pass locally
             - [ ] Chatbot tools still resolve correctly against internal APIs
             - [ ] Quebec UI components render as expected
           branch: "chore/chatbot-${{ steps.latest.outputs.tag }}"
