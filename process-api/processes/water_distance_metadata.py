@@ -58,7 +58,7 @@ PROCESS_METADATA = {
         "result": {
             "title": "Water distance",
             "description": (
-                '{"distance_m": <number | null>}: metres to the nearest GRHQ '
+                '{"distance_m": number or null}: metres to the nearest GRHQ '
                 "feature, or null beyond max_distance_m."
             ),
             "schema": {"type": "object", "contentMediaType": "application/json"},

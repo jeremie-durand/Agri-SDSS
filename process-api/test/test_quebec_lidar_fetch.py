@@ -234,8 +234,8 @@ def test_process_outputs_document_statistics_and_summary():
     assert "slope" in properties
     assert "aspect" in properties
     description = PROCESS_METADATA["outputs"]["result"]["description"]
-    assert "assets.<product>.bands" in description
-    assert "assets.<product>.statistics" not in description
+    assert "assets.{product}.bands" in description
+    assert "assets.{product}.statistics" not in description
 
 
 @pytest.mark.unit

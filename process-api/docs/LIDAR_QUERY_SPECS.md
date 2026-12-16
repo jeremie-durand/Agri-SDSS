@@ -147,7 +147,7 @@ host only, not across hosts or on NFS.
 }
 ```
 
-`assets.<product>.href` is the public download URL (`https://<host>/cog/<file>.tif`,
+`assets.{product}.href` is the public download URL (`https://<host>/cog/<file>.tif`,
 byte-range capable, so GDAL `/vsicurl` and rasterio read only the blocks they need).
 The `/data/<file>.tif` path that appears in the `url=` parameter of preview and TileJSON
 links is raster-api's internal container path and is not downloadable (404).

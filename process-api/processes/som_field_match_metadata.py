@@ -50,8 +50,8 @@ PROCESS_METADATA = {
         "result": {
             "title": "Matching fields",
             "description": (
-                '{"matches": [{"gid": <integer>, "has_gee_data": <boolean>, '
-                '"dist_m": <number>}]}: GEE fields first, then by distance.'
+                '{"matches": [{"gid": integer, "has_gee_data": boolean, '
+                '"dist_m": number}]}: GEE fields first, then by distance.'
             ),
             "schema": {"type": "object", "contentMediaType": "application/json"},
         }

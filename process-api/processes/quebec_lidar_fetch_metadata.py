@@ -99,7 +99,7 @@ PROCESS_METADATA = {
             "title": "Process Result",
             "description": (
                 "STAC item IDs, asset URLs, and bbox for generated LiDAR "
-                "products. Each asset follows STAC 1.1: assets.<product>.bands "
+                "products. Each asset follows STAC 1.1: assets.{product}.bands "
                 "holds one band object with its nodata, data_type, unit and "
                 "statistics.mean — the bounding-box mean for dtm/chm/hillshade, "
                 "the mean slope in percent, and the circular mean aspect in "
