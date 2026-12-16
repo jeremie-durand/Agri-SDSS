@@ -87,10 +87,11 @@ class LidarFlowpathProcessor(LidarFetchProcessor):
     PROCESS_METADATA_DEF: dict[str, Any] = PROCESS_METADATA
 
     MAX_FIELD_AREA_KM2: float = 5.0
-    # Field bbox plus margin at 2 m; about the benchmarked worst case (4.49 M
-    # cells, 706 MB). The area cap is on the polygon, so an elongated field
+    # Field bbox plus margin at 2 m, so the longest BDPPAD parcel (5.13 M
+    # cells) fits at a 1000 m margin; 5.50 M cells benchmarked at 19.8 s and
+    # about 860 MB peak. The area cap is on the polygon, so an elongated field
     # can pass it and still be refused here.
-    MAX_GRID_CELLS: int = 4_500_000
+    MAX_GRID_CELLS: int = 5_500_000
     RESOLUTION_M: float = 2.0
     RESAMPLING: str = "average"
     # Bump whenever the output values change, so cached COGs are not served.

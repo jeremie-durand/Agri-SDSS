@@ -645,8 +645,8 @@ def test_elongated_field_under_area_limit_exceeds_grid_limit(
     french = _error(processor, data, "fr")
     english = _error(processor, data, "en")
 
-    assert "above the limit of 4.5 million" in english
-    assert "au-delà de la limite de 4.5 millions" in french
+    assert "above the limit of 5.5 million" in english
+    assert "au-delà de la limite de 5.5 millions" in french
     tiles.assert_not_called()
 
 
@@ -666,9 +666,9 @@ def test_thin_field_with_large_margin_exceeds_grid_limit(
         french = _error(processor, data, "fr")
         english = _error(processor, data, "en")
 
-    assert "above the limit of 4.5 million" in english
+    assert "above the limit of 5.5 million" in english
     assert "upstream_margin_m" in english
-    assert "au-delà de la limite de 4.5 millions" in french
+    assert "au-delà de la limite de 5.5 millions" in french
     assert warp.commands == []
     tiles.assert_not_called()
 
@@ -795,7 +795,7 @@ def test_field_over_area_limit_is_rejected(
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("margin", [300])
+@pytest.mark.parametrize("margin", [300, 1000])
 @pytest.mark.parametrize("idpar", [BDPPAD_LARGEST, BDPPAD_LONGEST, BDPPAD_LONG_LOT])
 def test_largest_bdppad_parcels_pass_both_limits(
     processor: LidarFlowpathProcessor, idpar: int, margin: int
