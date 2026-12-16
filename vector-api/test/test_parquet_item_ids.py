@@ -11,6 +11,7 @@ from typing import Any
 
 import geopandas as gpd
 import pytest
+from fastapi.testclient import TestClient
 from shapely.geometry import Point
 from vector_api.duckdb_manager import DuckDBManager
 from vector_api.materialize import materialize_collection
@@ -159,3 +160,57 @@ def test_text_id_materialized_and_raw_agree(
     assert raw is not None
     assert materialized == raw
     assert materialized["properties"]["name"] == "Padded"
+
+
+def test_endpoint_serves_text_id_with_leading_zeros(
+    text_id_geoparquet: Path, parquet_locale_client: TestClient
+) -> None:
+    resp = parquet_locale_client.get(
+        f"/parquet/collections/{TEXT_ID_COLLECTION}/items/000091"
+    )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["id"] == "000091"
+    assert body["properties"]["name"] == "Padded"
+    self_link = next(link for link in body["links"] if link["rel"] == "self")
+    assert self_link["href"].endswith(f"/{TEXT_ID_COLLECTION}/items/000091")
+
+
+def test_endpoint_text_id_not_in_collection_answers_translated_404(
+    text_id_geoparquet: Path, parquet_locale_client: TestClient
+) -> None:
+    resp = parquet_locale_client.get(
+        f"/parquet/collections/{TEXT_ID_COLLECTION}/items/0091"
+    )
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == (
+        f"Entité introuvable : 0091 dans la collection {TEXT_ID_COLLECTION}"
+    )
+
+
+def test_endpoint_integer_id_column_takes_a_padded_id(
+    parquet_locale_client: TestClient,
+) -> None:
+    resp = parquet_locale_client.get(
+        f"/parquet/collections/{INT_ID_COLLECTION}/items/0002"
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["id"] == 2
+
+
+def test_endpoint_non_integer_id_on_integer_column_answers_404(
+    parquet_locale_client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="vector_api.duckdb_manager"):
+        resp = parquet_locale_client.get(
+            f"/parquet/collections/{INT_ID_COLLECTION}/items/abc"
+        )
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == (
+        f"Entité introuvable : abc dans la collection {INT_ID_COLLECTION}"
+    )
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
