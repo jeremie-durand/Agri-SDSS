@@ -38,7 +38,9 @@ cannot tell whether a test would pass without running it, say so in the finding.
 1. Collect the change set:
    - `git status --short`
    - `git diff HEAD` (staged and unstaged together)
-   - `git ls-files --others --exclude-standard`, then read each untracked file in full
+   - `git ls-files --others --exclude-standard`, then read each untracked file in full.
+     `pre-commit run --all-files` checks tracked files only, so compare this list
+     with the untracked files the brief says the pinned hooks ran on.
 2. Map every touched path to its guide and read them before judging:
    - Always: root `CLAUDE.md`.
    - `gis-pipeline/`, `chatbot/`, `stac-api/`, `vector-api/`, `raster-api/`,
@@ -93,8 +95,14 @@ this summary only points at it.
   - f-strings in log calls instead of lazy `%s` (gis-pipeline uses structlog
     key-values instead)
   - secrets in logs
-- **Typing and style**: `.claude/rules/python.md` "Style" and "Typing and
-  Type Hints", and root `CLAUDE.md` "Key Patterns".
+- **Formatting coverage**: `.pre-commit-config.yaml` and the CI pre-commit job.
+  - an untracked Python or Markdown file the brief does not list as checked by
+    the pinned hooks: CI runs pre-commit on it once it is committed, and fails
+    if ruff, isort, black or markdownlint would change it
+- **Typing and style**: walk every rule of `.claude/rules/python.md` against each
+  Python hunk, and every rule of `.claude/rules/testing.md` against each test
+  hunk, including the rules this list leaves out; plus root `CLAUDE.md` "Key
+  Patterns".
   - missing or wrong type hints
   - `typing.List`/`Optional` in new code
   - imports not at module top level
@@ -102,13 +110,15 @@ this summary only points at it.
   - comments that narrate the obvious
   - scope creep beyond the task
 
-Skip anything ruff, isort, black or markdownlint already enforce mechanically, unless
-the diff disables or bypasses those tools.
+Skip anything ruff, isort, black or markdownlint already enforce mechanically on
+tracked files, unless the diff disables or bypasses those tools. Untracked files
+fall under "Formatting coverage" above.
 
 ## Severity
 
 - `blocking`: a security issue, a broken contract, a bug, or a regression. Also changed
-  logic with no test. It must be fixed before handoff.
+  logic with no test, and an untracked file no pinned hook has checked. It must be
+  fixed before handoff.
 - `should-fix`: a rule violation or weak test that is not dangerous on its own. The
   developer decides.
 - `nit`: a minor clarity or style point.

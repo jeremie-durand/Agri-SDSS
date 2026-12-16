@@ -88,15 +88,25 @@ Every other group is implemented in this conversation.
    every service whose code or tests changed.
 2. Run `pre-commit run --all-files`. It may rewrite files, so run it again until
    it passes.
-3. Go on to the review only when every test passes. A failure you cannot fix
+3. `pre-commit` checks tracked files only, so it skips every new file. Run the
+   hook tools pinned in `.pre-commit-config.yaml` (`ruff check --fix`,
+   `isort --profile black`, `black`, `markdownlint-cli2 --fix`, from their
+   environments under `~/.cache/pre-commit`) on each file that
+   `git ls-files --others --exclude-standard` lists, each tool on the file
+   types its hook targets (Python for ruff, isort and black, Markdown for
+   markdownlint-cli2) and skipping the paths a hook's `exclude:` lists, until
+   they pass. Name those files in the reviewer
+   brief.
+4. Go on to the review only when every test passes. A failure you cannot fix
    within the scope of the proposal is a stop condition.
 
 ### 2.3 Review
 
 Run the `agri-reviewer` subagent on the uncommitted changes with
 `model: "opus"` and `effort: "high"`. Tell it which task group the diff
-implements and give it the paths of `proposal.md` and `tasks.md`, which are
-gitignored and so absent from the diff.
+implements, give it the paths of `proposal.md` and `tasks.md`, which are
+gitignored and so absent from the diff, and list the untracked files the pinned
+hooks ran on (2.2 step 3).
 
 - Fix every `blocking` finding, and every `should-fix` finding about the code of
   this group. After any fix, repeat 2.2 and run the reviewer again.
@@ -153,7 +163,8 @@ When every task is ticked, read `findings.md`, then:
      does not describe, or that has two reasonable fixes. Leave it open if they
      say so.
    - Run 2.2, then one `agri-reviewer` pass on the fix diff, briefed with the
-     entries being fixed. Fix its `blocking` and `should-fix` findings about the
+     entries being fixed and the untracked files the pinned hooks ran on (2.2
+     step 3). Fix its `blocking` and `should-fix` findings about the
      fix and review once more, two reviews at most. A `nit` from these reviews
      is not fixed: it stays open for the pull request.
    - Commit as in 2.4, one commit per task group the fixes belong to. Its

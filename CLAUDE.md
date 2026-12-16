@@ -75,6 +75,10 @@ the `agri-reviewer` subagent
 ([.claude/agents/agri-reviewer.md](.claude/agents/agri-reviewer.md))
 on the uncommitted changes before reporting the work as done. Run the tests
 first. The reviewer only judges them; running them is your job.
+Run `pre-commit run --all-files` too, and the hook tools pinned in
+`.pre-commit-config.yaml` on every untracked file: pre-commit checks tracked
+files only, and CI fails on a new file it would reformat. Tell the reviewer
+which untracked files they ran on.
 
 - Fix every `blocking` finding, then run `agri-reviewer` once more.
 - Stop after that second pass. List any finding still open in the
