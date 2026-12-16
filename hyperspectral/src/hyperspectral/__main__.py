@@ -45,35 +45,6 @@ def _months(value: str) -> tuple[int, ...]:
         ) from exc
 
 
-def _add_analysis_options(residue: argparse.ArgumentParser) -> None:
-    """Add the parcel and estimator settings of the `residue` command."""
-    residue.add_argument(
-        "--inner-buffer-m",
-        type=float,
-        default=DEFAULT_INNER_BUFFER_M,
-        help="Inward parcel buffer in metres (default: %(default)s)",
-    )
-    residue.add_argument(
-        "--min-pixels",
-        type=int,
-        default=DEFAULT_MIN_PIXELS,
-        help="Fewest pure pixels to keep a parcel (default: %(default)s)",
-    )
-    residue.add_argument(
-        "--endmembers",
-        type=int,
-        default=DEFAULT_ENDMEMBERS,
-        help="Endmembers extracted by VCA per scene (default: %(default)s)",
-    )
-    residue.add_argument(
-        "--max-angle",
-        type=float,
-        default=MAX_LABEL_ANGLE_RAD,
-        help="Spectral angle above which an endmember is unknown, in radians "
-        "(default: %(default)s)",
-    )
-
-
 def build_parser() -> argparse.ArgumentParser:
     """Parser with the `residue` command and its options."""
     parser = argparse.ArgumentParser(prog="python -m hyperspectral")
@@ -105,7 +76,31 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_MAX_CLOUD,
         help="Highest scene cloud cover in percent (default: %(default)s)",
     )
-    _add_analysis_options(residue)
+    residue.add_argument(
+        "--inner-buffer-m",
+        type=float,
+        default=DEFAULT_INNER_BUFFER_M,
+        help="Inward parcel buffer in metres (default: %(default)s)",
+    )
+    residue.add_argument(
+        "--min-pixels",
+        type=int,
+        default=DEFAULT_MIN_PIXELS,
+        help="Fewest pure pixels to keep a parcel (default: %(default)s)",
+    )
+    residue.add_argument(
+        "--endmembers",
+        type=int,
+        default=DEFAULT_ENDMEMBERS,
+        help="Endmembers extracted by VCA per scene (default: %(default)s)",
+    )
+    residue.add_argument(
+        "--max-angle",
+        type=float,
+        default=MAX_LABEL_ANGLE_RAD,
+        help="Spectral angle above which an endmember is unknown, in radians "
+        "(default: %(default)s)",
+    )
     residue.add_argument(
         "--publish",
         action="store_true",
