@@ -81,7 +81,10 @@ What needs a rebuild:
   and their timeouts, so change both together.
 - Timeouts are sized to the backends: `/api` and `/sdss` 600 s (LLM tool
   loops), `/process-api/` 630 s (gunicorn 600 s + margin), `/vector-api/`
-  120 s.
+  120 s. `/aac-identify/` connects within 10 s, reads within 30 s and
+  never retries another address of the host, so an unreachable
+  agriculture.canada.ca answers 504 within 40 s instead of hanging the map and
+  outlasting `make smoke-browser-pages`'s client timeout.
 - `/process-api/jobs` and `/process-api/jobs/` answer `404`, and
   `/process-api/jobs/…` admits only `GET`, `HEAD` and `OPTIONS` (`405`
   otherwise). A job id is the only key to a job's inputs and results, so

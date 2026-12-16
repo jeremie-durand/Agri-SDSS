@@ -217,7 +217,9 @@ server {
         proxy_ssl_session_reuse off;
         proxy_hide_header Access-Control-Allow-Origin;
         add_header Access-Control-Allow-Origin * always;
+        proxy_connect_timeout 10s;
         proxy_read_timeout 30s;
+        proxy_next_upstream off;
     }
 
     # Serve nav-inject.js at a stable path that STAC's sub_filter won't rewrite.
