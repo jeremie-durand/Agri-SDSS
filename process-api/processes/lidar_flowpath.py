@@ -23,6 +23,7 @@ from typing import Any, NoReturn
 import numpy as np
 import rasterio
 import rasterio.shutil
+from babel.numbers import format_decimal
 from numpy.typing import NDArray
 from pygeoapi.process.base import ProcessorExecuteError
 from rasterio.io import MemoryFile
@@ -31,7 +32,7 @@ from rasterio.warp import transform_bounds
 from shapely.geometry import box, mapping, shape
 from shapely.geometry.base import BaseGeometry
 
-from agri_i18n import _
+from agri_i18n import _, get_locale
 
 from .asset_url_utils import cog_href
 from .backend_utils import LocationType
@@ -70,6 +71,11 @@ from .spatial_backend import parse_inputs, prepare_geometry
 logger = logging.getLogger(__name__)
 
 LayerArrays = dict[str, NDArray[np.float64]]
+
+
+def _decimal(value: float) -> str:
+    """Format ``value`` with one decimal for the active locale (5.5, 5,5)."""
+    return format_decimal(value, format="0.0", locale=get_locale())
 
 
 class LidarFlowpathProcessor(LidarFetchProcessor):
@@ -257,7 +263,9 @@ class LidarFlowpathProcessor(LidarFetchProcessor):
             raise ProcessorExecuteError(
                 _(
                     "Farm area ({area} km²) exceeds maximum allowed ({maximum} km²)"
-                ).format(area=f"{area_km2:.1f}", maximum=self.MAX_FIELD_AREA_KM2)
+                ).format(
+                    area=_decimal(area_km2), maximum=_decimal(self.MAX_FIELD_AREA_KM2)
+                )
             )
 
     def _check_grid(self, margin_bounds: Bounds) -> None:
@@ -269,8 +277,8 @@ class LidarFlowpathProcessor(LidarFetchProcessor):
                     "at 2 m, above the limit of {maximum} million. Reduce "
                     "'upstream_margin_m' or split the field."
                 ).format(
-                    cells=f"{rows * cols / 1e6:.1f}",
-                    maximum=f"{self.MAX_GRID_CELLS / 1e6:.1f}",
+                    cells=_decimal(rows * cols / 1e6),
+                    maximum=_decimal(self.MAX_GRID_CELLS / 1e6),
                 )
             )
 

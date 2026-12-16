@@ -598,6 +598,18 @@ def test_oversized_field_is_rejected_before_any_fetch(
 
 
 @pytest.mark.mocked
+def test_oversized_field_error_uses_french_decimal_comma(
+    processor: LidarFlowpathProcessor, tiles: MagicMock
+) -> None:
+    data = {"location_type": "polygon", "polygon": _square(0, 0, 3000)}
+
+    message = _error(processor, data, "fr")
+
+    assert "(9,0 km²)" in message
+    assert "(5,0 km²)" in message
+
+
+@pytest.mark.mocked
 @pytest.mark.parametrize(
     "data",
     [
@@ -646,7 +658,7 @@ def test_elongated_field_under_area_limit_exceeds_grid_limit(
     english = _error(processor, data, "en")
 
     assert "above the limit of 5.5 million" in english
-    assert "au-delà de la limite de 5.5 millions" in french
+    assert "au-delà de la limite de 5,5 millions" in french
     tiles.assert_not_called()
 
 
@@ -668,7 +680,7 @@ def test_thin_field_with_large_margin_exceeds_grid_limit(
 
     assert "above the limit of 5.5 million" in english
     assert "upstream_margin_m" in english
-    assert "au-delà de la limite de 5.5 millions" in french
+    assert "au-delà de la limite de 5,5 millions" in french
     assert warp.commands == []
     tiles.assert_not_called()
 
