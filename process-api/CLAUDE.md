@@ -232,8 +232,9 @@ Detail and the full route lists: [docs/EXECUTION_MODEL.md](docs/EXECUTION_MODEL.
   `psycopg` are always patched.
 - Live-database tests: `test_jobs_*_integration.py` on `zz_it_jobs_*` tables
   (`SKIP LOCKED` claims and advisory-lock crash detection cannot be mocked),
-  and `test_bdppad_parcels.py` on `bdppad_zz_it_*` tables (the BDPPAD overlap
-  ratio is computed by PostGIS).
+  `test_bdppad_parcels.py` on `bdppad_zz_it_*` tables (the BDPPAD overlap
+  ratio is computed by PostGIS), and `test_water_distance_integration.py` on
+  `zz_it_water_*` tables (the closest point is computed on the geography type).
 - Tests import `processes.<module>`. Inside `processes/`, prefer relative
   imports; `asset_url_utils.py` is the one module using
   `from processes.config import …`.

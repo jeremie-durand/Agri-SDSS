@@ -3,8 +3,10 @@
 Process: `POST /processes/water-distance/execution`
 
 Returns the geodesic distance in metres from an agricultural parcel to the nearest
-hydrographic feature (stream, river or water body) of the Quebec GRHQ network. The
-SOM form uses it to fill the distance-to-water field.
+hydrographic feature (stream, river or water body) of the Quebec GRHQ network,
+with the point the distance is measured from and the closest point of that
+feature. The map's hydrology tab shows the distance and draws the line between
+the two points.
 
 **Implementation:** [water_distance.py](../processes/water_distance.py),
 backend [spatial_backend/water.py](../processes/spatial_backend/water.py)
@@ -44,10 +46,12 @@ Table names come from the environment (`SpatialTablesConfig`) and must match
   geometry fails with a validation error.
 - A KNN scan on the GiST index (`<->`) picks the 5 nearest candidates by planar
   distance in degrees; the exact geography distance is then computed on those
-  rows only, and the smallest is returned. The interior point is written inline
+  rows only, and the closest one is kept. Its closest point is computed on the
+  geography type too (`ST_ClosestPoint`), so the two returned points are
+  `distance_m` apart. The interior point is written inline
   in the `ORDER BY` rather than in a CTE so the planner keeps the index scan.
-- When the nearest feature is farther than `max_distance_m`, `distance_m` is
-  `null`.
+- When the nearest feature is farther than `max_distance_m`, `distance_m`,
+  `parcel_point` and `nearest_point` are all `null`.
 
 ---
 
@@ -77,12 +81,23 @@ curl -s -X POST https://<host>/process-api/processes/water-distance/execution \
 ```json
 {
   "id": "result",
-  "value": {"distance_m": 350.25}
+  "value": {
+    "distance_m": 350.25,
+    "parcel_point": [-71.995, 45.005],
+    "nearest_point": [-71.995, 45.0081516]
+  }
 }
 ```
 
-`distance_m` is a number of metres, or `null` when no feature lies within
-`max_distance_m`.
+| Field | Content |
+| --- | --- |
+| `distance_m` | Metres from `parcel_point` to `nearest_point` |
+| `parcel_point` | `[lon, lat]` the distance is measured from: the point input, or a point inside the parcel |
+| `nearest_point` | `[lon, lat]` of the closest point of the nearest GRHQ feature |
+
+Points are in EPSG:4326, rounded to 7 decimals (about 1 cm). All three fields
+are `null` when no feature lies within `max_distance_m`. GRHQ features carry no
+name in `grhq_water_union`, so none is returned.
 
 ---
 

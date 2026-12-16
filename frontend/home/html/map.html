@@ -89,6 +89,7 @@
       <button class="som-tab som-tab--active" id="somTabPoc" role="tab" aria-selected="true" aria-controls="somPanelPoc" data-i18n="som-tab-poc">Proof of Concept</button>
       <button class="som-tab" id="somTabPredict" role="tab" aria-selected="false" aria-controls="somPanelPredict" data-i18n="som-tab-predict">SOM Predict</button>
       <button class="som-tab" id="somTabVeg" role="tab" aria-selected="false" aria-controls="somPanelVeg" data-i18n="som-tab-veg">Vegetation properties</button>
+      <button class="som-tab" id="somTabHydro" role="tab" aria-selected="false" aria-controls="somPanelHydro" data-i18n="som-tab-hydro">Hydrology</button>
     </div>
     <div class="som-modal__body">
     <div id="somPanelPoc" role="tabpanel">
@@ -195,30 +196,6 @@
         </div>
 
         <div class="som-field">
-          <label for="somWater" data-i18n="som-water">Distance from water (km)</label>
-          <div class="som-field__row">
-            <input id="somWater" type="number" step="0.01" class="som-input" />
-            <button class="btn som-autogen-btn" id="somWaterGen" data-i18n="som-autogen">Auto-generate</button>
-          </div>
-          <span class="som-field__status" id="somWaterStatus" aria-live="polite"></span>
-        </div>
-
-        <div class="som-field">
-          <label for="somScenes" data-i18n="som-scenes">Mean summer NDVI (Sentinel-2)</label>
-          <div class="som-field__row">
-            <input id="somScenes" type="number" step="0.001" class="som-input" />
-            <button class="btn som-autogen-btn" id="somScenesGen" data-i18n="som-autogen">Auto-generate</button>
-          </div>
-          <span class="som-field__status" id="somScenesStatus" aria-live="polite"></span>
-          <div id="somScenesProgress" class="som-progress" hidden>
-            <div class="som-progress__bar-wrap">
-              <div class="som-progress__bar" id="somScenesProgressBar"></div>
-            </div>
-            <span class="som-progress__stage" id="somScenesProgressStage" aria-live="polite"></span>
-          </div>
-        </div>
-
-        <div class="som-field">
           <label for="somElevation" data-i18n="som-elevation">Mean Elevation (LiDAR DTM, m)</label>
           <div class="som-field__row">
             <input id="somElevation" type="number" step="0.1" class="som-input" />
@@ -228,35 +205,12 @@
         </div>
 
         <div class="som-field">
-          <label for="somPrecip" data-i18n="som-precip">Total precipitation, past 7 days (mm)</label>
-          <div class="som-field__row">
-            <input id="somPrecip" type="number" step="0.1" class="som-input" />
-            <button class="btn som-autogen-btn" id="somPrecipGen" data-i18n="som-autogen">Auto-generate</button>
-          </div>
-          <span class="som-field__status" id="somPrecipStatus" aria-live="polite"></span>
-        </div>
-
-        <div class="som-field">
           <label for="somGdd" data-i18n="som-gdd">Growing degree days, base 5 °C, last full year (°C·d)</label>
           <div class="som-field__row">
             <input id="somGdd" type="number" step="1" class="som-input" />
             <button class="btn som-autogen-btn" id="somGddGen" data-i18n="som-autogen">Auto-generate</button>
           </div>
           <span class="som-field__status" id="somGddStatus" aria-live="polite"></span>
-        </div>
-      </div>
-
-      <div class="som-section som-flowpath">
-        <p class="som-section__title" id="somFlowpathTitle">Écoulement et LS</p>
-        <div class="som-field__row">
-          <button class="btn som-autogen-btn" id="somFlowpathRun">Calculer</button>
-          <button class="btn som-autogen-btn" id="somFlowpathRemove" hidden>Retirer</button>
-        </div>
-        <span class="som-field__status" id="somFlowpathStatus" aria-live="polite"></span>
-        <div id="somFlowpathLegend" class="som-flowpath-legend" hidden>
-          <span id="somFlowpathLegendTitle"></span>
-          <div id="somFlowpathClasses" class="som-flowpath-classes"></div>
-          <span id="somFlowpathSummary"></span>
         </div>
       </div>
 
@@ -403,6 +357,54 @@
       </div>
     </div><!-- end somPanelVeg -->
 
+    <div id="somPanelHydro" role="tabpanel" hidden>
+      <span class="som-field__status" id="somHydroStatus" aria-live="polite"></span>
+      <div class="som-section som-flowpath">
+        <p class="som-section__title" id="somFlowpathTitle" data-i18n="flowpath-title">Flow paths and LS</p>
+        <div class="som-field__row">
+          <button class="btn som-autogen-btn" id="somFlowpathRun" data-i18n="flowpath-run">Compute</button>
+          <button class="btn som-autogen-btn" id="somFlowpathRemove" data-i18n="flowpath-remove" hidden>Remove</button>
+        </div>
+        <span class="som-field__status" id="somFlowpathStatus" aria-live="polite"></span>
+        <label class="som-flowpath-control" id="somFlowpathLayers" hidden>
+          <span id="somFlowpathLayerLabel" data-i18n="flowpath-layer">Map layer</span>
+          <select id="somFlowpathLayer">
+            <option value="sca" data-i18n="flowpath-layer-sca">Flow concentration</option>
+            <option value="ls" data-i18n="flowpath-layer-ls">LS factor</option>
+            <option value="slope" data-i18n="flowpath-layer-slope">Slope</option>
+            <option value="relief" data-i18n="flowpath-layer-relief">Shaded relief and contours</option>
+          </select>
+        </label>
+        <label class="som-flowpath-control" id="somFlowpathThresholdRow" hidden>
+          <span id="somFlowpathThresholdTitle" data-i18n="flowpath-threshold">Minimum specific catchment area</span>
+          <input type="range" id="somFlowpathThreshold" min="0" max="4" step="0.1" value="2">
+          <span id="somFlowpathThresholdValue"></span>
+        </label>
+        <div id="somFlowpathLegend" class="som-flowpath-legend" hidden>
+          <span id="somFlowpathLegendTitle"></span>
+          <div id="somFlowpathClasses" class="som-flowpath-classes"></div>
+          <span id="somFlowpathSummary"></span>
+        </div>
+      </div>
+      <div class="som-section" id="somHydroWater" hidden>
+        <p class="som-section__title" data-i18n="hydro-water-title">Nearest water feature (GRHQ)</p>
+        <span class="som-hydro-value" id="somHydroWaterValue"></span>
+        <span class="som-field__status" id="somHydroWaterStatus" aria-live="polite"></span>
+      </div>
+      <div class="som-section" id="somHydroRain" hidden>
+        <p class="som-section__title" data-i18n="hydro-rain-title">Rainfall, last 30 days (MSC)</p>
+        <span class="som-hydro-value" id="somHydroRainValue"></span>
+        <span class="som-field__status" id="somHydroRainStatus" aria-live="polite"></span>
+        <div class="som-hydro-chart" id="somHydroRainChartWrap" hidden><canvas id="somHydroRainChart"></canvas></div>
+      </div>
+      <div class="som-section" id="somHydroDrainage" hidden>
+        <p class="som-section__title" data-i18n="hydro-drain-title">Soil drainage (IRDA)</p>
+        <span class="som-field__status" id="somHydroDrainStatus" aria-live="polite"></span>
+        <div class="som-hydro-drain__bar" id="somHydroDrainBar" hidden></div>
+        <ul class="som-hydro-drain__list" id="somHydroDrainList"></ul>
+      </div>
+    </div><!-- end somPanelHydro -->
+
     </div>
     <div class="som-modal__footer">
       <p class="som-run__status" id="somRunStatus"></p>
@@ -500,13 +502,7 @@
       'som-limon':    'Silt content (%)',
       'som-argile':   'Clay content (%)',
       'som-cec':      'CEC - Cation exchange capacity (cmolc/kg)',
-      'som-scenes':   'Mean summer NDVI (Sentinel-2, Jun–Aug)',
       'som-elevation': 'Mean Elevation (LiDAR DTM, m)',
-      'som-precip':            'Total precipitation, past 7 days (mm)',
-      'som-precip-none':       'No weather station found nearby',
-      'som-precip-nodata':     'No precipitation data for this area',
-      'som-precip-days':       'days',
-      'som-pdf-precip':        'Total precipitation (7d, mm)',
       'som-gdd':               'Growing degree days, base 5 °C, last full year (°C·d)',
       'som-gdd-src':           'Source: ERA5-Land (Copernicus C3S) via PAVICS (Ouranos), computed by Finch',
       'som-gdd-none':          'No growing degree days for this area',
@@ -525,11 +521,52 @@
       'som-pedo-multi':        'Dominant coverage used',
       'som-pedo-src-2026':     'IRDA 2026',
       'som-pedo-src-2022':     'IRDA 2022 (2026 map incomplete here)',
-      'som-water':             'Distance from water (km)',
-      'som-water-none':        'No water features found nearby',
       'som-tab-poc':        'Proof of Concept',
       'som-tab-predict':    'SOM Predict',
       'som-tab-veg':        'Vegetation properties',
+      'som-tab-hydro':      'Hydrology',
+      'flowpath-title':     'Flow paths and LS',
+      'flowpath-run':       'Compute',
+      'flowpath-remove':    'Remove',
+      'flowpath-loading':   'Computing…',
+      'flowpath-error':     'Error',
+      'flowpath-no-field':  'No field selected',
+      'flowpath-approximate': 'Exact field outline unavailable: the computation needs the field polygon',
+      'flowpath-aac-unsupported': 'Select a BDPPAD parcel to compute flow paths and the LS factor',
+      'flowpath-no-tiles':  'No map tiles in the response',
+      'flowpath-legend':    'LS factor (RUSLE)',
+      'flowpath-slope':     'Mean slope',
+      'flowpath-ls':        'Mean LS',
+      'flowpath-sep':       ': ',
+      'flowpath-layer':     'Map layer',
+      'flowpath-layer-sca': 'Flow concentration',
+      'flowpath-layer-ls':  'LS factor',
+      'flowpath-layer-slope': 'Slope',
+      'flowpath-layer-relief': 'Shaded relief and contours',
+      'flowpath-threshold': 'Minimum specific catchment area',
+      'flowpath-legend-sca': 'Flow concentration (specific catchment area, log scale)',
+      'flowpath-legend-slope': 'Slope (%)',
+      'flowpath-legend-relief': 'Shaded relief (filled DTM) with contour lines every 1 m',
+      'hydro-status-approximate': 'Exact field outline unavailable: select a parcel with its outline to see its hydrology',
+      'hydro-status-aac':   'Select a parcel to see its hydrology; AAC crop cells have no outline',
+      'hydro-status-outline-loading': 'Loading the exact field outline…',
+      'hydro-water-title':  'Nearest water feature (GRHQ)',
+      'hydro-water-none':   'No water feature found near the parcel',
+      'hydro-rain-title':   'Rainfall, last 30 days (MSC)',
+      'hydro-rain-days':    'days reported',
+      'hydro-rain-axis':    'Precipitation (mm)',
+      'hydro-rain-none':    'No observation available from a nearby station',
+      'hydro-drain-title':  'Soil drainage (IRDA)',
+      'hydro-drain-none':   'The parcel is outside the soil map',
+      'hydro-drain-excessif': 'Excessive',
+      'hydro-drain-bon':    'Good',
+      'hydro-drain-imparfait': 'Imperfect',
+      'hydro-drain-mauvais': 'Poor',
+      'hydro-drain-tres-mauvais': 'Very poor',
+      'hydro-drain-autre':  'Other',
+      'hydro-loading':      'Loading…',
+      'hydro-error':        'Request failed; open another tab and come back to retry',
+      'flowpath-outline-pending': 'The exact field outline is still loading; try again in a moment',
       'veg-title':          'Parcel NDVI (Sentinel-2)',
       'veg-source':         'Sentinel-2 L2A (ESA Copernicus), 10 m, via Microsoft Planetary Computer. NDVI = (B08 − B04) / (B08 + B04). Dates with more than {pct} % of the parcel unusable (cloud, shadow, snow, no data) are excluded.',
       'veg-scene':          'Scene:',
@@ -585,7 +622,6 @@
       'som-pdf-limon':         'Silt (%)',
       'som-pdf-argile':        'Clay (%)',
       'som-pdf-cec':           'CEC (cmolc/kg)',
-      'som-pdf-ndvi':          'Mean summer NDVI (Jun–Aug)',
       'som-pdf-area':          'Area (ha)',
       'som-pdf-pedo':          'Pedological coverage',
       'som-pdf-projection':    'Projected soil organic matter',
@@ -612,7 +648,6 @@
       'grhq-title':            'GRHQ Water Network',
       'grhq-active':           'Active',
       'grhq-inactive':         'Inactive',
-      'som-pdf-water':         'Distance from water',
       'aac-identify-loading':  'Identifying…',
       'aac-identify-error':    'No data at this location.',
       'som-stage-loading':     'Loading training data…',
@@ -620,11 +655,6 @@
       'som-stage-ranking':     'Ranking satellite images…',
       'som-stage-rf':          'Fitting Random Forest…',
       'som-stage-building':    'Building results…',
-      'som-scenes-stage-connect':  'Connecting to Copernicus…',
-      'som-scenes-stage-search':   'Searching satellite scenes…',
-      'som-scenes-stage-process':  'Processing imagery (cloud filtering, compositing)…',
-      'som-scenes-stage-download': 'Downloading & converting to COG…',
-      'som-scenes-stage-finalize': 'Finalizing…',
       'som-unit-label':        'Unit:',
       'som-unit-gkg':          'g/kg',
       'som-unit-pct':          '%',
@@ -654,8 +684,6 @@
       'chat-analysing':        'Analysing…',
       'som-err-no-geometry':     'No geometry available',
       'som-err-no-feature-geom': 'No feature geometry',
-      'som-err-no-bdppad-parcel': 'No BDPPAD parcel covers at least half of this field: NDVI can only be generated on a BDPPAD parcel. Enter the value by hand.',
-      'som-err-no-ndvi':         'No NDVI mean in response',
       'som-err-no-chart':        'Chart.js not loaded',
       'som-r2-tooltip':          'Validation R² (single test field)',
       'chat-no-response':        '(no response)',
@@ -686,13 +714,7 @@
       'som-limon':    'Teneur en limon (%)',
       'som-argile':   'Teneur en argile (%)',
       'som-cec':      'CEC - Capacité d\'échange cationique (cmolc/kg)',
-      'som-scenes':   'NDVI moyen estival (Sentinel-2, juin–août)',
       'som-elevation': 'Élévation moyenne (LiDAR DTM, m)',
-      'som-precip':            'Précipitations totales, 7 derniers jours (mm)',
-      'som-precip-none':       'Aucune station météo trouvée à proximité',
-      'som-precip-nodata':     'Aucune donnée de précipitation pour cette zone',
-      'som-precip-days':       'jours',
-      'som-pdf-precip':        'Précipitations totales (7j, mm)',
       'som-gdd':               'Degrés-jours de croissance, base 5 °C, dernière année complète (°C·j)',
       'som-gdd-src':           'Source : ERA5-Land (Copernicus C3S) via PAVICS (Ouranos), calculé par Finch',
       'som-gdd-none':          'Aucun degré-jour de croissance pour cette zone',
@@ -711,11 +733,52 @@
       'som-pedo-multi':        'Couverture dominante utilisée',
       'som-pedo-src-2026':     'IRDA 2026',
       'som-pedo-src-2022':     'IRDA 2022 (carte 2026 incomplète ici)',
-      'som-water':             'Distance de l\'eau (km)',
-      'som-water-none':        'Aucun cours d\'eau à proximité',
       'som-tab-poc':        'Preuve de concept',
       'som-tab-predict':    'Prédiction MOS',
       'som-tab-veg':        'Propriétés de la végétation',
+      'som-tab-hydro':      'Hydrologie',
+      'flowpath-title':     'Écoulement et LS',
+      'flowpath-run':       'Calculer',
+      'flowpath-remove':    'Retirer',
+      'flowpath-loading':   'Calcul en cours…',
+      'flowpath-error':     'Erreur',
+      'flowpath-no-field':  'Aucune parcelle sélectionnée',
+      'flowpath-approximate': 'Contour exact de la parcelle indisponible : le calcul demande le polygone de la parcelle',
+      'flowpath-aac-unsupported': 'Sélectionnez une parcelle BDPPAD pour calculer l’écoulement et le facteur LS',
+      'flowpath-no-tiles':  'Aucune tuile cartographique dans la réponse',
+      'flowpath-legend':    'Facteur LS (RUSLE)',
+      'flowpath-slope':     'Pente moyenne',
+      'flowpath-ls':        'LS moyen',
+      'flowpath-sep':       ' : ',
+      'flowpath-layer':     'Couche sur la carte',
+      'flowpath-layer-sca': 'Concentration de l’écoulement',
+      'flowpath-layer-ls':  'Facteur LS',
+      'flowpath-layer-slope': 'Pente',
+      'flowpath-layer-relief': 'Relief ombré et courbes de niveau',
+      'flowpath-threshold': 'Aire contributive spécifique minimale',
+      'flowpath-legend-sca': 'Concentration de l’écoulement (aire contributive spécifique, échelle log)',
+      'flowpath-legend-slope': 'Pente (%)',
+      'flowpath-legend-relief': 'Relief ombré (MNT comblé) avec courbes de niveau aux 1 m',
+      'hydro-status-approximate': 'Contour exact de la parcelle indisponible : sélectionnez une parcelle avec son contour pour voir son hydrologie',
+      'hydro-status-aac':   'Sélectionnez une parcelle pour voir son hydrologie ; les cellules de culture AAC n’ont pas de contour',
+      'hydro-status-outline-loading': 'Chargement du contour exact de la parcelle…',
+      'hydro-water-title':  'Élément hydrographique le plus proche (GRHQ)',
+      'hydro-water-none':   'Aucun élément hydrographique trouvé près de la parcelle',
+      'hydro-rain-title':   'Précipitations, 30 derniers jours (SMC)',
+      'hydro-rain-days':    'jours rapportés',
+      'hydro-rain-axis':    'Précipitations (mm)',
+      'hydro-rain-none':    'Aucune observation disponible d’une station proche',
+      'hydro-drain-title':  'Drainage du sol (IRDA)',
+      'hydro-drain-none':   'La parcelle est hors de la carte pédologique',
+      'hydro-drain-excessif': 'Excessif',
+      'hydro-drain-bon':    'Bon',
+      'hydro-drain-imparfait': 'Imparfait',
+      'hydro-drain-mauvais': 'Mauvais',
+      'hydro-drain-tres-mauvais': 'Très mauvais',
+      'hydro-drain-autre':  'Autre',
+      'hydro-loading':      'Chargement…',
+      'hydro-error':        'Échec de la requête ; ouvrez un autre onglet puis revenez pour réessayer',
+      'flowpath-outline-pending': 'Le contour exact de la parcelle est encore en chargement ; réessayez dans un instant',
       'veg-title':          'NDVI de la parcelle (Sentinel-2)',
       'veg-source':         'Sentinel-2 L2A (ESA Copernicus), 10 m, via Microsoft Planetary Computer. NDVI = (B08 − B04) / (B08 + B04). Les dates où plus de {pct} % de la parcelle est inutilisable (nuage, ombre, neige, absence de données) sont exclues.',
       'veg-scene':          'Scène :',
@@ -771,7 +834,6 @@
       'som-pdf-limon':         'Limon (%)',
       'som-pdf-argile':        'Argile (%)',
       'som-pdf-cec':           'CEC (cmolc/kg)',
-      'som-pdf-ndvi':          'NDVI moyen estival (juin–août)',
       'som-pdf-area':          'Superficie (ha)',
       'som-pdf-pedo':          'Couverture pédologique',
       'som-pdf-projection':    'Projection de la matière organique du sol',
@@ -802,11 +864,6 @@
       'som-stage-ranking':     'Classement des images satellites…',
       'som-stage-rf':          'Ajustement du Random Forest…',
       'som-stage-building':    'Construction des résultats…',
-      'som-scenes-stage-connect':  'Connexion à Copernicus…',
-      'som-scenes-stage-search':   'Recherche de scènes satellites…',
-      'som-scenes-stage-process':  'Traitement des images (filtrage nuageux, composition)…',
-      'som-scenes-stage-download': 'Téléchargement et conversion en COG…',
-      'som-scenes-stage-finalize': 'Finalisation…',
       'som-unit-label':        'Unité :',
       'som-unit-gkg':          'g/kg',
       'som-unit-pct':          '%',
@@ -836,15 +893,12 @@
       'chat-analysing':        'Analyse en cours…',
       'som-err-no-geometry':     'Aucune géométrie disponible',
       'som-err-no-feature-geom': 'Aucune géométrie d’entité',
-      'som-err-no-bdppad-parcel': 'Aucune parcelle BDPPAD ne couvre au moins la moitié de ce champ : le NDVI ne peut être généré que sur une parcelle BDPPAD. Saisissez la valeur à la main.',
-      'som-err-no-ndvi':         'Aucune moyenne NDVI dans la réponse',
       'som-err-no-chart':        'Chart.js non chargé',
       'som-r2-tooltip':          'R² de validation (une seule parcelle test)',
       'chat-no-response':        '(aucune réponse)',
       'grhq-title':            'Réseau hydrographique (GRHQ)',
       'grhq-active':           'Actif',
       'grhq-inactive':         'Inactif',
-      'som-pdf-water':         'Distance de l\'eau',
       'nav-map': 'Carte', 'nav-services': 'Services', 'nav-data': 'Données', 'nav-stac': 'STAC', 'nav-chatbot': 'Assistant IA', 'nav-report-bug': 'Signaler un bug', 'nav-about': 'À propos'
     }
   };

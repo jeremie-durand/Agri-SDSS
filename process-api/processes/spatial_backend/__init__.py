@@ -12,7 +12,7 @@ from .models import (
 from .pedo import pedo_coverage
 from .som_fields import match as match_som_fields
 from .som_fields import som_table_and_id_column
-from .water import nearest_water_distance
+from .water import nearest_water
 
 __all__ = [
     "DEFAULT_TOLERANCE_M",
@@ -21,7 +21,7 @@ __all__ = [
     "SpatialLocationInput",
     "WaterDistanceInput",
     "match_som_fields",
-    "nearest_water_distance",
+    "nearest_water",
     "pedo_coverage",
     "parse_inputs",
     "prepare_geometry",

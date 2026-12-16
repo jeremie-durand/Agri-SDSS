@@ -156,7 +156,8 @@ The main page. Modules loaded via ES imports from `html/js/`:
 | `state.js` | Shared Leaflet map instance and layer registry |
 | `vector.js` | BDPPAD parcel years from PostGIS `public.bdppad*` collections, drawn as MVT tiles; the exact clicked-parcel geometry comes from `/vector-api/parquet/collections/<id>/items` |
 | `som.js` | SOM analysis panel |
-| `flowpath.js` | Flow-path and LS overlay in the SOM panel (`lidar-flowpath` process) |
+| `flowpath.js` | Flow layers (flow concentration with a threshold slider, LS, slope, relief) in the hydrology tab of the SOM modal (`lidar-flowpath` process) |
+| `hydrology.js` | Hydrology tab of the SOM modal: exact-outline gate, per-parcel reset, the flow section, and the nearest water (with the GRHQ water clipped to the parcel box padded by 300 m), 30-day rainfall and soil drainage sections (sync process calls) |
 | `vegetation.js` | Vegetation properties tab of the SOM modal: parcel NDVI series chart (`vegetation-indices` process), per-date statistics and the clipped NDVI image overlay from Planetary Computer |
 | `aac.js` | Agriculture Canada crop layer (proxied via `/aac-identify/`) |
 | `grhq.js` | GRHQ hydrological network layer |
@@ -209,8 +210,8 @@ The main page. Modules loaded via ES imports from `html/js/`:
 | `/aac-identify/` | `agriculture.canada.ca` | CORS proxy for AAC imagery service |
 | `/cog/<file>.tif` | static file, `./data/output/raster_cog` | STAC asset hrefs published by process-api and gis-pipeline. Raster extensions only (`.tif`/`.tiff`) — the same directory holds `*.stac.json` publish markers, which the regex excludes. Byte-range capable (native nginx `Range` handling, so GDAL `/vsicurl` reads only the tiles it needs); `Cache-Control: public, max-age=0, must-revalidate` |
 
-The map runs `sentinel-fetch`, `lidar-fetch`, `lidar-flowpath`,
-`som-predict-soil` and `pavics-indicators` (growing degree days auto-fill) as
+The map runs `lidar-fetch`, `lidar-flowpath`,
+`vegetation-indices` (vegetation tab), `som-predict-soil` and `pavics-indicators` (growing degree days auto-fill) as
 async jobs through `runProcessJob(processId, body)` in
 `js/utils.js`. It posts with `Prefer: respond-async`, polls the same-origin
 `/process-api/jobs/<id>` path from the `Location` header every 3 s, then
@@ -272,11 +273,58 @@ It does not check behaviour, apart from a few small tests:
   ended without it, late answers for a previous parcel or date dropped, a
   single overlay, the cloud threshold it sends matches its source line, and
   the BDPPAD-only gate: nothing is sent for a parcel of another collection.
+- `hydrology-panel.test.mjs`: the hydrology tab and its flow section, on a
+  fake DOM with a stubbed `L` and map and an injected process caller.
+  - Requests: nothing is sent before the tab is shown, then `water-distance`,
+    `msc-observations` and `pedo-coverage` once per parcel across tab
+    switches; nothing for an approximate parcel, and loading once the exact
+    outline arrives on the open tab. The default requests post to
+    `/process-api/processes/<id>/execution` and read
+    `public.grhq_water_union` items with the padded `bbox`.
+  - Nearest water: a distance draws one dashed line and two markers, while
+    `null` draws none and says so. The GRHQ water request uses `waterBox`
+    (parcel and nearest point padded by 300 m), and `clipWater` cuts a
+    crossing line at the box edge with the vendored turf and skips a feature
+    turf cannot clip. No GRHQ request on a `null` distance, a late GRHQ answer
+    is not added to the next parcel's line, a truncated answer draws no
+    partial network, and a failed or empty one keeps the line and distance.
+  - Rainfall and soil: `nearestStationWithData` skips the nearest station
+    without values and the tab shows its total and day count out of 30; no
+    station says so without a chart. Stations are ranked by distance in
+    metres. `drainageShares` groups by the final drainage word (Très mauvais
+    before Mauvais, any case, non-soil classes under Autre); no soil class
+    says so.
+  - Errors and language: late answers for a previous parcel change no text or
+    layer. A failed request shows the error on its own section only and is
+    resent when the tab is shown again, while a failure for a previous parcel
+    changes nothing. The language toggle redraws all three sections without a
+    request.
+  - Flow button: an AAC cell or click box sends nothing, disables the button
+    and shows its message; an outline still loading leaves the button usable.
+    The run waits for the exact outline, and the open tab updates when its
+    `sdss-parcel-outline` listener is called; `vector.js` fires that event in
+    the outline lookup's `.finally` (source text). Showing the tab again
+    during a run keeps the button disabled. A flow run that ends after a
+    parcel change adds no overlay and leaves the next parcel's button alone,
+    and a reset during a run leaves the button usable and removes the
+    previous parcel's flow overlay.
+  - Flow layers: a run shows flow concentration first with the mean slope and
+    LS, and keeps the loading status until its tiles arrive. Switching layer
+    or removing leaves one overlay or none and fetches only that layer's
+    tilejson. The relief contours scale the elevation by 20. A late layer
+    answer is dropped, and a failing layer tilejson leaves no overlay, keeps
+    the selector and can be chosen again.
+  - Threshold: the slider updates its label and legend and rewrites the tile
+    colormap once, with no tilejson or process request; a threshold moved
+    while the first layer loads applies to it; the language toggle redraws the
+    legend without a request. `scaThresholdColormap` makes cells below the
+    threshold transparent, and `thresholdLabel` reads 3.0 as "1 000 m" or
+    "1,000 m".
 - `parcel-match.test.mjs`: `findParcelAtPoint` returns the parcel containing
   the click or `null`, never a neighbour, with the vendored turf.
-- `bdppad-outline.test.mjs`: the SOM panel's NDVI outline. A BDPPAD feature
-  is sent as is, any other field is replaced by the BDPPAD parcel covering at
-  least half of it, or nothing is sent. A click box, from an AAC cell or a
+- `bdppad-outline.test.mjs`: `bdppadOutlineFor`, the vegetation tab's parcel
+  outline. A BDPPAD feature is kept as is, any other field is replaced by the
+  BDPPAD parcel covering at least half of it, or there is no outline. A click box, from an AAC cell or a
   feature whose exact outline never came, is replaced by the BDPPAD parcel
   under the click, and only a pending outline lookup asks for a retry.
 - `chatbot-analyse.test.mjs`: `chatbot-bridge.js` in a sandbox. The

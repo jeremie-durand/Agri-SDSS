@@ -4,7 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 
 import { pickParcelUnderField } from "../html/js/utils.js";
-import { awaitsExactOutline, bdppadCollectionForYear, bdppadOutlineFor, MIN_FIELD_SHARE, parcelNdviItem } from "../html/js/vegetation.js";
+import { awaitsExactOutline, bdppadCollectionForYear, bdppadOutlineFor, MIN_FIELD_SHARE } from "../html/js/vegetation.js";
 
 function loadTurf() {
   const source = readFileSync(new URL("../html/js/turf.min.js", import.meta.url), "utf8");
@@ -119,55 +119,11 @@ test("no BDPPAD collection listed gives no outline and fetches nothing", async (
   assert.equal(calls.length, 0);
 });
 
-function ndviRun(collectionId, feature, parcels, cachedItem) {
-  const searched = [];
-  const jobs = [];
+function outlineRun(collectionId, feature, parcels) {
   const { calls, fetchItems } = recorder(parcels);
-  const run = parcelNdviItem({
-    collectionId,
-    feature,
-    collectionIds: IDS,
-    year: "2024",
-    startDate: "2024-06-01",
-    endDate: "2024-08-31",
-    fetchItems,
-    turfLib: turf,
-    searchStac: async (outline) => {
-      searched.push(outline);
-      return cachedItem;
-    },
-    runJob: async (processId, body) => {
-      jobs.push({ processId, body });
-      return { value: { stac_item: { id: "new" } } };
-    },
-  });
-  return { run, searched, jobs, calls };
+  const run = bdppadOutlineFor({ collectionId, feature, collectionIds: IDS, year: "2024", fetchItems, turfLib: turf });
+  return { run, calls };
 }
-
-test("NDVI for a private field searches and runs the job on the BDPPAD parcel only", async () => {
-  const { run, searched, jobs } = ndviRun("som_field_boundaries", field, [mostlyUnder], null);
-  const result = await run;
-  assert.deepEqual(searched, [mostlyUnder.geometry]);
-  assert.equal(jobs.length, 1);
-  assert.equal(jobs[0].processId, "sentinel-fetch");
-  assert.equal(jobs[0].body.inputs.farm_geometry, mostlyUnder.geometry);
-  assert.deepEqual(result.item, { id: "new" });
-});
-
-test("NDVI for a private field with no parcel under it sends nothing", async () => {
-  const { run, searched, jobs } = ndviRun("som_field_boundaries", field, [sliver], null);
-  const result = await run;
-  assert.equal(result.outline, null);
-  assert.deepEqual(searched, []);
-  assert.deepEqual(jobs, []);
-});
-
-test("a stored NDVI product for the parcel is reused without a job", async () => {
-  const { run, jobs } = ndviRun("bdppad_demo_an_2025", mostlyUnder, [], { id: "cached" });
-  const result = await run;
-  assert.deepEqual(result.item, { id: "cached" });
-  assert.deepEqual(jobs, []);
-});
 
 function clickBox(lng, lat, metres) {
   return turf.bbox(turf.buffer(turf.point([lng, lat]), metres / 2000, { units: "kilometers", steps: 4 }));
@@ -188,38 +144,29 @@ test("only a pending outline lookup asks for a retry", () => {
   assert.equal(awaitsExactOutline(undefined), false);
 });
 
-test("an AAC click sends the small BDPPAD parcel under the click, never its 500 m box", async () => {
+test("an AAC click gives the small BDPPAD parcel under the click, never its 500 m box", async () => {
   assert.ok(turf.area(smallParcel) / 10000 < 12.5);
   const box = { type: "Feature", geometry: aacBox, approximate: true, clickPoint: CLICK };
-  const { run, searched, jobs, calls } = ndviRun("aac_2024", box, [besideParcel, smallParcel], null);
-  const result = await run;
+  const { run, calls } = outlineRun("aac_2024", box, [besideParcel, smallParcel]);
+  assert.equal(await run, smallParcel.geometry);
   assert.equal(calls[0].collectionId, "bdppad_v03_an_2024_s_20260105");
   assert.deepEqual(calls[0].bbox, [CLICK[0] - 0.0002, CLICK[1] - 0.0002, CLICK[0] + 0.0002, CLICK[1] + 0.0002]);
-  assert.equal(result.outline, smallParcel.geometry);
-  assert.deepEqual(searched, [smallParcel.geometry]);
-  assert.equal(jobs[0].body.inputs.farm_geometry, smallParcel.geometry);
 });
 
-test("an AAC click on no BDPPAD parcel sends nothing", async () => {
+test("an AAC click on no BDPPAD parcel gives no outline", async () => {
   const box = { type: "Feature", geometry: aacBox, approximate: true, clickPoint: CLICK };
-  const { run, searched, jobs } = ndviRun("aac_2024", box, [besideParcel], null);
-  const result = await run;
-  assert.equal(result.outline, null);
-  assert.deepEqual(searched, []);
-  assert.deepEqual(jobs, []);
+  const { run } = outlineRun("aac_2024", box, [besideParcel]);
+  assert.equal(await run, null);
 });
 
-test("a BDPPAD feature whose exact outline never came sends the stored parcel at the click", async () => {
+test("a BDPPAD feature whose exact outline never came uses the stored parcel at the click", async () => {
   const box = { type: "Feature", geometry: aacBox, approximate: true, clickPoint: CLICK, outlinePending: false };
-  const { run, jobs, calls } = ndviRun("bdppad_demo_an_2025", box, [smallParcel], null);
-  const result = await run;
+  const { run, calls } = outlineRun("bdppad_demo_an_2025", box, [smallParcel]);
+  assert.equal(await run, smallParcel.geometry);
   assert.equal(calls[0].collectionId, "bdppad_demo_an_2025");
-  assert.equal(result.outline, smallParcel.geometry);
-  assert.notEqual(jobs[0].body.inputs.farm_geometry, aacBox);
 });
 
-test("an approximate feature without a click point sends nothing", async () => {
-  const { run, jobs } = ndviRun("bdppad_demo_an_2025", { type: "Feature", geometry: aacBox, approximate: true }, [smallParcel], null);
-  assert.equal((await run).outline, null);
-  assert.deepEqual(jobs, []);
+test("an approximate feature without a click point gives no outline", async () => {
+  const { run } = outlineRun("bdppad_demo_an_2025", { type: "Feature", geometry: aacBox, approximate: true }, [smallParcel]);
+  assert.equal(await run, null);
 });

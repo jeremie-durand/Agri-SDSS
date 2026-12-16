@@ -1,20 +1,11 @@
-import { map, somContext, somChartInstance, setSomChartInstance, vectorState, layers } from './state.js';
+import { map, somContext, somChartInstance, setSomChartInstance, layers } from './state.js';
 import { bboxAreaHa, apiFetch, runProcessJob } from './utils.js';
 import { somRasterUrl } from './config.js';
-import { resetFlowpathPanel } from './flowpath.js';
-import { fetchGdd, gddYear, ImplausibleGddError, ringCentre } from './gdd.js';
-import { awaitsExactOutline, bdppadOutlineFor, parcelNdviItem, initVegetationTab, showVegetationTab, resetVegetationPanel } from './vegetation.js';
+import { initHydrologyTab, showHydrologyTab, resetHydrologyPanel } from './hydrology.js';
+import { fetchGdd, gddYear, ImplausibleGddError } from './gdd.js';
+import { bdppadOutlineFor, initVegetationTab, showVegetationTab, resetVegetationPanel } from './vegetation.js';
 
 function _tL() { return (window.T && window.T[window.lang]) || {}; }
-
-function _geomBbox(geom) {
-    const coords = [];
-    const collect = c => Array.isArray(c[0]) ? c.forEach(collect) : coords.push(c);
-    collect(geom.coordinates);
-    const lngs = coords.map(c => c[0]);
-    const lats = coords.map(c => c[1]);
-    return [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)];
-}
 
 // ── SOM Predict tab state ─────────────────────────────────────────────────
 var somPredictFieldIds = [];
@@ -95,28 +86,11 @@ var _somPredictProgress = _makeProgressController(
 function somProgressStart() { _somPredictProgress.start(); }
 function somProgressDone(success) { _somPredictProgress.done(success); }
 
-// Stages for the sentinel-fetch NDVI auto-generate field (SOM PoC panel).
-// Timing derived from n=10 cold-cache measurements of sentinel-fetch
-// (mean 139,466 ms, median 138,760 ms, SD 31,377 ms, range 108,319–188,219 ms
-// — see docs/superpowers/specs/2026-08-05-sentinel-fetch-progress-bar-design.md).
-// Tuned so even the fastest observed run (108s) reaches the final hold
-// checkpoint (95s cumulative) before the real response arrives.
-var _SCENES_STAGES = [
-    { pct: 5,  key: 'som-scenes-stage-connect',  ms: 3000  },
-    { pct: 15, key: 'som-scenes-stage-search',   ms: 7000  },
-    { pct: 45, key: 'som-scenes-stage-process',  ms: 50000 },
-    { pct: 80, key: 'som-scenes-stage-download', ms: 35000 },
-    { pct: 92, key: 'som-scenes-stage-finalize', ms: 999999 },
-];
-var _somScenesProgress = _makeProgressController(
-    { progress: 'somScenesProgress', bar: 'somScenesProgressBar', stage: 'somScenesProgressStage' },
-    _SCENES_STAGES
-);
-
 const SOM_TABS = {
     poc: { tab: 'somTabPoc', panel: 'somPanelPoc' },
     predict: { tab: 'somTabPredict', panel: 'somPanelPredict' },
     veg: { tab: 'somTabVeg', panel: 'somPanelVeg' },
+    hydro: { tab: 'somTabHydro', panel: 'somPanelHydro' },
 };
 
 function somSwitchTab(tab) {
@@ -410,7 +384,7 @@ export function openSomModal(collectionId, feature, layer) {
     somContext.collectionId = collectionId;
     somContext.feature = feature;
     somContext.layer = layer;
-    resetFlowpathPanel();
+    resetHydrologyPanel();
     resetVegetationPanel();
 
     var b = layer.getBounds ? layer.getBounds() : null;
@@ -431,16 +405,15 @@ export function openSomModal(collectionId, feature, layer) {
     });
 
     ['somCorg', 'somPh', 'somSable', 'somLimon', 'somArgile', 'somCec',
-     'somScenes', 'somElevation', 'somPrecip', 'somGdd', 'somArea', 'somPedo', 'somWater'].forEach(function(id) {
+     'somElevation', 'somGdd', 'somArea', 'somPedo'].forEach(function(id) {
         document.getElementById(id).value = '';
     });
     ['somCultureStatus', 'somCorgStatus', 'somPhStatus', 'somSableStatus', 'somLimonStatus', 'somArgileStatus', 'somCecStatus',
-     'somScenesStatus', 'somElevationStatus', 'somPrecipStatus', 'somGddStatus', 'somAreaStatus', 'somPedoStatus', 'somWaterStatus'].forEach(function(id) {
+     'somElevationStatus', 'somGddStatus', 'somAreaStatus', 'somPedoStatus'].forEach(function(id) {
         var el = document.getElementById(id);
         el.textContent = '';
         el.className = 'som-field__status';
     });
-    _somScenesProgress.reset();
 
     // Auto-fill area: check feature properties first, fall back to bbox, then refine via API
     var areaEl = document.getElementById('somArea');
@@ -459,7 +432,7 @@ export function openSomModal(collectionId, feature, layer) {
     }
 
     // Clear any leftover validation error states and attach live-clear listeners
-    ['somCulture', 'somCorg', 'somPh', 'somSable', 'somLimon', 'somArgile', 'somCec', 'somArea', 'somPedo', 'somWater'].forEach(function(id) {
+    ['somCulture', 'somCorg', 'somPh', 'somSable', 'somLimon', 'somArgile', 'somCec', 'somArea', 'somPedo'].forEach(function(id) {
         var el = document.getElementById(id);
         el.closest('.som-field').classList.remove('som-field--error');
         if (el._somValListener) el.removeEventListener('input', el._somValListener);
@@ -486,6 +459,11 @@ export function openSomModal(collectionId, feature, layer) {
             return bdppadOutlineFor({ collectionId: collectionId, feature: feature, collectionIds: [],
                 year: null, fetchItems: _fetchBdppadItems, turfLib: turf });
         });
+        document.getElementById('somTabHydro').addEventListener('click', function() {
+            somSwitchTab('hydro');
+            showHydrologyTab();
+        });
+        initHydrologyTab(map, function() { return somContext; });
         tabPoc._somTabWired = true;
         // Wire unit toggle once
         ['somUnitGkg', 'somUnitPct'].forEach(function(id) {
@@ -515,12 +493,11 @@ export function closeSomModal() {
     st.className = 'som-run__status';
     if (somChartInstance) { somChartInstance.destroy(); setSomChartInstance(null); }
     somPredictReset();
-    _somScenesProgress.reset();
 }
 
 function somValidateFields() {
     var valid = true;
-    ['somCulture', 'somCorg', 'somPh', 'somSable', 'somLimon', 'somArgile', 'somCec', 'somArea', 'somPedo', 'somWater'].forEach(function(id) {
+    ['somCulture', 'somCorg', 'somPh', 'somSable', 'somLimon', 'somArgile', 'somCec', 'somArea', 'somPedo'].forEach(function(id) {
         var el = document.getElementById(id);
         var container = el.closest('.som-field');
         if (!el.value.trim()) {
@@ -679,11 +656,8 @@ export async function somShowPreview() {
     var limonVal     = document.getElementById('somLimon').value  || '—';
     var argileVal    = document.getElementById('somArgile').value || '—';
     var cecVal       = document.getElementById('somCec').value    || '—';
-    var ndviVal      = document.getElementById('somScenes').value || '—';
-    var waterVal     = document.getElementById('somWater').value  || '—';
     var areaVal      = document.getElementById('somArea').value   || '—';
     var pedoVal      = document.getElementById('somPedo').value   || '—';
-    var precipVal    = document.getElementById('somPrecip').value  || '—';
     var gddRaw       = document.getElementById('somGdd').value;
     var gddVal       = gddRaw
         ? gddRaw + ' ' + tLang['som-gdd-unit'] +
@@ -704,8 +678,8 @@ export async function somShowPreview() {
     _reportSnapshot = {
         tLang: tLang, now: now, locale: locale,
         farmId: farmId, cultureCode: cultureCode, cultureLabel: cultureLabel,
-        corgVal: corgVal, phVal: phVal, sableVal: sableVal, limonVal: limonVal, argileVal: argileVal, cecVal: cecVal, ndviVal: ndviVal, waterVal: waterVal,
-        areaVal: areaVal, pedoVal: pedoVal, precipVal: precipVal, gddVal: gddVal,
+        corgVal: corgVal, phVal: phVal, sableVal: sableVal, limonVal: limonVal, argileVal: argileVal, cecVal: cecVal,
+        areaVal: areaVal, pedoVal: pedoVal, gddVal: gddVal,
         polyDataUrl: polyDataUrl, chartDataUrl: chartDataUrl,
         locationStr: null
     };
@@ -716,16 +690,13 @@ export async function somShowPreview() {
         [tLang['som-pdf-culture'],  cultureCode + ' — ' + cultureLabel],
         [tLang['som-pdf-area'],     areaVal + ' ha'],
         [tLang['som-pdf-pedo'],     pedoVal],
-        [tLang['som-pdf-precip'],   precipVal !== '—' ? precipVal + ' mm' : '—'],
         [tLang['som-pdf-gdd'],      gddVal],
-        [tLang['som-pdf-water'],    waterVal !== '—' ? waterVal + ' km' : '—'],
         [tLang['som-pdf-corg'],     corgVal + ' %'],
         [tLang['som-pdf-ph'],       phVal],
         [tLang['som-pdf-sable'],    sableVal + ' %'],
         [tLang['som-pdf-limon'],    limonVal + ' %'],
         [tLang['som-pdf-argile'],   argileVal + ' %'],
-        [tLang['som-pdf-cec'],      cecVal + ' cmolc/kg'],
-        [tLang['som-pdf-ndvi'],     ndviVal]
+        [tLang['som-pdf-cec'],      cecVal + ' cmolc/kg']
     ];
     var infoRowsHtml = rows.map(function(r) {
         return '<div class="som-report-info-row">' +
@@ -839,9 +810,7 @@ export function somSavePdf() {
         [tLang['som-pdf-culture'],  s.cultureCode + ' — ' + s.cultureLabel],
         [tLang['som-pdf-area'],     s.areaVal + ' ha'],
         [tLang['som-pdf-pedo'],     s.pedoVal],
-        [tLang['som-pdf-precip'],   s.precipVal !== '—' ? s.precipVal + ' mm' : '—'],
-        [tLang['som-pdf-gdd'],      s.gddVal || '—'],
-        [tLang['som-pdf-water'],    s.waterVal && s.waterVal !== '—' ? s.waterVal + ' km' : (s.waterVal || '—')]
+        [tLang['som-pdf-gdd'],      s.gddVal || '—']
     ];
     // Right column: soil properties
     var rightRows = [
@@ -850,8 +819,7 @@ export function somSavePdf() {
         [tLang['som-pdf-sable'],  s.sableVal + ' %'],
         [tLang['som-pdf-limon'],  s.limonVal + ' %'],
         [tLang['som-pdf-argile'], s.argileVal + ' %'],
-        [tLang['som-pdf-cec'],    s.cecVal + ' cmolc/kg'],
-        [tLang['som-pdf-ndvi'],   s.ndviVal || '—']
+        [tLang['som-pdf-cec'],    s.cecVal + ' cmolc/kg']
     ];
     var rowSpacing = 9;
     doc.setFontSize(8.5);
@@ -1107,33 +1075,15 @@ function _bboxKey(bb) {
     return (bb || []).map(function(v) { return (+v).toFixed(4); }).join(',');
 }
 
-// Find a STAC 1.1 item for exactly this rounded bbox; with dates, match start/end client-side.
-async function _searchStacItem(collection, bb, startDate, endDate, sentinelParcel, assetKey) {
+// Find a STAC 1.1 item for exactly this rounded bbox that carries the asset.
+async function _searchStacItem(collection, bb, assetKey) {
     var bboxKey = _bboxKey(bb);
-    var url = '/stac-api/collections/' + collection + '/items?bbox=' + bboxKey
-        + (startDate ? '&datetime=' + startDate + 'T00:00:00Z/' + endDate + 'T23:59:59Z' : '')
-        + '&limit=100';
-    var r = await apiFetch(url);
+    var r = await apiFetch('/stac-api/collections/' + collection + '/items?bbox=' + bboxKey + '&limit=100');
     if (!r.ok) return null;
     var fc = await r.json();
-    var items = (fc.features || []).filter(function(item) {
-        return item.stac_version === CACHED_ITEM_STAC_VERSION;
-    });
-    if (!startDate) return items.find(function(item) {
-        return _bboxKey(item.bbox) === bboxKey && item.assets && item.assets[assetKey];
-    }) || null;
-    return items.find(function(item) {
-        var p = item.properties || {};
-        if (sentinelParcel) {
-            // Items published before SCL masking existed lack the property.
-            if (p['agri_sdss:cloud_mask'] !== true) return false;
-            // sentinel-fetch names a parcel by its bbox rounded to 4 decimals, so
-            // an equal rounded bbox is the same parcel; a mere intersection can
-            // be a neighbour.
-            if (_bboxKey(item.bbox) !== bboxKey) return false;
-        }
-        return p.start_datetime && p.start_datetime.startsWith(startDate)
-            && p.end_datetime   && p.end_datetime.startsWith(endDate);
+    return (fc.features || []).find(function(item) {
+        return item.stac_version === CACHED_ITEM_STAC_VERSION
+            && _bboxKey(item.bbox) === bboxKey && item.assets && item.assets[assetKey];
     }) || null;
 }
 
@@ -1151,59 +1101,6 @@ async function _fetchBdppadItems(collectionId, bbox) {
     return fc.features || [];
 }
 
-export async function somAutoGenScenes() {
-    var btn = document.getElementById('somScenesGen');
-    var status = document.getElementById('somScenesStatus');
-    var tLang = T[lang] || T['en'];
-    btn.disabled = true;
-    status.textContent = tLang['som-loading'];
-    status.className = 'som-field__status';
-    var usedSlowPath = false;
-    try {
-        if (!(somContext.feature && somContext.feature.geometry)) {
-            throw new Error(tLang['som-err-no-feature-geom'] || 'No feature geometry');
-        }
-        if (awaitsExactOutline(somContext.feature)) {
-            throw new Error(tLang['veg-status-approximate']);
-        }
-        var ym = (somContext.collectionId || '').match(/_an_(\d{4})/) ||
-                 (somContext.collectionId || '').match(/[_-](20\d{2})[_-]/) ||
-                 (somContext.collectionId || '').match(/(20\d{2})/);
-        var year = ym ? ym[1] : String(new Date().getFullYear());
-        var startDate = year + '-06-01';
-        var endDate = year + '-08-31';
-        var result = await parcelNdviItem({
-            collectionId: somContext.collectionId,
-            feature: somContext.feature,
-            collectionIds: vectorState.collections.map(function(c) { return c.id; }),
-            year: year,
-            startDate: startDate,
-            endDate: endDate,
-            fetchItems: _fetchBdppadItems,
-            turfLib: turf,
-            searchStac: function(outline) {
-                return _searchStacItem('sentinel2_eo_products', _geomBbox(outline), startDate, endDate, true);
-            },
-            runJob: runProcessJob,
-            onJobStart: function() {
-                usedSlowPath = true;
-                _somScenesProgress.start();
-            }
-        });
-        if (!result.outline) throw new Error(tLang['som-err-no-bdppad-parcel']);
-        var item = result.item;
-        var mean = _firstBandMean(item && item.assets && item.assets.ndvi);
-        if (mean == null) throw new Error(tLang['som-err-no-ndvi'] || 'No NDVI mean in response');
-        if (usedSlowPath) _somScenesProgress.done(true);
-        document.getElementById('somScenes').value = (+mean).toFixed(3);
-        status.textContent = '';
-    } catch(e) {
-        if (usedSlowPath) _somScenesProgress.done(false);
-        status.textContent = tLang['som-error'] + ': ' + e.message;
-        status.className = 'som-field__status error';
-    } finally { btn.disabled = false; }
-}
-
 export async function somAutoGenElevation() {
     var btn = document.getElementById('somElevationGen');
     var status = document.getElementById('somElevationStatus');
@@ -1213,7 +1110,7 @@ export async function somAutoGenElevation() {
     status.className = 'som-field__status';
     try {
         var b = somContext.layer.getBounds();
-        var cachedItem = await _searchStacItem('lidar_quebec', [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], null, null, false, 'dtm');
+        var cachedItem = await _searchStacItem('lidar_quebec', [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], 'dtm');
         var mean;
         if (cachedItem) {
             mean = _firstBandMean(cachedItem.assets && cachedItem.assets.dtm);
@@ -1236,84 +1133,6 @@ export async function somAutoGenElevation() {
         status.textContent = tLang['som-error'] + ': ' + e.message;
         status.className = 'som-field__status error';
     } finally { btn.disabled = false; }
-}
-
-function _dist2(a, b) {
-    var dx = a[0] - b[0], dy = a[1] - b[1];
-    return dx * dx + dy * dy;
-}
-
-export async function somAutoGenPrecip() {
-    var btn = document.getElementById('somPrecipGen');
-    var status = document.getElementById('somPrecipStatus');
-    var tLang = T[lang] || T['en'];
-    btn.disabled = true;
-    status.textContent = tLang['som-loading'];
-    status.className = 'som-field__status';
-    try {
-        var geom = somContext.feature && somContext.feature.geometry;
-        if (!geom) throw new Error(lang === 'fr' ? 'Aucune géométrie de parcelle' : 'No feature geometry');
-
-        var end = new Date();
-        end.setDate(end.getDate() - 1);
-        var start = new Date(end);
-        start.setDate(start.getDate() - 6);
-
-        var r = await apiFetch('/process-api/processes/msc-observations/execution?f=json', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                inputs: {
-                    location_type: 'polygon',
-                    polygon: geom,
-                    collection: 'climate-daily',
-                    variables: ['pr'],
-                    start_date: start.toISOString().slice(0, 10),
-                    end_date: end.toISOString().slice(0, 10)
-                }
-            })
-        });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        var result = await r.json();
-        var fc = result.value;
-        if (!fc || !fc.features || fc.features.length === 0) {
-            status.textContent = tLang['som-precip-none'];
-            status.className = 'som-field__status error';
-            return;
-        }
-
-        var centroid = ringCentre(geom);
-        var sorted = fc.features.slice().sort(function(a, b) {
-            return _dist2(a.geometry.coordinates, centroid) - _dist2(b.geometry.coordinates, centroid);
-        });
-
-        var chosen = null, total = 0, count = 0;
-        for (var i = 0; i < sorted.length; i++) {
-            var f = sorted[i];
-            var prData = f.properties && f.properties.data && f.properties.data.pr;
-            var t = 0, c = 0;
-            (prData || []).forEach(function(v) {
-                if (v != null) { t += v; c++; }
-            });
-            if (c > 0) { chosen = f; total = t; count = c; break; }
-        }
-
-        if (!chosen) {
-            status.textContent = tLang['som-precip-nodata'];
-            status.className = 'som-field__status error';
-            return;
-        }
-
-        document.getElementById('somPrecip').value = total.toFixed(1);
-        var name = chosen.properties.station_name || chosen.properties.station_id || '?';
-        status.textContent = name + ' — ' + count + '/7 ' + tLang['som-precip-days'];
-        status.className = 'som-field__status';
-    } catch(e) {
-        status.textContent = tLang['som-error'] + ': ' + e.message;
-        status.className = 'som-field__status error';
-    } finally {
-        btn.disabled = false;
-    }
 }
 
 var somGddRun = 0;
@@ -1389,32 +1208,6 @@ export async function somAutoGenPedo() {
             status.textContent = parts.join(' — ');
             status.className = 'som-field__status';
         }
-    } catch(e) {
-        status.textContent = tLang['som-error'] + ': ' + e.message;
-        status.className = 'som-field__status error';
-    } finally { btn.disabled = false; }
-}
-
-export async function somAutoGenWater() {
-    var btn = document.getElementById('somWaterGen');
-    var status = document.getElementById('somWaterStatus');
-    var tLang = T[lang] || T['en'];
-    btn.disabled = true;
-    status.textContent = tLang['som-loading'];
-    status.className = 'som-field__status';
-    try {
-        var geom = somContext.feature && somContext.feature.geometry;
-        if (!geom) throw new Error(tLang['som-err-no-feature-geom'] || 'No feature geometry');
-        var r = await apiFetch('/process-api/processes/water-distance/execution?f=json', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ inputs: { location_type: 'polygon', polygon: geom } })
-        });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        var data = (await r.json()).value || {};
-        if (data.distance_m == null) throw new Error(tLang['som-water-none']);
-        document.getElementById('somWater').value = (data.distance_m / 1000).toFixed(2);
-        status.textContent = '';
     } catch(e) {
         status.textContent = tLang['som-error'] + ': ' + e.message;
         status.className = 'som-field__status error';

@@ -92,6 +92,9 @@ function buildVectorTileLayer(collectionId, color) {
                 snap.outlinePending = false;
                 var areaStatus = document.getElementById('somAreaStatus');
                 if (areaStatus) areaStatus.textContent = '';
+            })
+            .finally(function() {
+                window.dispatchEvent(new CustomEvent('sdss-parcel-outline'));
             });
     });
     vtLayer.on('mouseover', function(e) {
