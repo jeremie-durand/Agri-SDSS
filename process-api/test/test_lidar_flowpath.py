@@ -12,7 +12,9 @@ Markers:
 from __future__ import annotations
 
 import importlib
+import json
 import logging
+import math
 import re
 import subprocess
 from collections.abc import Callable, Iterator
@@ -28,6 +30,8 @@ from processes.hydro_backend.field_grid import (
     crop_slices,
     field_summary,
     snap_outwards,
+    to_grid_crs,
+    widen,
 )
 from processes.jobs.http import rewrite_job_control
 from processes.lidar_backend.quebec_lidar_tile_index import LidarTileIndex
@@ -37,7 +41,9 @@ from processes.quebec_lidar_fetch import LidarFetchProcessor
 from pygeoapi.process.base import ProcessorExecuteError
 from rasterio.transform import from_origin
 from rasterio.warp import transform, transform_geom
-from shapely.geometry import shape
+from shapely.affinity import rotate
+from shapely.geometry import box, shape
+from shapely.geometry.base import BaseGeometry
 
 import agri_i18n
 
@@ -46,6 +52,12 @@ SHEET_URL = (
     "https://diffusion.example/Produits_derives_LiDAR/31H/31H03SE/MNT_31H03SE.tif"
 )
 ASYNC_CAPABLE: list[str] = ["sync-execute", "async-execute"]
+# BDPPAD 2025 (FADQ, CC BY 4.0): the largest parcel by area, the longest one
+# (also the largest bounding box) and the longest under 100 m wide.
+BDPPAD_PARCELS_PATH = (
+    Path(__file__).parent / "fixtures" / "bdppad" / "largest_parcels.geojson"
+)
+BDPPAD_LARGEST, BDPPAD_LONGEST, BDPPAD_LONG_LOT = 6099562, 6200377, 6150979
 
 _xs, _ys = transform("EPSG:4326", "EPSG:32198", [-72.95], [45.62])
 # Half a metre off the 2 m grid, so snapping is unambiguous after the
@@ -181,6 +193,17 @@ def _error(processor: LidarFlowpathProcessor, data: dict[str, Any], lang: str) -
     with agri_i18n.use_locale(lang), pytest.raises(ProcessorExecuteError) as exc:
         processor.execute(data)
     return str(exc.value)
+
+
+def _bdppad_parcel(idpar: int) -> BaseGeometry:
+    """Return a fixture parcel projected and repaired as execute() does."""
+    features = json.loads(BDPPAD_PARCELS_PATH.read_text())["features"]
+    geometry = next(
+        feature["geometry"]
+        for feature in features
+        if feature["properties"]["idpar"] == idpar
+    )
+    return to_grid_crs(geometry).buffer(0)
 
 
 def _cog(tmp_path: Path, asset: dict[str, Any]) -> Path:
@@ -575,6 +598,59 @@ def test_oversized_field_is_rejected_before_any_fetch(
 
 
 @pytest.mark.mocked
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(
+            {
+                "location_type": "polygon",
+                "polygon": _polygon_4326([(0, 0), (3000, 0), (0, 3000)]),
+            },
+            id="triangle-4.5km2-box-9km2",
+        ),
+        pytest.param(
+            {
+                "location_type": "bbox",
+                "bbox": [
+                    -72.0,
+                    46.0,
+                    -72.0 + 450 / (111_320 * math.cos(math.radians(46.0))),
+                    46.0 + 10_000 / 111_132,
+                ],
+            },
+            id="lonlat-bbox-10x0.45km",
+        ),
+    ],
+)
+def test_field_under_area_limit_with_larger_box_reaches_tile_lookup(
+    processor: LidarFlowpathProcessor, data: dict[str, Any]
+) -> None:
+    """The area cap is on the polygon: a box over 5 km² does not stop it."""
+    with patch.object(LidarTileIndex, "get_tile_urls", return_value={}) as lookup:
+        message = _error(processor, data, "en")
+
+    assert message.startswith("No LiDAR tiles found")
+    lookup.assert_called_once()
+
+
+@pytest.mark.mocked
+def test_elongated_field_under_area_limit_exceeds_grid_limit(
+    processor: LidarFlowpathProcessor, tiles: MagicMock
+) -> None:
+    data = {
+        "location_type": "polygon",
+        "polygon": _polygon_4326([(0, 0), (40_000, 0), (40_000, 100), (0, 100)]),
+    }
+
+    french = _error(processor, data, "fr")
+    english = _error(processor, data, "en")
+
+    assert "above the limit of 4.5 million" in english
+    assert "au-delà de la limite de 4.5 millions" in french
+    tiles.assert_not_called()
+
+
+@pytest.mark.mocked
 def test_thin_field_with_large_margin_exceeds_grid_limit(
     processor: LidarFlowpathProcessor, tiles: MagicMock
 ) -> None:
@@ -690,5 +766,66 @@ def test_square_field_at_area_limit_fits_the_grid_limit(
     side = 2236.0
     margin_bounds = snap_outwards((-1000.0, -1000.0, side + 1000.0, side + 1000.0), 2.0)
 
-    processor._check_area((0.0, 0.0, side, side))
+    processor._check_area(box(0.0, 0.0, side, side))
     processor._check_grid(margin_bounds)
+
+
+@pytest.mark.unit
+def test_thin_rotated_field_passes_area_limit_despite_its_box(
+    processor: LidarFlowpathProcessor,
+) -> None:
+    field = rotate(box(0.0, 0.0, 10_000.0, 450.0), 30.0)
+    west, south, east, north = field.bounds
+
+    processor._check_area(field)
+
+    assert field.area == pytest.approx(4_500_000.0)
+    assert (east - west) * (north - south) > 5_000_000.0
+
+
+@pytest.mark.unit
+def test_field_over_area_limit_is_rejected(
+    processor: LidarFlowpathProcessor,
+) -> None:
+    with (
+        agri_i18n.use_locale("en"),
+        pytest.raises(ProcessorExecuteError, match=r"^Farm area \(5\.3 km²\) exceeds"),
+    ):
+        processor._check_area(box(0.0, 0.0, 2_300.0, 2_300.0))
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("margin", [300])
+@pytest.mark.parametrize("idpar", [BDPPAD_LARGEST, BDPPAD_LONGEST, BDPPAD_LONG_LOT])
+def test_largest_bdppad_parcels_pass_both_limits(
+    processor: LidarFlowpathProcessor, idpar: int, margin: int
+) -> None:
+    field = _bdppad_parcel(idpar)
+    field_bounds = snap_outwards(field.bounds, processor.RESOLUTION_M)
+
+    processor._check_area(field)
+    processor._check_grid(
+        snap_outwards(widen(field_bounds, margin), processor.RESOLUTION_M)
+    )
+
+
+@pytest.mark.unit
+def test_longest_bdppad_parcel_box_exceeds_area_limit() -> None:
+    """Keeps the fixture exercising the bounding-box regression of #530."""
+    west, south, east, north = snap_outwards(_bdppad_parcel(BDPPAD_LONGEST).bounds, 2.0)
+
+    assert (east - west) * (north - south) / 1_000_000 > 5.0
+
+
+@pytest.mark.unit
+def test_bdppad_long_lot_is_long_and_narrow() -> None:
+    corners = list(
+        _bdppad_parcel(BDPPAD_LONG_LOT).minimum_rotated_rectangle.exterior.coords
+    )
+    length, width = sorted(
+        (math.dist(corners[0], corners[1]), math.dist(corners[1], corners[2])),
+        reverse=True,
+    )
+
+    assert length > 2_500.0
+    assert length / width > 20.0

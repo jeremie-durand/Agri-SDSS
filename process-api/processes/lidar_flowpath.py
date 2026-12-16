@@ -88,7 +88,8 @@ class LidarFlowpathProcessor(LidarFetchProcessor):
 
     MAX_FIELD_AREA_KM2: float = 5.0
     # Field bbox plus margin at 2 m; about the benchmarked worst case (4.49 M
-    # cells, 706 MB). A thin field passes the area cap but not this one.
+    # cells, 706 MB). The area cap is on the polygon, so an elongated field
+    # can pass it and still be refused here.
     MAX_GRID_CELLS: int = 4_500_000
     RESOLUTION_M: float = 2.0
     RESAMPLING: str = "average"
@@ -134,8 +135,8 @@ class LidarFlowpathProcessor(LidarFetchProcessor):
             inputs = parse_inputs(FlowpathInputs, data)
             field_geojson = self._field_geometry(inputs)
             field = to_grid_crs(field_geojson).buffer(0)
+            self._check_area(field)
             field_bounds = snap_outwards(field.bounds, self.RESOLUTION_M)
-            self._check_area(field_bounds)
 
             margin = inputs.upstream_margin_m
             margin_bounds = snap_outwards(
@@ -244,9 +245,13 @@ class LidarFlowpathProcessor(LidarFetchProcessor):
             f"_m{margin}_v{self.ALGORITHM_VERSION}"
         )
 
-    def _check_area(self, field_bounds: Bounds) -> None:
-        west, south, east, north = field_bounds
-        area_km2 = (east - west) * (north - south) / 1_000_000
+    def _check_area(self, field: BaseGeometry) -> None:
+        """Reject a field whose polygon area in EPSG:32198 exceeds the cap.
+
+        Raises:
+            ProcessorExecuteError: When the area is over MAX_FIELD_AREA_KM2.
+        """
+        area_km2 = field.area / 1_000_000
         if area_km2 > self.MAX_FIELD_AREA_KM2:
             raise ProcessorExecuteError(
                 _(
