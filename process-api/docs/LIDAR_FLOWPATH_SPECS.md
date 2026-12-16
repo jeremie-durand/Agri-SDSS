@@ -222,7 +222,7 @@ the network.
 
 ## Reading the COGs elsewhere (Lambda, QGIS, scripts)
 
-`assets.<layer>.href` is a public HTTPS URL (`/cog/<file>.tif`) served by the
+`assets.{layer}.href` is a public HTTPS URL (`/cog/<file>.tif`) served by the
 home nginx. It needs no authentication and no STAC access, and it answers
 byte-range requests, so GDAL and rasterio read only the blocks they need:
 

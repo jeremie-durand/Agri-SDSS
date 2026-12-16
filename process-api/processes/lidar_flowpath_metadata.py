@@ -146,7 +146,7 @@ PROCESS_METADATA: dict[str, Any] = {
                 '"ls"}]}, "parameters": {"upstream_margin_m", "resolution_m", '
                 '"crs", "resampling", "sca_cap_m", "mfd_exponent", '
                 '"fill_epsilon_m", "algorithm_version"}, "source": {"dataset", '
-                '"url", "sheets"}}. assets.<layer>.href is the public COG URL '
+                '"url", "sheets"}}. assets.{layer}.href is the public COG URL '
                 "(byte-range readable, no authentication). Pixels outside the "
                 "field are -9999."
             ),
