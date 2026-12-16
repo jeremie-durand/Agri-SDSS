@@ -50,9 +50,7 @@ def test_metadata_text_has_no_angle_brackets(module_name: str) -> None:
     metadata = importlib.import_module(f"processes.{module_name}").PROCESS_METADATA
 
     offending = [
-        path
-        for path, text in _strings(metadata, module_name)
-        if {"<", ">"} & set(text)
+        path for path, text in _strings(metadata, module_name) if {"<", ">"} & set(text)
     ]
 
     assert offending == []
