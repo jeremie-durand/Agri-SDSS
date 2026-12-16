@@ -776,7 +776,8 @@ def test_process_description_states_both_limits() -> None:
     assert f"{cells_millions:.1f} million cells" in english
     assert f"polygone du champ peut couvrir jusqu'à {area_km2}" in french
     assert f"{cells_millions:.1f}".replace(".", ",") + " millions" in french
-    assert f"<= {grid_km2:g} km²" in margin
+    assert f"≤ {grid_km2:g} km²" in margin
+    assert not {"<", ">"} & set(margin)
 
 
 @pytest.mark.unit

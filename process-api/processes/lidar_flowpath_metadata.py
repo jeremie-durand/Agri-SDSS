@@ -113,7 +113,7 @@ PROCESS_METADATA: dict[str, Any] = {
                 "Distance added around the field's bounding box so flow coming "
                 "from upslope is counted (0 to 1000, default 300). The widened "
                 "box may cover up to 5.5 million cells at 2 m: "
-                "(W + 2 x margin) x (H + 2 x margin) <= 22 km², with W and H the "
+                "(W + 2 x margin) x (H + 2 x margin) ≤ 22 km², with W and H the "
                 "sides of the field's bounding box in EPSG:32198."
             ),
             "schema": {
