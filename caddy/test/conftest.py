@@ -12,9 +12,6 @@ from collections.abc import Iterator
 
 import pytest
 import requests
-import urllib3
-
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 CADDY_BASE_URL = os.getenv("CADDY_BASE_URL", "https://localhost")
 
