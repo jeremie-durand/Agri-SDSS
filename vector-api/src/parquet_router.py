@@ -601,18 +601,11 @@ async def get_item(request: Request, collection_id: str, item_id: str) -> Respon
 def _item_body(request: Request, collection_id: str, item_id: str) -> dict[str, Any]:
     """Build the GET .../items/{itemId} response body."""
     try:
-        # Try to convert item_id to int if it looks numeric
-        parsed_id: int | str
-        try:
-            parsed_id = int(item_id)
-        except ValueError:
-            parsed_id = item_id
-
         # Validate collection exists before opening DB connection
         validate_collection_exists(collection_id)
 
         manager = get_duckdb_manager()
-        feature = manager.get_item_by_id(collection_id, parsed_id, raw_geometry=True)
+        feature = manager.get_item_by_id(collection_id, item_id, raw_geometry=True)
         if feature is None:
             raise HTTPException(
                 status_code=404,

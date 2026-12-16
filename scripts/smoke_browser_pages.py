@@ -30,6 +30,7 @@ python image on eoapi-network.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -183,6 +184,9 @@ def fetch(path: str, accept: str) -> tuple[int, list[str], str, str]:
     except urllib.error.URLError as exc:
         print(f"note: {path}: {exc.reason}", flush=True)
         return 0, [], "", ""
+    except (OSError, http.client.HTTPException) as exc:
+        print(f"note: {path}: no response ({exc!r})", flush=True)
+        return 0, [], "", ""
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -207,6 +211,9 @@ def redirect_location(path: str) -> tuple[int, str]:
     except urllib.error.URLError as exc:
         print(f"note: {path}: {exc.reason}", flush=True)
         return 0, ""
+    except (OSError, http.client.HTTPException) as exc:
+        print(f"note: {path}: no response ({exc!r})", flush=True)
+        return 0, ""
 
 
 def write_status(method: str, path: str) -> int:
@@ -224,6 +231,9 @@ def write_status(method: str, path: str) -> int:
         status = exc.code
     except urllib.error.URLError as exc:
         print(f"note: {method} {path}: {exc.reason}", flush=True)
+        status = 0
+    except (OSError, http.client.HTTPException) as exc:
+        print(f"note: {method} {path}: no response ({exc!r})", flush=True)
         status = 0
     return status
 
@@ -544,7 +554,7 @@ def main() -> int:
     for path in EXTERNAL_CORS_PAGES:
         status, acao, _, _ = fetch(path, "application/json")
         if status != 200:
-            print(f"note: {path} upstream answered {status}, not checked", flush=True)
+            print(f"note: {path} upstream got HTTP {status}, not checked", flush=True)
             continue
         failures += check_cors(path, acao)
 
