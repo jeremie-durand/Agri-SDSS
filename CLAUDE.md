@@ -136,7 +136,7 @@ make scan-secrets            # Trivy secret scan over the repo
   **service names** (`database`, `stac-api`, …) and the internal ports listed in
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#services), always instead of host ports.
 - The `home` nginx is the single entry point for all frontends — proxy routes,
-  nav injection and the chatbot ↔ map `postMessage` bridge are documented in
+  nav injection and the chatbot bridge (`AGRI_SDSS_CONTEXT`) are documented in
   [frontend/home/README.md](frontend/home/README.md).
 
 Configuration lives in `.env` ([docker.md](.claude/rules/docker.md#configuration)).

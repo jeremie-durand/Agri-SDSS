@@ -162,13 +162,15 @@ What needs a rebuild:
 
 ## Chatbot ↔ Map Bridge
 
-- `chatbot-bridge.js` runs **inside the chatbot iframe** (injected into
-  `<head>`). It receives `AGRI_SDSS_CONTEXT` from the map and posts
-  `AGRI_SDSS_ZOOM` / `AGRI_SDSS_TILES` to `window.parent`.
-- It depends on the chatbot's DOM and Axios responses, so re-check it after
-  every `CHATBOT_VERSION` bump.
+- `chatbot-bridge.js` runs **inside the chatbot page** (injected into
+  `<head>`) and receives `AGRI_SDSS_CONTEXT`. Keep it from wrapping `fetch` or
+  `XMLHttpRequest` and from posting to `window.parent`: no page frames the
+  chatbot, and the map's own chat panel (`chat.js`) moves the map and adds tile
+  layers. `test/chatbot-analyse.test.mjs` checks both.
+- It depends on the chatbot's DOM, so re-check it after every
+  `CHATBOT_VERSION` bump.
 - The `/chatbot/` location hides upstream `X-Frame-Options` and sets
-  `SAMEORIGIN` so the map can frame it. Keep both.
+  `SAMEORIGIN` so only same-origin pages can frame it. Keep both.
 
 ## Testing
 
