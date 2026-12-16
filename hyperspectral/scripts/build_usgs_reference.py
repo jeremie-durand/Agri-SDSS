@@ -170,6 +170,7 @@ def write_library(
 
 
 def main() -> None:
+    """Build the committed library CSV from an EMIT granule's bands."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("granule", type=Path, help="EMIT L2A RFL granule (.nc)")
     parser.add_argument("--archive", type=Path, help="Already downloaded zip")
