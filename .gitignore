@@ -197,6 +197,9 @@ data/output/*
 !data/output/raster_cog/
 data/output/raster_cog/*
 !data/output/raster_cog/.gitkeep
+!data/output/hyperspectral/
+data/output/hyperspectral/*
+!data/output/hyperspectral/.gitkeep
 docs/data/formation_output/
 data/demo/*
 !data/demo/bdppad/
@@ -232,3 +235,6 @@ frontend/veda-ui/
 
 # Git worktrees (used by superpowers agentic workflows)
 .worktrees/
+
+# Local scratch material (course notes, PDFs)
+/temp_/

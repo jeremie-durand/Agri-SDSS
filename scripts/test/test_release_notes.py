@@ -145,6 +145,12 @@ def test_four_service_pr_stays_per_service() -> None:
     ]
 
 
+def test_hyperspectral_file_goes_to_its_own_section() -> None:
+    assert sections_of(pr("feat: a", ("hyperspectral/src/hyperspectral/a.py",))) == [
+        "hyperspectral"
+    ]
+
+
 @pytest.mark.parametrize("count", [5, 6])
 def test_pr_across_threshold_services_goes_to_platform_only(count: int) -> None:
     files = (

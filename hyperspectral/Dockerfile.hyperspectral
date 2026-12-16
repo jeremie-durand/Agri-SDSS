@@ -1,0 +1,40 @@
+FROM python:3.13-slim AS runtime
+
+ARG USER_GID=1000
+ARG USER_UID=1000
+
+ENV PYTHONPATH=/app
+ENV PYTHONUNBUFFERED=1
+ENV PROJ_NETWORK=OFF
+
+WORKDIR /app
+
+# procps provides pgrep for the compose healthcheck; libexpat1 is needed by the
+# GDAL bundled in the rasterio and pyogrio wheels
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends procps libexpat1 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN --mount=type=bind,source=hyperspectral/requirements-hyperspectral.txt,target=/tmp/requirements-hyperspectral.txt \
+    pip install --no-cache-dir -r /tmp/requirements-hyperspectral.txt
+
+RUN groupadd --gid ${USER_GID} appuser \
+    && useradd --uid ${USER_UID} --gid ${USER_GID} --create-home --shell /bin/bash appuser \
+    && mkdir -p /data/output/hyperspectral \
+    && chown -R appuser:appuser /app /data
+
+COPY --chown=appuser:appuser hyperspectral/src/hyperspectral /app/hyperspectral
+
+USER appuser
+
+CMD ["sleep", "infinity"]
+
+FROM runtime AS test
+USER root
+RUN --mount=type=bind,source=hyperspectral/requirements-hyperspectral-test.txt,target=/tmp/requirements-hyperspectral-test.txt \
+    pip install --no-cache-dir -r /tmp/requirements-hyperspectral-test.txt
+USER appuser
+COPY --chown=appuser:appuser hyperspectral/test /app/test
+COPY --chown=appuser:appuser hyperspectral/scripts /app/scripts
+COPY --chown=appuser:appuser hyperspectral/pytest.ini /app/pytest.ini
+CMD ["sleep", "infinity"]

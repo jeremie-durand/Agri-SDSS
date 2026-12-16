@@ -216,6 +216,47 @@ services:
           memory: 2g
           cpus: "2.0"
 
+  hyperspectral:
+    build:
+      context: .
+      dockerfile: hyperspectral/Dockerfile.hyperspectral
+      target: test
+      args:
+        USER_GID: ${USER_GID:-1000}
+        USER_UID: ${USER_UID:-1000}
+    command: ["sleep", "infinity"]
+    environment:
+      - POSTGRES_USER=${DB_USER:-agri_sdss}
+      - POSTGRES_PASS=${DB_PASS}
+      - POSTGRES_DBNAME=${POSTGRES_DBNAME:-agri_sdss}
+      - POSTGRES_HOST=${POSTGRES_HOST}
+      - POSTGRES_PORT=${POSTGRES_PORT}
+      - EARTHDATA_USERNAME=${EARTHDATA_USERNAME:-}
+      - EARTHDATA_PASSWORD=${EARTHDATA_PASSWORD:-}
+    working_dir: /app
+    volumes:
+      - ./data/output/hyperspectral:/data/output/hyperspectral
+      - ./hyperspectral/src/hyperspectral:/app/hyperspectral
+      - ./hyperspectral/test:/app/test
+      - ./hyperspectral/scripts:/app/scripts
+    depends_on:
+      database:
+        condition: service_healthy
+    restart: on-failure
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f 'sleep infinity' > /dev/null"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 6g
+          cpus: "2.0"
+
   stac-api:
     build:
       context: .
