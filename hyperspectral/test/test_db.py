@@ -1,14 +1,18 @@
 from unittest.mock import MagicMock, patch
 
+import geopandas as gpd
 import pytest
 from hyperspectral.db import (
     UnknownTableError,
     make_engine,
+    publish_residue,
     read_parcels,
     require_table,
+    validate_residue_table_name,
     validate_table_name,
 )
 from hyperspectral.settings import DatabaseSettings
+from shapely.geometry import box
 
 
 @pytest.mark.unit
@@ -65,3 +69,63 @@ def test_parcels_are_read_with_result_column_names() -> None:
     assert "ST_Transform(geometry, 4326) AS geometry" in query
     assert read_postgis.call_args.kwargs["geom_col"] == "geometry"
     assert read_postgis.call_args.kwargs["crs"] == 4326
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "name",
+    ["bdppad_residue", "som_field_boundaries", "emit_residue_", "emit_x"],
+)
+def test_residue_table_name_needs_the_emit_residue_prefix(name: str) -> None:
+    with pytest.raises(ValueError, match="emit_residue_"):
+        validate_residue_table_name(name)
+
+
+@pytest.fixture
+def results() -> gpd.GeoDataFrame:
+    return gpd.GeoDataFrame(
+        {"idanpar": [7, 9], "cai_mean": [0.4, 0.8]},
+        geometry=[box(0, 0, 1, 1), box(1, 0, 2, 1)],
+        crs=4326,
+        index=[5, 6],
+    )
+
+
+@pytest.mark.mocked
+def test_publication_replaces_the_table_and_keys_it_by_gid(
+    results: gpd.GeoDataFrame,
+) -> None:
+    engine = MagicMock()
+    connection = engine.begin.return_value.__enter__.return_value
+
+    with patch.object(gpd.GeoDataFrame, "to_postgis", autospec=True) as to_postgis:
+        publish_residue(results, "emit_residue_2025_spring", engine)
+
+    written, name, target = to_postgis.call_args.args
+    assert (name, target) == ("emit_residue_2025_spring", connection)
+    assert to_postgis.call_args.kwargs == {
+        "schema": "public",
+        "if_exists": "replace",
+        "index": False,
+    }
+    assert list(written.columns) == ["gid", "idanpar", "cai_mean", "geometry"]
+    assert written["gid"].tolist() == [1, 2]
+    assert written["idanpar"].tolist() == [7, 9]
+    statement = str(connection.execute.call_args.args[0])
+    assert statement == (
+        "ALTER TABLE public.emit_residue_2025_spring ADD PRIMARY KEY (gid)"
+    )
+    assert "gid" not in results.columns
+
+
+@pytest.mark.mocked
+@pytest.mark.parametrize("name", ["bdppad_demo_an_2024", "emit_residue_x; DROP"])
+def test_publication_refuses_a_name_outside_the_prefix(
+    results: gpd.GeoDataFrame, name: str
+) -> None:
+    engine = MagicMock()
+
+    with pytest.raises(ValueError):
+        publish_residue(results, name, engine)
+
+    engine.begin.assert_not_called()

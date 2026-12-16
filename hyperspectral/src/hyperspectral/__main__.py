@@ -6,16 +6,29 @@ import sys
 from collections.abc import Sequence
 from datetime import date
 
-from hyperspectral.db import UnknownTableError
+import psycopg
+from hyperspectral.db import (
+    PARCEL_SCHEMA,
+    UnknownTableError,
+    make_engine,
+    publish_residue,
+)
 from hyperspectral.emit_search import (
     BARE_SOIL_MONTHS,
     EarthdataLoginError,
     MissingCredentialsError,
 )
 from hyperspectral.parcel_stats import DEFAULT_INNER_BUFFER_M, DEFAULT_MIN_PIXELS
-from hyperspectral.residue_job import DEFAULT_MAX_CLOUD, ResidueRequest, compute_residue
+from hyperspectral.residue_job import (
+    DEFAULT_MAX_CLOUD,
+    ResidueRequest,
+    ResidueResult,
+    compute_residue,
+)
 from hyperspectral.scene_analysis import AnalysisSettings
 from hyperspectral.unmixing import DEFAULT_ENDMEMBERS, MAX_LABEL_ANGLE_RAD
+from sqlalchemy import Engine
+from sqlalchemy.exc import SQLAlchemyError
 
 # Under `python -m`, __name__ is "__main__"; name the package logger instead.
 logger = logging.getLogger("hyperspectral")
@@ -88,6 +101,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Spectral angle above which an endmember is unknown, in radians "
         "(default: %(default)s)",
     )
+    residue.add_argument(
+        "--publish",
+        action="store_true",
+        help="Also replace the PostGIS table public.<output-name> with the "
+        "results, after the GeoParquet file is written",
+    )
     return parser
 
 
@@ -108,6 +127,26 @@ def request_from_args(args: argparse.Namespace) -> ResidueRequest:
     )
 
 
+def publish(result: ResidueResult, name: str) -> bool:
+    """Replace the residue table; log and return False when it fails.
+
+    A missing database password or a database error fails only the
+    publication: the GeoParquet file is already written.
+    """
+    engine: Engine | None = None
+    try:
+        engine = make_engine()
+        publish_residue(result.frame, name, engine)
+    except (ValueError, SQLAlchemyError, psycopg.Error) as exc:
+        logger.error("Publication of %s.%s failed: %s", PARCEL_SCHEMA, name, exc)
+        return False
+    finally:
+        if engine is not None:
+            engine.dispose()
+    logger.info("Published %d rows to %s.%s", len(result.frame), PARCEL_SCHEMA, name)
+    return True
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run a command; return the process exit code."""
     args = build_parser().parse_args(argv)
@@ -125,6 +164,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         logger.error("Residue run failed: %s", exc)
         return EXIT_FAILURE
     logger.info("Wrote %d rows to %s", len(result.frame), result.path)
+    if args.publish and not publish(result, args.output_name):
+        return EXIT_FAILURE
     return 0
 
 

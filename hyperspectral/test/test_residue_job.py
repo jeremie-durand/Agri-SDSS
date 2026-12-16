@@ -21,7 +21,6 @@ from hyperspectral.residue_job import (
     RESULT_COLUMNS,
     ResidueRequest,
     compute_residue,
-    validate_output_name,
     validate_request,
 )
 from hyperspectral.scene_analysis import (
@@ -112,15 +111,6 @@ def request(**overrides: object) -> ResidueRequest:
         "end": date(2025, 5, 31),
     }
     return ResidueRequest(**{**values, **overrides})  # type: ignore[arg-type]
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(
-    "name", ["bdppad_residue", "som_field_boundaries", "emit_residue_", "emit_x"]
-)
-def test_output_name_needs_the_emit_residue_prefix(name: str) -> None:
-    with pytest.raises(ValueError, match="emit_residue_"):
-        validate_output_name(name)
 
 
 @pytest.mark.mocked

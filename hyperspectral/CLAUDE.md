@@ -31,7 +31,8 @@ so Python edits are live without a rebuild.
   download is several GB and a run takes minutes.
 - **Keep the service portless.** Compose gives it no `ports:` and no
   `expose:`, because it serves nothing; its results are GeoParquet files
-  under `/data/output/hyperspectral`.
+  under `/data/output/hyperspectral`, and with `--publish` a
+  `public.emit_residue_*` table that vector-api serves.
 - **Keep the image separate from gis-pipeline.** earthaccess (through
   python-cmr) needs `python-dateutil<3`, while gis-pipeline pins
   `python-dateutil==4.0.0`, and the wheels here bundle GDAL instead of
@@ -42,6 +43,6 @@ so Python edits are live without a rebuild.
 - **Check credentials before any network call**, and keep their values out
   of logs and errors: an error names the missing variable, not its value.
 - **Name outputs `emit_residue_*`**, outside the `bdppad` prefix, so a
-  later PostGIS publication can neither replace a platform table nor fall
+  PostGIS publication can neither replace a platform table nor fall
   under process-api's rule that every `public.bdppad*` table is a parcel
   table.

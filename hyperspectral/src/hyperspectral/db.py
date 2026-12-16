@@ -1,15 +1,17 @@
-"""Database access: read a BDPPAD parcel table as the `DB_USER` role."""
+"""Database access as the `DB_USER` role: read parcels, publish residue results."""
 
 import re
 
 import geopandas as gpd
 from hyperspectral.settings import DatabaseSettings
-from sqlalchemy import Engine, create_engine, inspect
+from sqlalchemy import Engine, create_engine, inspect, text
 from sqlalchemy.engine import URL
 
 PARCEL_SCHEMA = "public"
 PARCEL_SRID = 4326
 TABLE_NAME_PATTERN = re.compile(r"[a-z_][a-z0-9_]{0,62}")
+RESIDUE_TABLE_PREFIX = "emit_residue_"
+RESIDUE_KEY = "gid"
 PARCEL_COLUMNS: dict[str, str] = {
     "idanpar": "idanpar",
     "idpar": "idpar",
@@ -33,6 +35,24 @@ def validate_table_name(name: str) -> str:
         raise ValueError(
             f"Table name {name!r} must be lowercase letters, digits and _ "
             "(at most 63 characters, not starting with a digit)"
+        )
+    return name
+
+
+def validate_residue_table_name(name: str) -> str:
+    """Return a residue output name, or raise ValueError.
+
+    The `emit_residue_` prefix keeps a publication from replacing a platform
+    table, and keeps it outside the `bdppad` prefix that process-api treats
+    as parcel tables.
+
+    Raises:
+        ValueError: The name is not a plain identifier or lacks the prefix.
+    """
+    validate_table_name(name)
+    if not name.startswith(RESIDUE_TABLE_PREFIX) or name == RESIDUE_TABLE_PREFIX:
+        raise ValueError(
+            f"Output name {name!r} must start with {RESIDUE_TABLE_PREFIX!r}"
         )
     return name
 
@@ -84,3 +104,28 @@ def read_parcels(engine: Engine, table: str) -> gpd.GeoDataFrame:
         f"FROM {PARCEL_SCHEMA}.{table}"
     )
     return gpd.read_postgis(query, engine, geom_col="geometry", crs=PARCEL_SRID)
+
+
+def publish_residue(frame: gpd.GeoDataFrame, name: str, engine: Engine) -> None:
+    """Replace `public.<name>` with the per-parcel results, keyed by `gid`.
+
+    The drop, the write and the primary key run in one transaction, so a
+    failure leaves the previous table in place.
+
+    Raises:
+        ValueError: The name is not a plain identifier or lacks the
+            `emit_residue_` prefix.
+        sqlalchemy.exc.SQLAlchemyError: The database refused the table or key.
+        psycopg.Error: The row copy failed (geopandas writes rows with COPY
+            on the driver cursor, which SQLAlchemy does not wrap).
+    """
+    validate_residue_table_name(name)
+    table = frame.reset_index(drop=True)
+    table.insert(0, RESIDUE_KEY, range(1, len(table) + 1))
+    with engine.begin() as connection:
+        table.to_postgis(
+            name, connection, schema=PARCEL_SCHEMA, if_exists="replace", index=False
+        )
+        connection.execute(
+            text(f"ALTER TABLE {PARCEL_SCHEMA}.{name} ADD PRIMARY KEY ({RESIDUE_KEY})")
+        )

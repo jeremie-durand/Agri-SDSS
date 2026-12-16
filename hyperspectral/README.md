@@ -4,9 +4,8 @@ Batch service that analyses hyperspectral satellite scenes for the
 Agri-SDSS parcels. It finds NASA EMIT L2A surface reflectance granules over
 the BDPPAD parcels, estimates crop residue cover per parcel with basic
 (absorption indices, Spectral Feature Fitting) and advanced (MNF, VCA,
-unmixing, matched filter) methods, and writes the results to GeoParquet.
-Publishing them to PostGIS, where vector-api would serve them, is left to a
-follow-up change.
+unmixing, matched filter) methods, and writes the results to GeoParquet. On
+request it also publishes them to PostGIS, where vector-api serves them.
 
 Operators and researchers run it by hand. It serves no HTTP route and
 publishes no port: the container sleeps (`sleep infinity`) and does work only
@@ -62,9 +61,9 @@ window of about 650 × 920 cells × 248 bands (0.6 GB in memory).
 
 `residue` estimates crop residue cover for every parcel of a BDPPAD table
 covered by a usable EMIT scene, and writes one row per parcel and scene to
-`/data/output/hyperspectral/<output-name>.parquet`. It only reads the
-database. The output name, the Earthdata credentials and the parcel table
-are checked before any download.
+`/data/output/hyperspectral/<output-name>.parquet`. Without `--publish` it
+only reads the database. The output name, the Earthdata credentials and the
+parcel table are checked before any download.
 
 The example uses the 2024 demo parcels (spring 2025 residue comes from the
 2024 crops; see [the data catalog](../docs/data/CATALOG.md)). Load them once
@@ -92,6 +91,7 @@ docker compose exec hyperspectral python -m hyperspectral residue \
 | `--min-pixels` | `3` | Fewest valid non-green pixels to keep a parcel |
 | `--endmembers` | `6` | Endmembers extracted by VCA per scene, 2 to 30 |
 | `--max-angle` | `0.15` | Spectral angle (rad) above which an endmember is labelled unknown |
+| `--publish` | off | Also replace the PostGIS table `public.<output-name>` with the results |
 
 Each row holds the parcel identifiers and polygon, the declared main crop
 (`crop`, `crop_share`, `crop_year`), the granule and acquisition time,
@@ -102,6 +102,27 @@ report: scenes found, used and skipped (with the reason), then one line per
 scene used with the parcels kept and excluded by reason
 (`empty_after_buffer`, `outside_grid`, `too_few_pixels`, `masked`) and
 their total, which equals the parcel count, and the rows kept.
+
+### Publishing to PostGIS
+
+With `--publish`, the command replaces `public.<output-name>` with the rows
+of the run, after the GeoParquet file is written. The table is written as
+`DB_USER`, gets a `gid` primary key, and holds only the latest run, even
+when that run found no usable scene and wrote no row. A
+database failure exits with an error that names the table and leaves the
+GeoParquet file in place. The `emit_residue_` prefix keeps the table outside
+the `bdppad*` tables that process-api searches as parcels.
+
+```bash
+docker compose exec hyperspectral python -m hyperspectral residue \
+    --parcel-table bdppad_demo_an_2024 \
+    --output-name emit_residue_2025_spring \
+    --start 2025-04-01 --end 2025-05-31 --publish
+```
+
+vector-api lists the table under `/postgis/collections` as
+`public.<output-name>`; if it is missing, run
+`docker compose restart vector-api home`.
 
 ## Notebook
 

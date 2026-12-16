@@ -14,7 +14,7 @@ from pathlib import Path
 
 import geopandas as gpd
 import pandas as pd
-from hyperspectral.db import make_engine, read_parcels, validate_table_name
+from hyperspectral.db import make_engine, read_parcels, validate_residue_table_name
 from hyperspectral.emit_reader import BBox, read_window
 from hyperspectral.emit_search import (
     BARE_SOIL_MONTHS,
@@ -41,7 +41,6 @@ from sqlalchemy import Engine
 
 logger = logging.getLogger(__name__)
 
-OUTPUT_PREFIX = "emit_residue_"
 DEFAULT_MAX_CLOUD = 30.0
 # VCA needs n_endmembers - 1 MNF components, at most the ~244 bands kept, or
 # it fails after the download; 30 is well above the tuning sweep (3 to 8).
@@ -133,22 +132,6 @@ class ResidueResult:
     report: RunReport
 
 
-def validate_output_name(name: str) -> str:
-    """Return the output name, or raise ValueError.
-
-    The `emit_residue_` prefix keeps a later publication from replacing a
-    platform table, and keeps it outside the `bdppad` prefix that
-    process-api treats as parcel tables.
-
-    Raises:
-        ValueError: The name is not a plain identifier or lacks the prefix.
-    """
-    validate_table_name(name)
-    if not name.startswith(OUTPUT_PREFIX) or name == OUTPUT_PREFIX:
-        raise ValueError(f"Output name {name!r} must start with {OUTPUT_PREFIX!r}")
-    return name
-
-
 def validate_request(request: ResidueRequest) -> None:
     """Reject options that would fail only after a download.
 
@@ -156,7 +139,7 @@ def validate_request(request: ResidueRequest) -> None:
         ValueError: Invalid output name, dates, buffer, pixel minimum,
             endmember count or angle threshold.
     """
-    validate_output_name(request.output_name)
+    validate_residue_table_name(request.output_name)
     if request.start > request.end:
         raise ValueError(f"Start date {request.start} is after {request.end}")
     if request.inner_buffer_m < 0:
