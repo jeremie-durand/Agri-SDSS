@@ -19,12 +19,6 @@ from shapely.geometry import box
 DEFAULT_INNER_BUFFER_M = 30.0
 DEFAULT_MIN_PIXELS = 3
 NO_PARCEL = -1
-EXCLUSION_REASONS: tuple[str, ...] = (
-    "empty_after_buffer",
-    "outside_grid",
-    "too_few_pixels",
-    "masked",
-)
 
 
 @dataclass

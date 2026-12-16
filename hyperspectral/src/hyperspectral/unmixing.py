@@ -242,26 +242,6 @@ def spectral_angle(spectra: np.ndarray, references: np.ndarray) -> np.ndarray:
     return by_pixel_block(spectra, angles)
 
 
-def class_angle(cube: np.ndarray, library: ReferenceLibrary, name: str) -> np.ndarray:
-    """Smallest angle from each pixel to the references of one class.
-
-    Thresholding this map gives the SAM class maps (for example residue at
-    0.1, 0.3 and 0.5 rad).
-
-    Args:
-        cube: Reflectance, shape (..., bands), on the library's bands.
-        library: Reference spectra.
-        name: Class whose references are compared, one of `CLASSES`.
-
-    Returns:
-        Shape (...); NaN for a pixel with any NaN band.
-
-    Raises:
-        ValueError: The library has no spectrum of that class.
-    """
-    return spectral_angle(cube, library.of_class(name)).min(axis=-1)
-
-
 @dataclass
 class EndmemberLabels:
     """Library labels of a scene's endmembers.

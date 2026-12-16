@@ -3,7 +3,6 @@ import pytest
 from hyperspectral.reference_library import ReferenceLibrary
 from hyperspectral.unmixing import (
     UNKNOWN,
-    class_angle,
     fcls,
     label_endmembers,
     mnf,
@@ -168,17 +167,6 @@ def test_scene_without_residue_endmember_is_reported(
     assert "no endmember labelled residue" in labels.report()[-1]
     with pytest.raises(ValueError, match="residue"):
         residue_fraction(fractions, labels)
-
-
-@pytest.mark.unit
-def test_class_angle_map_thresholds_residue_pixels(
-    mixture_cube: np.ndarray, library: ReferenceLibrary
-) -> None:
-    angles = class_angle(mixture_cube, library, "residue")
-
-    assert angles.shape == mixture_cube.shape[:2]
-    assert np.all(angles[:10, :10] < 0.1)
-    assert np.all(angles[:10, 20:30] > 0.1)
 
 
 @pytest.mark.unit

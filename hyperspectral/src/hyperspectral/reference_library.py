@@ -36,17 +36,6 @@ class ReferenceLibrary:
     classes: list[str]
     wavelengths: np.ndarray
 
-    def of_class(self, name: str) -> np.ndarray:
-        """Return the spectra of one class, shape (spectra, bands).
-
-        Raises:
-            ValueError: The library has no spectrum of that class.
-        """
-        rows = [i for i, cls in enumerate(self.classes) if cls == name]
-        if not rows:
-            raise ValueError(f"No reference spectrum of class {name!r}")
-        return self.spectra[rows]
-
 
 def densify(
     source_nm: np.ndarray,

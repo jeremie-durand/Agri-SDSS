@@ -6,6 +6,7 @@ from hyperspectral.indices import cai
 from hyperspectral.reference_library import (
     CLASSES,
     LIBRARY_CSV,
+    RESIDUE,
     densify,
     load_reference_library,
     resample_gaussian,
@@ -41,9 +42,11 @@ def test_residue_references_show_the_cellulose_absorption(
     library_nm: np.ndarray,
 ) -> None:
     library = load_reference_library(library_nm[library_nm < 2420])
-    residue_cai = cai(library.of_class("residue"), library.wavelengths)
-    soil_cai = cai(library.of_class("soil"), library.wavelengths)
+    classes = np.array(library.classes)
+    residue_cai = cai(library.spectra[classes == RESIDUE], library.wavelengths)
+    soil_cai = cai(library.spectra[classes == "soil"], library.wavelengths)
 
+    assert residue_cai.size and soil_cai.size
     assert (residue_cai > 0).all()
     assert (soil_cai < 0).all()
 
@@ -52,14 +55,6 @@ def test_residue_references_show_the_cellulose_absorption(
 def test_band_missing_from_the_library_raises(library_nm: np.ndarray) -> None:
     with pytest.raises(ValueError, match="No library band"):
         load_reference_library(np.array([library_nm[0], library_nm[0] + 3.0]))
-
-
-@pytest.mark.unit
-def test_unknown_class_raises(library_nm: np.ndarray) -> None:
-    library = load_reference_library(library_nm[:5])
-
-    with pytest.raises(ValueError, match="water"):
-        library.of_class("water")
 
 
 @pytest.mark.unit
