@@ -760,6 +760,26 @@ def test_unexpected_error_is_generic_and_logged_in_english(
 
 
 @pytest.mark.unit
+def test_process_description_states_both_limits() -> None:
+    area_km2 = f"{LidarFlowpathProcessor.MAX_FIELD_AREA_KM2:g} km²"
+    cells_millions = LidarFlowpathProcessor.MAX_GRID_CELLS / 1e6
+    grid_km2 = (
+        LidarFlowpathProcessor.MAX_GRID_CELLS
+        * LidarFlowpathProcessor.RESOLUTION_M**2
+        / 1e6
+    )
+    english = PROCESS_METADATA["description"]["en"]
+    french = PROCESS_METADATA["description"]["fr"]
+    margin = PROCESS_METADATA["inputs"]["upstream_margin_m"]["description"]
+
+    assert f"field polygon may cover up to {area_km2}" in english
+    assert f"{cells_millions:.1f} million cells" in english
+    assert f"polygone du champ peut couvrir jusqu'à {area_km2}" in french
+    assert f"{cells_millions:.1f}".replace(".", ",") + " millions" in french
+    assert f"<= {grid_km2:g} km²" in margin
+
+
+@pytest.mark.unit
 def test_square_field_at_area_limit_fits_the_grid_limit(
     processor: LidarFlowpathProcessor,
 ) -> None:

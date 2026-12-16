@@ -23,9 +23,10 @@ PROCESS_METADATA: dict[str, Any] = {
             "capped at 300 m). The result also gives the field's mean slope and "
             "LS mean, median, 90th percentile and maximum, optional per-zone "
             "statistics, the parameters used and the MRNF sheets read. It does "
-            "not compute runoff volumes or soil loss. Fields up to 5 km² "
-            "(bounding box). Prefer asynchronous execution "
-            "(Prefer: respond-async)."
+            "not compute runoff volumes or soil loss. The field polygon may "
+            "cover up to 5 km², and its bounding box, widened by the upstream "
+            "margin, up to 5.5 million cells at 2 m. Prefer asynchronous "
+            "execution (Prefer: respond-async)."
         ),
         "fr": (
             "Cartographie les chemins d'écoulement de l'eau dans un champ à "
@@ -39,9 +40,10 @@ PROCESS_METADATA: dict[str, Any] = {
             "aussi la pente moyenne du champ et la moyenne, la médiane, le 90e "
             "percentile et le maximum du LS, des statistiques par zone en "
             "option, les paramètres utilisés et les feuillets MRNF lus. Ne "
-            "calcule ni volume de ruissellement ni perte de sol. Champs jusqu'à "
-            "5 km² (emprise). Privilégier l'exécution asynchrone "
-            "(Prefer: respond-async)."
+            "calcule ni volume de ruissellement ni perte de sol. Le polygone du "
+            "champ peut couvrir jusqu'à 5 km², et son emprise, élargie de la "
+            "marge en amont, jusqu'à 5,5 millions de cellules à 2 m. "
+            "Privilégier l'exécution asynchrone (Prefer: respond-async)."
         ),
     },
     "keywords": [
@@ -109,7 +111,10 @@ PROCESS_METADATA: dict[str, Any] = {
             "title": "Upstream margin (m)",
             "description": (
                 "Distance added around the field's bounding box so flow coming "
-                "from upslope is counted (0 to 1000, default 300)."
+                "from upslope is counted (0 to 1000, default 300). The widened "
+                "box may cover up to 5.5 million cells at 2 m: "
+                "(W + 2 x margin) x (H + 2 x margin) <= 22 km², with W and H the "
+                "sides of the field's bounding box in EPSG:32198."
             ),
             "schema": {
                 "type": "integer",
