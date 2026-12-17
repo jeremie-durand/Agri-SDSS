@@ -4,17 +4,21 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import duckdb
 import fiona
 import geopandas as gpd
 import pandas as pd
 import pytest
 from gis_pipeline.core.config import Config
+from gis_pipeline.core.exceptions import VectorProcessingError
 from gis_pipeline.core.utils import harmonize_name
 from gis_pipeline.modules.processing.geoprocessing import (
     FIELD_ID_MAP_PATH,
     GeoprocessingVector,
+    _process_non_spatial_table,
     _process_spatial_table,
     geoprocessing_vector_data,
+    get_gee_field_ids,
     get_gee_gid_map,
     load_field_id_to_gid,
 )
@@ -711,16 +715,21 @@ def test_read_csv_as_gdf_reads_sidecar_prj(tmp_path):
     assert gdf.crs.to_epsg() == 2154
 
 
-def test_read_csv_as_gdf_warns_when_crs_assumed(tmp_path):
+@pytest.mark.unit
+def test_read_csv_as_gdf_warns_when_crs_assumed(tmp_path: Path) -> None:
     """Falling back to EPSG:4326 must be logged, not silent."""
     csv_path = tmp_path / "unknown_source.csv"
     pd.DataFrame({"lon": [2.0], "lat": [3.0]}).to_csv(csv_path, index=False)
 
-    with patch("gis_pipeline.modules.processing.geoprocessing.logger") as mock_logger:
+    with capture_logs() as logs:
         gdf = GeoprocessingVector._read_csv_as_gdf(vector_file=csv_path)
 
     assert gdf.crs.to_epsg() == 4326
-    assert mock_logger.warning.called, "assumed CRS must emit a warning"
+    assumed = [log for log in logs if log["event"] == "csv_crs_assumed"]
+    assert [(log["file"], log["crs"]) for log in assumed] == [
+        ("unknown_source.csv", "EPSG:4326")
+    ]
+    assert ".prj" in assumed[0]["hint"]
 
 
 # ------------------------------------------
@@ -743,8 +752,8 @@ def test_validate_vector_data_success(gdf_polygon_fixture):
 
         # Logging is informative and no warnings/errors are raised
         call_args = [c[0][0] for c in mock_logger.info.call_args_list]
-        assert "Validating input data for vector processing..." in call_args
-        assert "Input GeoDataFrame passed validation." in call_args
+        assert "vector_validation_started" in call_args
+        assert "vector_validation_passed" in call_args
         mock_logger.error.assert_not_called()
         mock_logger.warning.assert_not_called()
 
@@ -1515,41 +1524,69 @@ def test_convert_vector_files_to_gdf_large_file_list(temp_vector_files):
 # ------------------------------------------
 
 
-@pytest.mark.unit
 class TestGetGeeFieldIds:
-    def test_returns_set_of_ints_from_parquet(self):
-        from gis_pipeline.modules.processing.geoprocessing import get_gee_field_ids
+    @pytest.mark.unit
+    def test_returns_set_of_ints_from_parquet(self, tmp_path: Path) -> None:
+        """FIELD_IDs of every BareSoil Parquet file are read as distinct ints."""
+        pd.DataFrame({"FIELD_ID": [1.0, 2.0, 2.0]}).to_parquet(
+            tmp_path / "BareSoil_TOPCLI_2023.parquet"
+        )
+        pd.DataFrame({"FIELD_ID": [3.0]}).to_parquet(
+            tmp_path / "BareSoil_TOPCLI_2024.parquet"
+        )
+        pd.DataFrame({"FIELD_ID": [99.0]}).to_parquet(tmp_path / "other.parquet")
 
-        mock_con = MagicMock()
-        mock_con.execute.return_value.fetchall.return_value = [(1,), (2,), (3,)]
+        assert get_gee_field_ids(str(tmp_path)) == {1, 2, 3}
 
-        with patch(
-            "glob.glob", return_value=["/data/duckdb/BareSoil_TOPCLI_2023.parquet"]
-        ):
-            with patch("duckdb.connect", return_value=mock_con):
-                result = get_gee_field_ids("/data/duckdb")
-
-        assert result == {1, 2, 3}
-        mock_con.close.assert_called_once()
-
-    def test_returns_empty_set_when_no_parquet_files(self):
-        from gis_pipeline.modules.processing.geoprocessing import get_gee_field_ids
-
-        with patch("glob.glob", return_value=[]):
-            result = get_gee_field_ids("/data/duckdb")
+    @pytest.mark.unit
+    def test_returns_empty_set_when_no_parquet_files(self, tmp_path: Path) -> None:
+        """No BareSoil file logs gee_flags_no_parquet and flags nothing."""
+        with capture_logs() as logs:
+            result = get_gee_field_ids(str(tmp_path))
 
         assert result == set()
+        assert [log["event"] for log in logs] == ["gee_flags_no_parquet"]
 
-    def test_returns_empty_set_on_duckdb_error(self):
-        from gis_pipeline.modules.processing.geoprocessing import get_gee_field_ids
+    @pytest.mark.mocked
+    def test_returns_empty_set_on_duckdb_error(self, tmp_path: Path) -> None:
+        """A failing connection is logged and flags nothing."""
+        (tmp_path / "BareSoil_TOPCLI_2023.parquet").touch()
 
-        with patch(
-            "glob.glob", return_value=["/data/duckdb/BareSoil_TOPCLI_2023.parquet"]
+        with (
+            patch(
+                "gis_pipeline.modules.processing.geoprocessing.duckdb.connect",
+                side_effect=duckdb.Error("DuckDB error"),
+            ),
+            capture_logs() as logs,
         ):
-            with patch("duckdb.connect", side_effect=Exception("DuckDB error")):
-                result = get_gee_field_ids("/data/duckdb")
+            result = get_gee_field_ids(str(tmp_path))
 
         assert result == set()
+        assert logs[-1]["event"] == "gee_field_ids_query_failed"
+        assert logs[-1]["error"] == "DuckDB error"
+
+    @pytest.mark.mocked
+    def test_closes_the_connection_when_the_query_raises(self, tmp_path: Path) -> None:
+        """An unreadable Parquet file still closes the DuckDB connection."""
+        (tmp_path / "BareSoil_TOPCLI_2023.parquet").write_bytes(b"not parquet")
+        opened: list[duckdb.DuckDBPyConnection] = []
+        real_connect = duckdb.connect
+
+        def spy_connect() -> duckdb.DuckDBPyConnection:
+            con = real_connect()
+            opened.append(con)
+            return con
+
+        with patch(
+            "gis_pipeline.modules.processing.geoprocessing.duckdb.connect",
+            side_effect=spy_connect,
+        ):
+            result = get_gee_field_ids(str(tmp_path))
+
+        assert result == set()
+        assert len(opened) == 1
+        with pytest.raises(duckdb.ConnectionException):
+            opened[0].execute("SELECT 1")
 
 
 @pytest.mark.unit
@@ -1724,15 +1761,20 @@ def test_refresh_gee_geoparquet_triggers_materialize(tmp_path, monkeypatch):
     )
     (tmp_path / "som_field_boundaries.parquet").write_bytes(b"placeholder")
 
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.PostGISManager"
-    ) as mock_pg, patch(
-        "gis_pipeline.modules.processing.geoprocessing.gpd.read_postgis"
-    ) as mock_read_postgis, patch(
-        "gis_pipeline.modules.processing.geoprocessing.DuckDBManager.save_gdf_to_geoparquet"
-    ), patch(
-        "gis_pipeline.modules.processing.geoprocessing.trigger_materialize_and_notify"
-    ) as mock_trigger:
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.PostGISManager"
+        ) as mock_pg,
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.gpd.read_postgis"
+        ) as mock_read_postgis,
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.DuckDBManager.save_gdf_to_geoparquet"
+        ),
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.trigger_materialize_and_notify"
+        ) as mock_trigger,
+    ):
         mock_read_postgis.return_value = gpd.GeoDataFrame(
             {"gid": [1], "geometry": [Point(0, 0)]}, crs="EPSG:4326"
         )
@@ -1753,13 +1795,17 @@ def test_process_spatial_table_triggers_materialize_after_parquet_write():
         gdf=gdf, target_crs="EPSG:4326", collection_id="test"
     )
 
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.PostGISManager"
-    ) as mock_pg, patch(
-        "gis_pipeline.modules.processing.geoprocessing.DuckDBManager.save_gdf_to_geoparquet"
-    ), patch(
-        "gis_pipeline.modules.processing.geoprocessing.trigger_materialize_and_notify"
-    ) as mock_trigger:
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.PostGISManager"
+        ) as mock_pg,
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.DuckDBManager.save_gdf_to_geoparquet"
+        ),
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.trigger_materialize_and_notify"
+        ) as mock_trigger,
+    ):
         mock_pg.return_value.__enter__.return_value.insert_table_data.return_value = (
             None
         )
@@ -1779,11 +1825,14 @@ def test_process_spatial_table_does_not_trigger_when_write_parquet_false():
         gdf=gdf, target_crs="EPSG:4326", collection_id="test"
     )
 
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.PostGISManager"
-    ) as mock_pg, patch(
-        "gis_pipeline.modules.processing.geoprocessing.trigger_materialize_and_notify"
-    ) as mock_trigger:
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.PostGISManager"
+        ) as mock_pg,
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.trigger_materialize_and_notify"
+        ) as mock_trigger,
+    ):
         mock_pg.return_value.__enter__.return_value.insert_table_data.return_value = (
             None
         )
@@ -1809,11 +1858,14 @@ def test_process_spatial_table_stages_chunk_under_dot_chunks_directory(
         gdf=gdf, target_crs="EPSG:4326", collection_id="test"
     )
 
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.PostGISManager"
-    ) as mock_pg, patch(
-        "gis_pipeline.modules.processing.geoprocessing.trigger_materialize_and_notify"
-    ) as mock_trigger:
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.PostGISManager"
+        ) as mock_pg,
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.trigger_materialize_and_notify"
+        ) as mock_trigger,
+    ):
         mock_pg.return_value.__enter__.return_value.insert_table_data.return_value = (
             None
         )
@@ -1839,11 +1891,14 @@ def test_process_spatial_table_writes_final_path_and_triggers_when_not_chunked(
         gdf=gdf, target_crs="EPSG:4326", collection_id="test"
     )
 
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.PostGISManager"
-    ) as mock_pg, patch(
-        "gis_pipeline.modules.processing.geoprocessing.trigger_materialize_and_notify"
-    ) as mock_trigger:
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.PostGISManager"
+        ) as mock_pg,
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.trigger_materialize_and_notify"
+        ) as mock_trigger,
+    ):
         mock_pg.return_value.__enter__.return_value.insert_table_data.return_value = (
             None
         )
@@ -1896,10 +1951,13 @@ def test_process_spatial_table_splits_large_features_in_both_stores(
     )
     seen: dict[str, Any] = {}
 
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.PostGISManager"
-    ) as mock_pg, patch(
-        "gis_pipeline.modules.processing.geoprocessing.trigger_materialize_and_notify"
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.PostGISManager"
+        ) as mock_pg,
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.trigger_materialize_and_notify"
+        ),
     ):
         mock_pg.return_value.__enter__.return_value.insert_table_data.side_effect = (
             _insert_assigning_gids(seen)
@@ -1944,11 +2002,15 @@ def test_process_spatial_table_logs_large_features_of_a_chunk(
         gdf=layer, target_crs="EPSG:4326", collection_id="test"
     )
 
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.PostGISManager"
-    ) as mock_pg, patch(
-        "gis_pipeline.modules.processing.geoprocessing.trigger_materialize_and_notify"
-    ), capture_logs() as logs:
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.PostGISManager"
+        ) as mock_pg,
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.trigger_materialize_and_notify"
+        ),
+        capture_logs() as logs,
+    ):
         mock_pg.return_value.__enter__.return_value.insert_table_data.side_effect = (
             _insert_assigning_gids({})
         )
@@ -2121,3 +2183,368 @@ def test_clean_geometries_can_be_disabled():
     processor.clean_geometries_gdf(is_fix_invalid=False)
 
     assert not processor.gdf.geometry.iloc[0].is_valid
+
+
+# ------------------------------------------
+# Pins of the vector-side branches split into helpers
+# ------------------------------------------
+
+
+@pytest.mark.unit
+def test_validate_vector_data_geodataframe_without_geometry_column_becomes_dataframe() -> (
+    None
+):
+    """A GeoDataFrame whose geometry is not named geometry is kept as a plain table."""
+    gdf = (
+        gpd.GeoDataFrame({"attr": [1, 2]}, geometry=[Point(0, 0), Point(1, 1)])
+        .rename_geometry("geom")
+        .set_index(pd.Index([5, 7]))
+    )
+    processor = _vector(gdf)
+
+    processor.validate_vector_data()
+
+    assert type(processor.gdf) is pd.DataFrame
+    assert list(processor.gdf.columns) == ["attr", "geom"]
+    assert processor.gdf.index.equals(pd.RangeIndex(2))
+
+
+@pytest.mark.unit
+def test_harmonize_gdf_casts_expected_types_and_ignores_unknown_columns() -> None:
+    """expected_types casts the listed columns that exist and skips the others."""
+    gdf = gpd.GeoDataFrame(
+        {"value": [1, 2]}, geometry=[Point(0, 0), Point(1, 1)], crs="EPSG:4326"
+    )
+    processor = _vector(gdf)
+
+    processor.harmonize_gdf(expected_types={"value": "float64", "missing": "int64"})
+
+    assert processor.gdf["value"].dtype == "float64"
+    assert "missing" not in processor.gdf.columns
+
+
+@pytest.mark.unit
+def test_clean_geometries_gdf_rejects_a_plain_dataframe() -> None:
+    """A frame without geometry stops cleaning with a ValueError."""
+    processor = _vector(pd.DataFrame({"a": [1]}))
+
+    with pytest.raises(ValueError, match="valid GeoDataFrame"):
+        processor.clean_geometries_gdf()
+
+
+@pytest.mark.unit
+def test_clean_geometries_gdf_keeps_overlapping_polygons() -> None:
+    """Overlapping polygons are reported and kept."""
+    gdf = gpd.GeoDataFrame(
+        {"a": [1, 2]},
+        geometry=[Point(0, 0).buffer(1), Point(1, 0).buffer(1)],
+        crs="EPSG:4326",
+    )
+    processor = _vector(gdf)
+
+    with capture_logs() as logs:
+        processor.clean_geometries_gdf(is_check_overlaps=True)
+
+    assert len(processor.gdf) == 2
+    detected = [log for log in logs if log["event"] == "overlapping_polygons_detected"]
+    assert [log["pairs"] for log in detected] == [[(0, 1), (1, 0)]]
+
+
+@pytest.mark.unit
+def test_convert_vector_files_to_gdf_reads_a_spatial_csv(tmp_path: Path) -> None:
+    """A spatial CSV gives one points frame named after its harmonized stem."""
+    csv_path = tmp_path / "Sites Terrain.csv"
+    pd.DataFrame({"lon": [1.0, 2.0], "lat": [3.0, 4.0], "v": [5, 6]}).to_csv(
+        csv_path, index=False
+    )
+
+    result = GeoprocessingVector.convert_vector_files_to_gdf([csv_path])
+
+    assert [name for name, _ in result] == [
+        harmonize_name("Sites Terrain", _GDF_PATTERN, _MAX)
+    ]
+    gdf = result[0][1]
+    assert list(gdf.geometry.x) == [1.0, 2.0]
+    assert list(gdf["v"]) == [5, 6]
+
+
+@pytest.mark.mocked
+def test_process_spatial_table_empty_result_skips_both_stores() -> None:
+    """A layer left empty after cleaning writes neither PostGIS nor GeoParquet."""
+    gdf = gpd.GeoDataFrame({"a": [1]}, geometry=[None], crs="EPSG:4326")
+    processor = _vector(gdf)
+
+    with (
+        patch("gis_pipeline.modules.processing.geoprocessing.PostGISManager") as pg,
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.DuckDBManager.save_gdf_to_geoparquet"
+        ) as save,
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.trigger_materialize_and_notify"
+        ) as trigger,
+        capture_logs() as logs,
+    ):
+        result = _process_spatial_table(table="t", processor=processor)
+
+    assert result is None
+    assert {
+        "event": "empty_layer_skipped",
+        "table": "t",
+        "log_level": "warning",
+    } in logs
+    pg.assert_not_called()
+    save.assert_not_called()
+    trigger.assert_not_called()
+
+
+@pytest.mark.mocked
+def test_process_spatial_table_calls_steps_and_stores_in_order() -> None:
+    """The steps run in the documented order, then PostGIS, GeoParquet, trigger."""
+    processor = _vector(_point_gdf())
+    calls: list[str] = []
+    steps = (
+        "validate_vector_data",
+        "harmonize_gdf",
+        "clean_geometries_gdf",
+        "harmonize_crs_gdf",
+        "split_large_geometries_gdf",
+    )
+    for step in steps:
+        setattr(processor, step, lambda *a, _s=step, **k: calls.append(_s))
+
+    with (
+        patch("gis_pipeline.modules.processing.geoprocessing.PostGISManager") as pg,
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.DuckDBManager.save_gdf_to_geoparquet",
+            side_effect=lambda **k: calls.append("parquet"),
+        ),
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.trigger_materialize_and_notify",
+            side_effect=lambda t: calls.append("trigger"),
+        ),
+    ):
+        pg.return_value.__enter__.return_value.insert_table_data.side_effect = (
+            lambda **k: calls.append("postgis")
+        )
+        result = _process_spatial_table(
+            table="t", processor=processor, override_method="append", gid_offset=7
+        )
+
+    assert calls == [*steps, "postgis", "parquet", "trigger"]
+    assert result is processor.gdf
+    insert = pg.return_value.__enter__.return_value.insert_table_data
+    assert insert.call_args.kwargs == {
+        "gdf": processor.gdf,
+        "table_name": "t",
+        "override_method": "append",
+        "gid_offset": 7,
+    }
+
+
+@pytest.mark.mocked
+def test_process_non_spatial_table_writes_postgis_then_parquet() -> None:
+    """A non-spatial table is renamed, inserted, then exported to Parquet."""
+    processor = _vector(pd.DataFrame({"Nom Site": ["a"]}))
+    calls: list[str] = []
+
+    with (
+        patch("gis_pipeline.modules.processing.geoprocessing.PostGISManager") as pg,
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.DuckDBManager.save_df_to_parquet",
+            side_effect=lambda **k: calls.append("parquet"),
+        ) as save,
+    ):
+        pg.return_value.__enter__.return_value.insert_table_data.side_effect = (
+            lambda **k: calls.append("postgis")
+        )
+        result = _process_non_spatial_table("plain", processor)
+
+    assert calls == ["postgis", "parquet"]
+    assert list(result.columns) == ["nom_site"]
+    pg.return_value.__enter__.return_value.insert_table_data.assert_called_once_with(
+        gdf=result, table_name="plain"
+    )
+    save.assert_called_once_with(df=result, output_file_name="plain")
+
+
+@pytest.mark.mocked
+def test_process_non_spatial_table_empty_skips_both_stores() -> None:
+    """An empty non-spatial table writes nothing."""
+    processor = _vector(pd.DataFrame({"a": []}))
+
+    with (
+        patch("gis_pipeline.modules.processing.geoprocessing.PostGISManager") as pg,
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.DuckDBManager.save_df_to_parquet"
+        ) as save,
+    ):
+        result = _process_non_spatial_table("plain", processor)
+
+    assert result is None
+    pg.assert_not_called()
+    save.assert_not_called()
+
+
+@pytest.mark.unit
+def test_geoprocessing_vector_data_empty_list_raises() -> None:
+    """An empty gdf_list is a VectorProcessingError."""
+    with pytest.raises(VectorProcessingError, match="non-empty list"):
+        geoprocessing_vector_data(gdf_list=[], collection_id="c")
+
+
+@pytest.mark.mocked
+@pytest.mark.parametrize(
+    ("error", "expected_message"),
+    [(RuntimeError("boom"), "boom"), (VectorProcessingError("as is"), "as is")],
+    ids=["wrapped", "re-raised"],
+)
+def test_geoprocessing_vector_data_table_error_raises_vector_processing_error(
+    error: Exception, expected_message: str
+) -> None:
+    """A table error stops the batch as a VectorProcessingError."""
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing._process_spatial_table",
+            side_effect=error,
+        ),
+        pytest.raises(VectorProcessingError, match=expected_message) as raised,
+    ):
+        geoprocessing_vector_data(gdf_list=[("t", _point_gdf())], collection_id="c")
+
+    if isinstance(error, VectorProcessingError):
+        assert raised.value is error
+    else:
+        assert raised.value.__cause__ is error
+
+
+@pytest.mark.mocked
+def test_geoprocessing_vector_data_passes_chunk_arguments_through() -> None:
+    """The insert mode, Parquet flag, offset and chunk index reach the table step."""
+    with patch(
+        "gis_pipeline.modules.processing.geoprocessing._process_spatial_table"
+    ) as spatial:
+        geoprocessing_vector_data(
+            gdf_list=[("t", _point_gdf())],
+            collection_id="c",
+            target_crs="EPSG:3857",
+            override_method="append",
+            write_parquet=False,
+            gid_offset=50_000,
+            chunk_index=3,
+        )
+
+    processor = spatial.call_args.args[1]
+    assert processor.target_crs == "EPSG:3857"
+    assert processor.collection_id == "c"
+    assert spatial.call_args.kwargs == {
+        "override_method": "append",
+        "write_parquet": False,
+        "gid_offset": 50_000,
+        "chunk_index": 3,
+    }
+
+
+@pytest.mark.unit
+def test_harmonize_gdf_logs_the_id_column_rename() -> None:
+    """An ID alias renamed to gid is logged with its source name."""
+    gdf = gpd.GeoDataFrame({"ID": [1]}, geometry=[Point(0, 0)], crs="EPSG:4326")
+    processor = _vector(gdf)
+
+    with capture_logs() as logs:
+        processor.harmonize_gdf()
+
+    assert "gid" in processor.gdf.columns
+    renamed = [log for log in logs if log["event"] == "id_column_renamed"]
+    assert [(log["column"], log["canonical"]) for log in renamed] == [("id", "gid")]
+
+
+@pytest.mark.unit
+def test_clean_geometries_logs_repair_and_drop_counts() -> None:
+    """Repair, failure and drop counts are logged as events."""
+    square = Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])
+    processor = _vector(
+        gpd.GeoDataFrame(
+            {"a": [1, 2, 3]},
+            geometry=[_bowtie(), _collapsed(), square],
+            crs="EPSG:4326",
+        )
+    )
+
+    with capture_logs() as logs:
+        processor.clean_geometries_gdf()
+
+    counts = {
+        log["event"]: log["count"]
+        for log in logs
+        if log["event"]
+        in {
+            "invalid_geometries_repairing",
+            "invalid_geometries_repaired",
+            "unrepairable_geometries_dropped",
+            "null_geometries_removed",
+        }
+    }
+    assert counts == {
+        "invalid_geometries_repairing": 2,
+        "invalid_geometries_repaired": 1,
+        "unrepairable_geometries_dropped": 1,
+        "null_geometries_removed": 1,
+    }
+    assert list(processor.gdf["a"]) == [1, 3]
+
+
+@pytest.mark.mocked
+def test_convert_vector_files_to_gdf_logs_an_unreadable_file(tmp_path: Path) -> None:
+    """An unreadable file is skipped and logged with its path and error."""
+    test_file = tmp_path / "broken.shp"
+    test_file.touch()
+
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.fiona.listlayers",
+            side_effect=OSError("cannot open"),
+        ),
+        capture_logs() as logs,
+    ):
+        result = GeoprocessingVector.convert_vector_files_to_gdf([test_file])
+
+    assert result == []
+    failed = [log for log in logs if log["event"] == "vector_file_read_failed"]
+    assert [(log["path"], log["error"]) for log in failed] == [
+        (str(test_file), "cannot open")
+    ]
+
+
+@pytest.mark.mocked
+def test_convert_vector_files_to_gdf_keeps_layers_read_before_a_failure(
+    tmp_path: Path,
+) -> None:
+    """A layer that fails keeps the layers of the same file read before it."""
+    gpkg = tmp_path / "multi.gpkg"
+    gpkg.touch()
+    first = _point_gdf()
+
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.fiona.listlayers",
+            return_value=["one", "two", "three"],
+        ),
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.is_ingested_layer",
+            return_value=True,
+        ),
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.gpd.read_file",
+            side_effect=[first, OSError("bad layer"), _point_gdf()],
+        ) as read_file,
+        capture_logs() as logs,
+    ):
+        result = GeoprocessingVector.convert_vector_files_to_gdf([gpkg])
+
+    assert [name for name, _ in result] == [
+        harmonize_name("multi_one", _GDF_PATTERN, _MAX)
+    ]
+    assert result[0][1] is first
+    assert read_file.call_count == 2
+    failed = [log for log in logs if log["event"] == "vector_file_read_failed"]
+    assert [log["error"] for log in failed] == ["bad layer"]

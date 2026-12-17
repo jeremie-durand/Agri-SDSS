@@ -1,7 +1,9 @@
-import glob
+"""Vector and raster processing: validation, harmonization, storage and COGs."""
+
 import subprocess
 import time
 import unicodedata
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Optional
 
@@ -54,6 +56,9 @@ logger = structlog.get_logger()
 
 # Assumed when a coordinate CSV declares no CRS by any other means.
 DEFAULT_CSV_CRS = "EPSG:4326"
+CSV_CRS_ASSUMED_HINT = (
+    "add a sidecar .prj next to the CSV or a CSVDataRegistryForSourceCRS entry"
+)
 
 POLYGONAL_TYPES: tuple[str, ...] = ("Polygon", "MultiPolygon")
 # Each halving at least halves the cut extent, so this bounds the recursion
@@ -98,19 +103,46 @@ def _halve(geom: BaseGeometry, depth: int = 0) -> list[BaseGeometry]:
     return pieces
 
 
+def _large_polygon_mask(geometries: gpd.GeoSeries) -> tuple[np.ndarray, np.ndarray]:
+    """Return each feature's vertex count and the mask of polygons above the cap.
+
+    Args:
+        geometries: The layer's geometry column.
+
+    Returns:
+        The vertex counts, and True for each Polygon or MultiPolygon above
+        SPLIT_MAX_VERTICES.
+    """
+    vertex_counts = shapely.get_num_coordinates(geometries.values)
+    large = geometries.geom_type.isin(POLYGONAL_TYPES).to_numpy() & (
+        vertex_counts > SPLIT_MAX_VERTICES
+    )
+    return vertex_counts, large
+
+
 class GeoprocessingVector:
+    """Validate, harmonize and clean one vector layer before it is stored."""
+
     def __init__(
         self,
-        gdf: gpd.GeoDataFrame,
-        target_crs: str,
+        gdf: gpd.GeoDataFrame | pd.DataFrame,
+        target_crs: int | str,
         collection_id: str,
-    ):
+    ) -> None:
+        """Hold the layer and its target settings.
+
+        Args:
+            gdf: The layer to process; a plain DataFrame for a non-spatial table.
+            target_crs: CRS the layer is reprojected to: an EPSG code, or a
+                CRS string.
+            collection_id: ID of the collection the layer belongs to.
+        """
         self.gdf = gdf
         self.target_crs = target_crs
         self.collection_id = collection_id
 
     @staticmethod
-    def _repair_geometry(geom):
+    def _repair_geometry(geom: BaseGeometry | None) -> BaseGeometry | None:
         """Return a valid geometry of the same dimension, or None if unrepairable.
 
         make_valid resolves self-intersections without discarding area the way
@@ -153,9 +185,10 @@ class GeoprocessingVector:
             A list of tuples, each containing the indices of overlapping polygons.
 
         Notes:
-            This function serves also as an example of how to implement additional geometry checks.
+            This function serves also as an example of how to implement
+            additional geometry checks.
         """
-        logger.info("Finding overlapping polygons in the GeoDataFrame...")
+        logger.info("overlap_check_started")
 
         poly_gdf = self.gdf[self.gdf.geom_type.isin(["Polygon", "MultiPolygon"])]
         if poly_gdf.empty:
@@ -166,7 +199,7 @@ class GeoprocessingVector:
         original_indices = poly_reset["index"].tolist()
 
         sindex = poly_reset.sindex
-        overlaps = []
+        overlaps: list[tuple[int, int]] = []
 
         for reset_idx, geometry in poly_reset[geometry_column].items():
             # Use spatial index for candidates
@@ -183,12 +216,13 @@ class GeoprocessingVector:
 
         return overlaps
 
-    def _rename_gdf_columns(self):
+    def _rename_gdf_columns(self) -> None:
+        """Normalize column names and rename the aliases of ColumnMappings.
+
+        Names are stripped of accents, lowercased, and spaces and hyphens become
+        underscores; a known alias then takes its canonical name.
         """
-        This function normalizes column names to lowercase, replaces spaces and hyphens with underscores,
-        and applies specific renaming based on the ColumnMappings enumeration.
-        """
-        logger.info("Renaming GeoDataFrame columns based on ColumnMappings...")
+        logger.info("column_rename_started")
 
         self.gdf.columns = [
             unicodedata.normalize("NFKD", col).encode("ascii", "ignore").decode("ascii")
@@ -198,37 +232,28 @@ class GeoprocessingVector:
         self.gdf.columns = self.gdf.columns.str.replace(" ", "_", regex=False)
         self.gdf.columns = self.gdf.columns.str.replace("-", "_", regex=False)
 
-        rename_map: dict = {}
+        rename_map: dict[str, str] = {}
 
         for col in list(self.gdf.columns):
             norm = col.strip().lower()
 
             mapping = ColumnMappings.find(norm)
-            if mapping:
-                new_name = mapping.value.canonical
-            else:
-                new_name = norm
+            new_name = mapping.value.canonical if mapping else norm
 
             if new_name != col:
                 rename_map[col] = new_name
 
         if rename_map:
             self.gdf = self.gdf.rename(columns=rename_map)
-            # Log each column rename with emphasis on ID columns
             for old_col, new_col in rename_map.items():
                 if new_col == "gid":
-                    logger.info(
-                        f"Automatically renamed ID column '{old_col}' to '{new_col}'"
-                    )
+                    logger.info("id_column_renamed", column=old_col, canonical=new_col)
                 else:
-                    logger.debug(f"Renamed column '{old_col}' to '{new_col}'")
+                    logger.debug("column_renamed", column=old_col, canonical=new_col)
 
-    def _handle_null_values_in_attributes(self):
-        """
-        Handle null values in GeoDataFrame attributes based on AttributeNullValues.
-        This function replaces any values in the GeoDataFrame that match the defined null value representations with actual nulls (None).
-        """
-        mapping: dict = {}
+    def _handle_null_values_in_attributes(self) -> None:
+        """Replace the null tokens of AttributeNullValues with None."""
+        mapping: dict[str | None, None] = {}
         for member in AttributeNullValues:
             value = member.value
             if isinstance(value, str) or value is None:
@@ -264,7 +289,9 @@ class GeoprocessingVector:
             try:
                 return CRS.from_wkt(prj_path.read_text().strip()).to_string(), False
             except (CRSError, OSError) as exc:
-                logger.warning("Unreadable sidecar .prj for %s: %s", vector_file, exc)
+                logger.warning(
+                    "csv_prj_unreadable", path=str(vector_file), error=str(exc)
+                )
 
         return DEFAULT_CSV_CRS, True
 
@@ -272,99 +299,74 @@ class GeoprocessingVector:
     def _read_csv_as_gdf(
         vector_file: Path, source_crs: str | None = None
     ) -> gpd.GeoDataFrame:
-        """
-        Read a spatial CSV file and return a GeoDataFrame.
+        """Read a spatial CSV file and return a GeoDataFrame of points.
 
-        This function:
-        - Tries to read the CSV with UTF-8, falls back to Latin-1 if decoding fails.
-        - Normalizes column names to lowercase.
-        - Detects coordinate columns (x/y or lon/lat) using ColumnMappings.
-        - Looks up CRS from CSVDataRegistryForSourceCRS if available.
+        Coordinate columns are found among the ColumnMappings aliases and the
+        CRS by _resolve_csv_source_crs; an assumed CRS is logged.
 
         Args:
             vector_file: Path to the CSV file.
+            source_crs: Explicit source CRS, if known.
 
         Returns:
             A GeoDataFrame constructed from the CSV.
+
+        Raises:
+            ValueError: When the CSV has no longitude or no latitude column.
         """
         try:
             df = read_csv_file(vector_file=vector_file)
-
-            # Normalize column names
             df.columns = df.columns.str.lower()
 
-            # Identify coordinate columns
             x_col = ColumnMappings.LONGITUDE.value.all_names() & set(df.columns)
             y_col = ColumnMappings.LATITUDE.value.all_names() & set(df.columns)
 
-            # Determine the source CRS: explicit > registry > sidecar .prj > assumed
             resolved_crs, was_assumed = GeoprocessingVector._resolve_csv_source_crs(
                 vector_file, source_crs
             )
             if was_assumed:
                 logger.warning(
-                    "No source CRS for %s; assuming %s. Coordinates in any other "
-                    "reference system will be silently misplaced. Supply a sidecar "
-                    ".prj or register the dataset to remove this assumption.",
-                    vector_file.name,
-                    resolved_crs,
+                    "csv_crs_assumed",
+                    file=vector_file.name,
+                    crs=resolved_crs,
+                    hint=CSV_CRS_ASSUMED_HINT,
                 )
 
-            # Validate geometry columns
             if not x_col or not y_col:
                 raise ValueError(
                     f"CSV file does not contain valid geometry columns: {vector_file}"
                 )
 
-            # Create GeoDataFrame
-            gdf = gpd.GeoDataFrame(
+            return gpd.GeoDataFrame(
                 df,
                 geometry=gpd.points_from_xy(df[list(x_col)[0]], df[list(y_col)[0]]),
                 crs=resolved_crs,
             )
-            return gdf
 
         except Exception as e:
-            logger.error(f"Failed to read CSV {vector_file}: {e}")
+            logger.error("csv_read_failed", path=str(vector_file), error=str(e))
             raise
 
-    def validate_vector_data(self):
-        """Validate the input GeoDataFrame or regular DataFrame for vector data processing."""
-        logger.info("Validating input data for vector processing...")
+    def _accept_non_spatial_input(self) -> None:
+        """Accept a plain DataFrame as a non-spatial table; reject anything else.
 
-        # --- CASE 1: Non-spatial pandas DataFrame ---
-        if not isinstance(self.gdf, gpd.GeoDataFrame):
+        Raises:
+            ValueError: When the input is not a DataFrame.
+        """
+        if not isinstance(self.gdf, pd.DataFrame):
+            error_msg = "Input must be a GeoDataFrame or a pandas DataFrame."
+            handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
 
-            if isinstance(self.gdf, pd.DataFrame):
-                logger.info(
-                    "Input is a regular DataFrame. Skipping geometry/CRS checks."
-                )
+        logger.info("non_spatial_input_detected")
+        self.gdf = self.gdf.reset_index(drop=True)
+        logger.info("vector_validation_passed", kind="dataframe")
 
-                # No geometry → Just reset index and accept
-                self.gdf = self.gdf.reset_index(drop=True)
-                logger.info("Input DataFrame passed validation.")
-                return
-            else:
-                error_msg = "Input must be a GeoDataFrame or a pandas DataFrame."
-                handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
+    def _validate_crs(self) -> None:
+        """Require a readable CRS with an EPSG code on the GeoDataFrame.
 
-        # --- CASE 2: GeoDataFrame present ---
-        logger.info("Input is a GeoDataFrame. Checking geometry and CRS...")
-
-        # If GeoDataFrame but geometry missing
-        if not hasattr(self.gdf, "geometry") or "geometry" not in self.gdf.columns:
-            logger.warning(
-                "GeoDataFrame has no geometry column. Treating as non-spatial table."
-            )
-            self.gdf = pd.DataFrame(self.gdf).reset_index(drop=True)
-            return
-
-        # Empty GeoDataFrame
-        if self.gdf.empty:
-            logger.warning("GeoDataFrame is empty. Proceeding with empty dataset.")
-            return
-
-        # CRS checks
+        Raises:
+            ValueError: When the CRS is missing, unreadable or has no EPSG code.
+        """
         if self.gdf.crs is None:
             error_msg = "GeoDataFrame must have a CRS before processing."
             handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
@@ -379,34 +381,72 @@ class GeoprocessingVector:
             error_msg = "GeoDataFrame CRS is invalid or not EPSG compatible."
             handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
 
-        # Final cleanup
+    def validate_vector_data(self) -> None:
+        """Validate the input GeoDataFrame or plain DataFrame and reset its index.
+
+        A GeoDataFrame with no column named geometry becomes a plain DataFrame,
+        and an empty GeoDataFrame passes as is.
+
+        Raises:
+            ValueError: When the input is not a DataFrame, or its CRS is missing,
+                unreadable or has no EPSG code.
+        """
+        logger.info("vector_validation_started")
+
+        if not isinstance(self.gdf, gpd.GeoDataFrame):
+            self._accept_non_spatial_input()
+            return
+
+        logger.info("geodataframe_checks_started")
+
+        if not hasattr(self.gdf, "geometry") or "geometry" not in self.gdf.columns:
+            logger.warning("geometry_column_missing")
+            self.gdf = pd.DataFrame(self.gdf).reset_index(drop=True)
+            return
+
+        if self.gdf.empty:
+            logger.warning("empty_geodataframe")
+            return
+
+        self._validate_crs()
+
         self.gdf = self.gdf.reset_index(drop=True)
-        logger.info("Input GeoDataFrame passed validation.")
+        logger.info("vector_validation_passed", kind="geodataframe")
+
+    def _cast_expected_types(self, expected_types: Mapping[str, object]) -> None:
+        """Cast each listed column that the frame holds to its expected type.
+
+        Args:
+            expected_types: Column name to a pandas dtype.
+        """
+        for col, typ in expected_types.items():
+            if col in self.gdf.columns:
+                self.gdf[col] = self.gdf[col].astype(typ)
 
     def harmonize_gdf(
         self,
-        expected_types: dict = None,
+        expected_types: Mapping[str, object] | None = None,
         drop_duplicates: bool = True,
         drop_null_geoms: bool = True,
         rename_columns: bool = True,
-    ) -> gpd.GeoDataFrame:
-        """Harmonise a GeoDataFrame using different methods.
+    ) -> None:
+        """Harmonise a GeoDataFrame in place.
+
+        Duplicates and null geometries are dropped first, then columns are
+        renamed, null tokens become None and the expected types are cast.
 
         Args:
             expected_types: Optional mapping of column names to expected types.
             drop_duplicates: Whether to drop duplicate rows. Default is True.
-            drop_null_geoms: Whether to drop rows with null geometries. Default is True.
-            rename_columns: Whether to rename columns to a standard format. Default is True.
+            drop_null_geoms: Whether to drop rows with null geometries. Default
+                is True.
+            rename_columns: Whether to rename columns to a standard format.
+                Default is True.
 
-        Notes:
-            This function performs several harmonization steps:
-            - Renaming columns based on a mapping
-            - Removing duplicates
-            - Dropping rows with null geometries
-            - Handling null values in attributes
-            - Casting columns to expected types if provided
+        Raises:
+            AttributeError: When the input has no active geometry column.
         """
-        logger.info("Starting GeoDataFrame harmonization process...")
+        logger.info("harmonization_started")
 
         if any(
             [
@@ -417,7 +457,6 @@ class GeoprocessingVector:
             error_msg = "Input must be a valid GeoDataFrame with a geometry column."
             handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
 
-        # Remove duplicate rows
         if drop_duplicates:
             self.gdf = self.gdf.drop_duplicates()
 
@@ -425,20 +464,15 @@ class GeoprocessingVector:
         if drop_null_geoms and self.gdf.geometry.isnull().any():
             self.gdf = self.gdf[~self.gdf.geometry.isnull()].copy()
 
-        # Rename columns based on mapping
         if rename_columns:
             self._rename_gdf_columns()
 
-        # Handle null values in attributes
         self._handle_null_values_in_attributes()
 
-        # Cast columns to expected types if provided
         if expected_types:
-            for col, typ in expected_types.items():
-                if col in self.gdf.columns:
-                    self.gdf[col] = self.gdf[col].astype(typ)
+            self._cast_expected_types(expected_types)
 
-        logger.info("GeoDataFrame harmonization completed.")
+        logger.info("harmonization_completed")
 
     def _split_geometry(self, geom: BaseGeometry) -> list[BaseGeometry]:
         """Split one polygonal geometry, keeping the source's geometry type.
@@ -446,6 +480,12 @@ class GeoprocessingVector:
         A Polygon source gives one Polygon per part of each piece; a
         MultiPolygon source gives one MultiPolygon per piece. Pieces that are
         not valid go through the same repair as clean_geometries_gdf.
+
+        Args:
+            geom: The Polygon or MultiPolygon to split.
+
+        Returns:
+            The pieces; empty when no piece survives the repair.
         """
         pieces: list[BaseGeometry] = []
         for piece in _halve(geom):
@@ -459,6 +499,107 @@ class GeoprocessingVector:
             elif parts:
                 pieces.append(MultiPolygon(parts))
         return pieces
+
+    @staticmethod
+    def _log_unsplit_features(
+        gdf: gpd.GeoDataFrame,
+        table: str,
+        large: np.ndarray,
+        vertex_counts: np.ndarray,
+        gid_offset: int,
+        reason: str,
+    ) -> None:
+        """Log feature_not_split for each large feature of a layer left whole.
+
+        Args:
+            gdf: The layer; its gid column is read from a shallow copy.
+            table: Target table name.
+            large: Mask of the features above SPLIT_MAX_VERTICES.
+            vertex_counts: Vertex count of each feature.
+            gid_offset: Added to the gids so a logged id is the stored gid.
+            reason: chunked or column_conflict.
+        """
+        feature_ids = (
+            GIDValidator._ensure_gid_column(gdf.copy(deep=False))["gid"].to_numpy()
+            + gid_offset
+        )
+        for feature_id, vertices in zip(
+            feature_ids[large], vertex_counts[large], strict=True
+        ):
+            logger.warning(
+                "feature_not_split",
+                table=table,
+                feature=int(feature_id),
+                vertices=int(vertices),
+                reason=reason,
+            )
+
+    def _split_feature(
+        self, geom: BaseGeometry, table: str, source_gid: int, vertices: int
+    ) -> list[BaseGeometry]:
+        """Split one large feature and log feature_split, and any leftover piece.
+
+        Args:
+            geom: The feature's geometry.
+            table: Target table name.
+            source_gid: The gid the feature would have had.
+            vertices: The feature's vertex count.
+
+        Returns:
+            The pieces, or [geom] when the split gave none.
+        """
+        feature_pieces = self._split_geometry(geom) or [geom]
+        logger.info(
+            "feature_split",
+            table=table,
+            source_gid=int(source_gid),
+            vertices=int(vertices),
+            parts=len(feature_pieces),
+        )
+        largest_piece = max(
+            (shapely.get_num_coordinates(piece) for piece in feature_pieces),
+            default=0,
+        )
+        if largest_piece > SPLIT_MAX_VERTICES:
+            logger.warning(
+                "feature_split_incomplete",
+                table=table,
+                source_gid=int(source_gid),
+                largest_piece_vertices=int(largest_piece),
+                max_vertices=SPLIT_MAX_VERTICES,
+            )
+        return feature_pieces
+
+    @staticmethod
+    def _explode_pieces(
+        gdf: gpd.GeoDataFrame,
+        geometry_column: str,
+        source_gids: np.ndarray,
+        pieces: list[list[BaseGeometry | None]],
+    ) -> gpd.GeoDataFrame:
+        """Give each piece its own row, with the attributes of its feature.
+
+        Args:
+            gdf: The layer before the split, with its gid column.
+            geometry_column: Name of the geometry column.
+            source_gids: The gid of each feature, stored as split_source_gid.
+            pieces: The pieces of each feature, in row order.
+
+        Returns:
+            One row per piece, numbered by split_part, on a fresh RangeIndex and
+            without gid.
+        """
+        attributes = pd.DataFrame(gdf.drop(columns=[geometry_column, "gid"]))
+        attributes[SPLIT_SOURCE_GID_COLUMN] = source_gids
+        attributes["__pieces__"] = pieces
+        exploded = attributes.explode("__pieces__")
+        exploded[SPLIT_PART_COLUMN] = exploded.groupby(level=0).cumcount() + 1
+        exploded = exploded.reset_index(drop=True)
+        piece_geometries = exploded.pop("__pieces__")
+        exploded[geometry_column] = gpd.GeoSeries(
+            piece_geometries.tolist(), index=exploded.index, crs=gdf.crs
+        )
+        return gpd.GeoDataFrame(exploded, geometry=geometry_column, crs=gdf.crs)
 
     def split_large_geometries_gdf(
         self, table: str, split: bool = True, gid_offset: int = 0
@@ -484,89 +625,76 @@ class GeoprocessingVector:
         """
         gdf = self.gdf
         geometries = gdf.geometry
-        vertex_counts = shapely.get_num_coordinates(geometries.values)
-        large = geometries.geom_type.isin(POLYGONAL_TYPES).to_numpy() & (
-            vertex_counts > SPLIT_MAX_VERTICES
-        )
+        vertex_counts, large = _large_polygon_mask(geometries)
         if not large.any():
             return gdf
 
         conflict = {SPLIT_SOURCE_GID_COLUMN, SPLIT_PART_COLUMN} & set(gdf.columns)
         if not split or conflict:
             reason = "chunked" if not split else "column_conflict"
-            feature_ids = (
-                GIDValidator._ensure_gid_column(gdf.copy(deep=False))["gid"].to_numpy()
-                + gid_offset
+            self._log_unsplit_features(
+                gdf, table, large, vertex_counts, gid_offset, reason
             )
-            for feature_id, vertices in zip(
-                feature_ids[large], vertex_counts[large], strict=True
-            ):
-                logger.warning(
-                    "feature_not_split",
-                    table=table,
-                    feature=int(feature_id),
-                    vertices=int(vertices),
-                    reason=reason,
-                )
             return gdf
 
         source_gids = (
             GIDValidator._ensure_gid_column(gdf)["gid"].to_numpy() + gid_offset
         )
-        geometry_column = geometries.name
-        pieces: list[list[BaseGeometry | None]] = []
-        for geom, is_large, source_gid, vertices in zip(
-            geometries, large, source_gids, vertex_counts, strict=True
-        ):
-            if not is_large:
-                pieces.append([geom])
-                continue
-            feature_pieces = self._split_geometry(geom) or [geom]
-            logger.info(
-                "feature_split",
-                table=table,
-                source_gid=int(source_gid),
-                vertices=int(vertices),
-                parts=len(feature_pieces),
+        pieces: list[list[BaseGeometry | None]] = [
+            self._split_feature(geom, table, gid, vertices) if is_large else [geom]
+            for geom, is_large, gid, vertices in zip(
+                geometries, large, source_gids, vertex_counts, strict=True
             )
-            largest_piece = max(
-                (shapely.get_num_coordinates(piece) for piece in feature_pieces),
-                default=0,
-            )
-            if largest_piece > SPLIT_MAX_VERTICES:
-                logger.warning(
-                    "feature_split_incomplete",
-                    table=table,
-                    source_gid=int(source_gid),
-                    largest_piece_vertices=int(largest_piece),
-                    max_vertices=SPLIT_MAX_VERTICES,
-                )
-            pieces.append(feature_pieces)
-
-        attributes = pd.DataFrame(gdf.drop(columns=[geometry_column, "gid"]))
-        attributes[SPLIT_SOURCE_GID_COLUMN] = source_gids
-        attributes["__pieces__"] = pieces
-        exploded = attributes.explode("__pieces__")
-        exploded[SPLIT_PART_COLUMN] = exploded.groupby(level=0).cumcount() + 1
-        exploded = exploded.reset_index(drop=True)
-        piece_geometries = exploded.pop("__pieces__")
-        exploded[geometry_column] = gpd.GeoSeries(
-            piece_geometries.tolist(), index=exploded.index, crs=gdf.crs
-        )
-        self.gdf = gpd.GeoDataFrame(exploded, geometry=geometry_column, crs=gdf.crs)
+        ]
+        self.gdf = self._explode_pieces(gdf, geometries.name, source_gids, pieces)
         return self.gdf
+
+    def _repair_invalid_geometries(self, geometry_column: str) -> None:
+        """Repair the invalid geometries in place; unrepairable ones become None.
+
+        Args:
+            geometry_column: Name of the geometry column.
+
+        Raises:
+            ValueError: When the frame has no column of that name.
+        """
+        if geometry_column not in self.gdf.columns:
+            error_msg = f"GeoDataFrame must contain a geometry column named '{geometry_column}'."
+            handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
+
+        geometries = self.gdf[geometry_column]
+        invalid_mask = geometries.notna() & ~geometries.is_valid
+        invalid_count = int(invalid_mask.sum())
+
+        if not invalid_count:
+            logger.info("no_invalid_geometries")
+            return
+
+        logger.info("invalid_geometries_repairing", count=invalid_count)
+        self.gdf.loc[invalid_mask, geometry_column] = self.gdf.loc[
+            invalid_mask, geometry_column
+        ].apply(self._repair_geometry)
+
+        unrepaired = int(self.gdf.loc[invalid_mask, geometry_column].isna().sum())
+        logger.info("invalid_geometries_repaired", count=invalid_count - unrepaired)
+        if unrepaired:
+            logger.warning("unrepairable_geometries_dropped", count=unrepaired)
 
     def clean_geometries_gdf(
         self,
         is_fix_invalid: bool = True,
         is_check_overlaps: bool = False,
-    ) -> gpd.GeoDataFrame:
+    ) -> None:
         """Clean geometries in a GeoDataFrame.
 
         Args:
-            is_fix_invalid: Whether to attempt to fix invalid geometries. Default is True.
-            is_check_overlaps: Whether to check for overlapping polygons. Default is False.
+            is_fix_invalid: Whether to attempt to fix invalid geometries.
+                Default is True.
+            is_check_overlaps: Whether to check for overlapping polygons.
+                Default is False.
 
+        Raises:
+            ValueError: When the input is not a GeoDataFrame.
 
         Notes:
             This function performs the following cleaning steps:
@@ -574,7 +702,7 @@ class GeoprocessingVector:
             - Removing geometries that are still invalid after fixing
             - Checking for overlaps in polygons if applicable
         """
-        logger.info("Starting geometry cleaning process...")
+        logger.info("geometry_cleaning_started")
 
         if not isinstance(self.gdf, gpd.GeoDataFrame):
             error_msg = "Input must be a valid GeoDataFrame with a geometry column."
@@ -582,67 +710,37 @@ class GeoprocessingVector:
 
         geometry_column = self.gdf.geometry.name
 
-        # Fix invalid geometries if requested
         if is_fix_invalid:
-            if geometry_column not in self.gdf.columns:
-                error_msg = f"GeoDataFrame must contain a geometry column named '{geometry_column}'."
-                handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
+            self._repair_invalid_geometries(geometry_column)
 
-            geometries = self.gdf[geometry_column]
-            invalid_mask = geometries.notna() & ~geometries.is_valid
-            invalid_count = int(invalid_mask.sum())
-
-            if invalid_count:
-                logger.info(f"Repairing {invalid_count} invalid geometries...")
-                self.gdf.loc[invalid_mask, geometry_column] = self.gdf.loc[
-                    invalid_mask, geometry_column
-                ].apply(self._repair_geometry)
-
-                unrepaired = int(
-                    self.gdf.loc[invalid_mask, geometry_column].isna().sum()
-                )
-                logger.info(f"Repaired {invalid_count - unrepaired} geometries.")
-                if unrepaired:
-                    logger.warning(
-                        f"{unrepaired} geometries could not be repaired and will be "
-                        "dropped."
-                    )
-            else:
-                logger.info("No invalid geometries found.")
-
-        # Remove geometries that are still invalid after fixing and listed them in a warning
-        if self.gdf[geometry_column].isnull().any():
-            logger.warning(
-                "Some geometries are still invalid after fixing. Removing them from the GeoDataFrame."
-            )
-            logger.warning(
-                f"Removing {self.gdf[geometry_column].isnull().sum()} rows with null geometries."
-            )
+        null_count = int(self.gdf[geometry_column].isnull().sum())
+        if null_count:
+            logger.warning("null_geometries_removed", count=null_count)
             self.gdf = self.gdf[self.gdf[geometry_column].notnull()]
 
         if is_check_overlaps:
-            logger.info("Checking for overlapping polygons...")
             overlaps = self._find_overlapping_polygons(geometry_column)
             if overlaps:
-                logger.warning(f"Overlapping polygons detected: {overlaps}")
+                logger.warning("overlapping_polygons_detected", pairs=overlaps)
 
-        # Other error cases for geometries can be added here, such as self-intersections, etc.
-        logger.info("Geometry cleaning process completed.")
+        logger.info("geometry_cleaning_completed")
 
-    def harmonize_crs_gdf(self) -> gpd.GeoDataFrame:
-        """Harmonise the CRS (Coordinate Reference System) of a GeoDataFrame."""
-        logger.info("Starting CRS harmonization process...")
+    def harmonize_crs_gdf(self) -> None:
+        """Reproject the GeoDataFrame to the target CRS when it differs.
+
+        Raises:
+            ValueError: When the input is not a GeoDataFrame or has no CRS.
+        """
+        logger.info("crs_harmonization_started")
 
         if not isinstance(self.gdf, gpd.GeoDataFrame):
             error_msg = "Input must be a GeoDataFrame."
             handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
 
-        # Ensure the geometry column is set to the correct CRS
         if not self.gdf.crs:
             error_msg = "GeoDataFrame must have a CRS set before harmonizing."
             handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
 
-        # Reproject the GeoDataFrame to the target CRS if it is different
         if (
             self.gdf.crs.to_string() != str(self.target_crs)
             and self.gdf.crs.to_epsg() != self.target_crs
@@ -651,7 +749,14 @@ class GeoprocessingVector:
 
     @staticmethod
     def _harmonize_name_gdf(name: str) -> str:
-        """Return a harmonized, Postgres-compatible name for a GeoDataFrame table."""
+        """Return a harmonized, Postgres-compatible name for a GeoDataFrame table.
+
+        Args:
+            name: The source name (file stem, or stem and layer).
+
+        Returns:
+            The harmonized table name.
+        """
         return harmonize_name(
             name,
             NamingPatterns.PATTERN_GDF_NAME.value,
@@ -659,19 +764,58 @@ class GeoprocessingVector:
         )
 
     @staticmethod
-    def convert_vector_files_to_gdf(vector_files: list[Path]) -> list[gpd.GeoDataFrame]:
+    def _read_vector_file(
+        vector_file: Path, tables: list[tuple[str, gpd.GeoDataFrame | pd.DataFrame]]
+    ) -> None:
+        """Append every ingested layer of one vector file, named for its table.
+
+        Each layer is appended as soon as it is read, so a layer that fails
+        keeps the layers before it in tables.
+
+        Args:
+            vector_file: A CSV or any file fiona can list layers of.
+            tables: (table name, frame) pairs, appended to in place.
+        """
+        if vector_file.suffix.lower() == ".csv":
+            gdf = GeoprocessingVector._read_csv_as_gdf(vector_file)
+            tables.append(
+                (GeoprocessingVector._harmonize_name_gdf(vector_file.stem), gdf)
+            )
+            return
+
+        layers = fiona.listlayers(vector_file)
+        for layer in layers:
+            if not is_ingested_layer(vector_file, layer):
+                continue
+            gdf = gpd.read_file(vector_file, layer=layer)
+            if len(layers) == 1:
+                gdf_name = vector_file.stem
+            else:
+                gdf_name = f"{vector_file.stem}_{layer.strip()}"
+            tables.append((GeoprocessingVector._harmonize_name_gdf(gdf_name), gdf))
+
+    @staticmethod
+    def convert_vector_files_to_gdf(
+        vector_files: list[Path],
+    ) -> list[tuple[str, gpd.GeoDataFrame | pd.DataFrame]]:
         """Convert a list of vector file paths to multiple GeoDataFrames.
+
+        A file that fails to read is logged and the rest of it skipped; the
+        layers read before the failure are kept.
 
         Args:
             vector_files: The list of vector file paths to convert.
 
         Returns:
-            The resulting GeoDataFrames.
+            (table name, frame) pairs, one per ingested layer.
+
+        Raises:
+            VectorProcessingError: When a file does not exist.
         """
-        logger.info(f"Converting {len(vector_files)} vector files to GeoDataFrame...")
+        logger.info("vector_files_converting", count=len(vector_files))
 
         try:
-            vector_data_gdf_list = []
+            vector_data_gdf_list: list[tuple[str, gpd.GeoDataFrame | pd.DataFrame]] = []
             for vector_file in vector_files:
                 with structlog.contextvars.bound_contextvars(file=vector_file.name):
                     if not vector_file.exists():
@@ -681,36 +825,13 @@ class GeoprocessingVector:
                         )
 
                 try:
-                    if vector_file.suffix.lower() == ".csv":
-                        # Special CSV file reading
-                        gdf = GeoprocessingVector._read_csv_as_gdf(vector_file)
-                        gdf_name = vector_file.stem
-                        clean_name = GeoprocessingVector._harmonize_name_gdf(
-                            name=gdf_name
-                        )
-
-                        vector_data_gdf_list.append((clean_name, gdf))
-
-                    else:
-                        layers = fiona.listlayers(vector_file)
-                        for layer in layers:
-                            if not is_ingested_layer(vector_file, layer):
-                                continue
-                            gdf = gpd.read_file(vector_file, layer=layer)
-                            if len(layers) == 1:
-                                gdf_name = vector_file.stem
-                            else:
-                                gdf_name = f"{vector_file.stem}_{layer.strip()}"
-                            clean_name = GeoprocessingVector._harmonize_name_gdf(
-                                name=gdf_name
-                            )
-                            vector_data_gdf_list.append((clean_name, gdf))
-
+                    GeoprocessingVector._read_vector_file(
+                        vector_file, vector_data_gdf_list
+                    )
                 except Exception as e:
                     logger.warning(
-                        f"Error reading vector file {vector_file}, skipping: {e}"
+                        "vector_file_read_failed", path=str(vector_file), error=str(e)
                     )
-                    continue
 
             return vector_data_gdf_list
         except VectorProcessingError:
@@ -719,9 +840,61 @@ class GeoprocessingVector:
             raise VectorProcessingError(str(e)) from e
 
 
+def _run_vector_steps(
+    table: str,
+    processor: GeoprocessingVector,
+    gid_offset: int,
+    chunk_index: int | None,
+) -> None:
+    """Run the per-table steps on the processor's frame, in the documented order.
+
+    Args:
+        table: Target table name.
+        processor: Configured GeoprocessingVector instance.
+        gid_offset: Added to generated GIDs so chunks have globally unique IDs.
+        chunk_index: Set for one chunk of a chunked layer, which stays unsplit.
+    """
+    logger.info(
+        "geodataframe_loaded",
+        table=table,
+        rows=len(processor.gdf),
+        columns=list(processor.gdf.columns),
+    )
+    processor.validate_vector_data()
+    processor.harmonize_gdf()
+    processor.clean_geometries_gdf()
+    processor.harmonize_crs_gdf()
+    processor.split_large_geometries_gdf(
+        table, split=chunk_index is None, gid_offset=gid_offset
+    )
+    logger.info("vector_table_processed", table=table)
+
+
+def _write_geoparquet(
+    table: str, processed_gdf: gpd.GeoDataFrame, chunk_index: int | None
+) -> None:
+    """Export the table to GeoParquet and, for a whole table, rebuild its .duckdb.
+
+    Args:
+        table: Target table name.
+        processed_gdf: The frame just inserted into PostGIS, gids included.
+        chunk_index: Set for one chunk: the part is staged under .chunks/ and
+            main.py fires the trigger once all chunks are combined.
+    """
+    if chunk_index is not None:
+        output_file_name = f".chunks/{table}/part{chunk_index:04d}"
+    else:
+        output_file_name = table
+    DuckDBManager.save_gdf_to_geoparquet(
+        gdf=processed_gdf, output_file_name=output_file_name
+    )
+    if chunk_index is None:
+        trigger_materialize_and_notify(table)
+
+
 def _process_spatial_table(
     table: str,
-    processor: "GeoprocessingVector",
+    processor: GeoprocessingVector,
     override_method: str = "replace",
     write_parquet: bool = True,
     gid_offset: int = 0,
@@ -732,7 +905,8 @@ def _process_spatial_table(
     Args:
         table: Target table name.
         processor: Configured GeoprocessingVector instance.
-        override_method: PostGIS insert mode — 'replace' for first/only chunk, 'append' for subsequent chunks.
+        override_method: PostGIS insert mode — 'replace' for first/only chunk,
+            'append' for subsequent chunks.
         write_parquet: Whether to export GeoParquet via DuckDB.
         gid_offset: Added to generated GIDs so chunks have globally unique IDs.
         chunk_index: If set, this call is one chunk of a larger chunked
@@ -745,25 +919,11 @@ def _process_spatial_table(
     Returns:
         Processed GeoDataFrame, or None if the result is empty.
     """
-    logger.info(
-        f"Loaded GeoDataFrame: {len(processor.gdf)} rows, columns={list(processor.gdf.columns)}"
-    )
-    processor.validate_vector_data()
-    processor.harmonize_gdf()
-    processor.clean_geometries_gdf()
-    processor.harmonize_crs_gdf()
-    processor.split_large_geometries_gdf(
-        table, split=chunk_index is None, gid_offset=gid_offset
-    )
+    _run_vector_steps(table, processor, gid_offset, chunk_index)
 
     processed_gdf = processor.gdf
-    logger.info(f"Vector data for table {table} processed successfully.")
-
     if processed_gdf is None or processed_gdf.empty:
-        logger.warning(
-            "Skipping postgis and parquet export: GeoDataFrame is empty",
-            table=table,
-        )
+        logger.warning("empty_layer_skipped", table=table)
         return None
 
     # insert_table_data() mutates processed_gdf["gid"] in place to apply
@@ -779,21 +939,13 @@ def _process_spatial_table(
         )
 
     if write_parquet:
-        if chunk_index is not None:
-            output_file_name = f".chunks/{table}/part{chunk_index:04d}"
-        else:
-            output_file_name = table
-        DuckDBManager.save_gdf_to_geoparquet(
-            gdf=processed_gdf, output_file_name=output_file_name
-        )
-        if chunk_index is None:
-            trigger_materialize_and_notify(table)
+        _write_geoparquet(table, processed_gdf, chunk_index)
     return processed_gdf
 
 
 def _process_non_spatial_table(
-    table: str, processor: "GeoprocessingVector"
-) -> gpd.GeoDataFrame | None:
+    table: str, processor: GeoprocessingVector
+) -> pd.DataFrame | None:
     """Rename columns and persist a non-spatial table to PostGIS and Parquet.
 
     Args:
@@ -804,13 +956,11 @@ def _process_non_spatial_table(
         Processed DataFrame, or None if the result is empty.
     """
     processor._rename_gdf_columns()
-    logger.info(f"Non-spatial data for table {table} processed successfully.")
+    logger.info("non_spatial_table_processed", table=table)
     processed_gdf = processor.gdf
 
     if processed_gdf is None or processed_gdf.empty:
-        logger.warning(
-            f"Skipping parquet export because GeoDataFrame is empty for table '{table}'."
-        )
+        logger.warning("empty_layer_skipped", table=table)
         return None
 
     with PostGISManager() as pg_manager:
@@ -841,7 +991,7 @@ def load_field_id_to_gid(path: Path = FIELD_ID_MAP_PATH) -> dict[int, int]:
         Mapping of FIELD_ID to gid.
     """
     df = pd.read_csv(path, usecols=["FIELD_ID", "gid"])
-    return dict(zip(df["FIELD_ID"].astype(int), df["gid"].astype(int)))
+    return dict(zip(df["FIELD_ID"].astype(int), df["gid"].astype(int), strict=True))
 
 
 def get_gee_field_ids(duckdb_data_dir: str) -> set[int]:
@@ -853,16 +1003,19 @@ def get_gee_field_ids(duckdb_data_dir: str) -> set[int]:
     Returns:
         Set of FIELD_IDs with GEE data.
     """
-    parquet_glob = str(Path(duckdb_data_dir) / "BareSoil_TOPCLI_*.parquet")
-    if not glob.glob(parquet_glob):
+    data_dir = Path(duckdb_data_dir)
+    pattern = "BareSoil_TOPCLI_*.parquet"
+    parquet_glob = str(data_dir / pattern)
+    if not any(data_dir.glob(pattern)):
         logger.warning("gee_flags_no_parquet", glob=parquet_glob)
         return set()
+    escaped_glob = parquet_glob.replace("'", "''")
     try:
-        con = duckdb.connect()
-        rows = con.execute(
-            f"SELECT DISTINCT CAST(FIELD_ID AS INTEGER) FROM read_parquet('{parquet_glob}')"
-        ).fetchall()
-        con.close()
+        with duckdb.connect() as con:
+            rows = con.execute(
+                "SELECT DISTINCT CAST(FIELD_ID AS INTEGER) "
+                f"FROM read_parquet('{escaped_glob}')"
+            ).fetchall()
         return {r[0] for r in rows}
     except Exception as exc:
         logger.warning("gee_field_ids_query_failed", error=str(exc))
@@ -945,25 +1098,66 @@ def _refresh_gee_geoparquet() -> None:
         logger.warning("gee_parquet_refresh_failed", error=str(exc))
 
 
+def _process_vector_table(
+    table: str,
+    processor: GeoprocessingVector,
+    override_method: str,
+    write_parquet: bool,
+    gid_offset: int,
+    chunk_index: int | None,
+) -> None:
+    """Route one table to the spatial or the non-spatial path.
+
+    Args:
+        table: Target table name.
+        processor: Configured GeoprocessingVector instance.
+        override_method: PostGIS insert mode, 'replace' or 'append'.
+        write_parquet: Whether to export GeoParquet via DuckDB.
+        gid_offset: Added to generated GIDs so chunks have globally unique IDs.
+        chunk_index: Passed through to _process_spatial_table.
+    """
+    geometry_cols = ColumnMappings.GEOMETRY.value.all_names() & set(
+        processor.gdf.columns
+    )
+    if geometry_cols:
+        logger.info("vector_table_spatial", table=table)
+        _process_spatial_table(
+            table,
+            processor,
+            override_method=override_method,
+            write_parquet=write_parquet,
+            gid_offset=gid_offset,
+            chunk_index=chunk_index,
+        )
+    else:
+        logger.warning("vector_table_non_spatial", table=table)
+        _process_non_spatial_table(table, processor)
+
+
 def geoprocessing_vector_data(
-    gdf_list: list[tuple[str, gpd.GeoDataFrame]],
+    gdf_list: list[tuple[str, gpd.GeoDataFrame | pd.DataFrame]],
     collection_id: str,
-    target_crs: str = Config.GLOBAL_CRS,
+    target_crs: int | str = Config.GLOBAL_CRS,
     override_method: str = "replace",
     write_parquet: bool = True,
     gid_offset: int = 0,
     chunk_index: int | None = None,
-):
+) -> None:
     """Process vector data and insert into PostGIS and Vector API.
 
     Args:
-        gdf_list: List of tuples containing table names and GeoDataFrames to process.
-        target_crs: Target CRS as an EPSG code (e.g., 4326).
+        gdf_list: List of tuples containing table names and GeoDataFrames to
+            process.
         collection_id: Unique ID for the Vector collection.
-        override_method: PostGIS insert mode — 'replace' for first/only chunk, 'append' for subsequent chunks.
+        target_crs: Target CRS as an EPSG code (e.g., 4326).
+        override_method: PostGIS insert mode — 'replace' for first/only chunk,
+            'append' for subsequent chunks.
         write_parquet: Whether to export GeoParquet via DuckDB.
         gid_offset: Added to generated GIDs so chunks have globally unique IDs.
         chunk_index: Passed through to _process_spatial_table -- see its docstring.
+
+    Raises:
+        VectorProcessingError: When gdf_list is empty or a table fails.
     """
     add_process_to_logger(logger, "Processing Vector Data PostGIS")
 
@@ -972,34 +1166,19 @@ def geoprocessing_vector_data(
             error_msg = "gdf_list must be a non-empty list of (table, gdf) tuples."
             handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
 
-        logger.info(f"Found {len(gdf_list)} vector tables to process.")
+        logger.info("vector_tables_found", count=len(gdf_list))
 
         for table, gdf in gdf_list:
-            logger.info(f"Processing vector data for table: {table}")
-
-            processor = GeoprocessingVector(
-                gdf=gdf,
-                target_crs=target_crs,
-                collection_id=collection_id,
+            logger.info("vector_table_processing", table=table)
+            processor = GeoprocessingVector(gdf, target_crs, collection_id)
+            _process_vector_table(
+                table,
+                processor,
+                override_method,
+                write_parquet,
+                gid_offset,
+                chunk_index,
             )
-
-            geometry_cols = ColumnMappings.GEOMETRY.value.all_names() & set(gdf.columns)
-
-            if geometry_cols:
-                logger.info(f"Table {table} is spatial. Processing geometry steps.")
-                _process_spatial_table(
-                    table,
-                    processor,
-                    override_method=override_method,
-                    write_parquet=write_parquet,
-                    gid_offset=gid_offset,
-                    chunk_index=chunk_index,
-                )
-            else:
-                logger.warning(
-                    f"Table {table} is non-spatial. Skipping geometry processing steps."
-                )
-                _process_non_spatial_table(table, processor)
     except VectorProcessingError:
         raise
     except Exception as e:

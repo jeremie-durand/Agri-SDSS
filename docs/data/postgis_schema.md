@@ -26,7 +26,7 @@ The pipeline automatically normalizes ID column names to the standard `gid` name
 **Example log messages:**
 
 ```text
-[info] Automatically renamed ID column 'id' to 'gid'
+[info] id_column_renamed              canonical=gid column=id
 [info] column_alias_renamed           canonical=gid column=station_id
 ```
 
