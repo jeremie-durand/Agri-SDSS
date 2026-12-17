@@ -8,10 +8,16 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 import rasterio
-from gis_pipeline.core.config import Config
+from gis_pipeline.core.config import (
+    Config,
+    public_cog_url,
+    public_preview_url,
+    public_tilejson_url,
+)
 from gis_pipeline.modules.processing.geoprocessing import GeoprocessingRaster
 from rasterio.crs import CRS
 from rasterio.transform import from_origin
+from rasterio.warp import transform_bounds
 
 
 # ------------------------------------------
@@ -3632,7 +3638,7 @@ def test_process_raster_to_cog_logging(tmp_raster_valid_fixture: Path, tmp_path:
                     log_calls = [
                         call.args[0] for call in mock_logger.info.call_args_list
                     ]
-                    assert any("Harmonized raster saved" in msg for msg in log_calls)
+                    assert "cog_saved" in log_calls
 
 
 def test_process_raster_to_cog_output_directory_structure(
@@ -4032,7 +4038,7 @@ def test_close_all_rasters_single_file(tmp_raster_valid_fixture: Path):
 
             # Verify appropriate logging
             mock_logger.debug.assert_called()
-            mock_logger.info.assert_called_with("All raster files have been closed.")
+            mock_logger.info.assert_called_with("rasters_closed")
 
 
 def test_close_all_rasters_multiple_files(tmp_path: Path):
@@ -4089,7 +4095,7 @@ def test_close_all_rasters_multiple_files(tmp_path: Path):
             assert mock_logger.debug.call_count == 3
 
             # Verify final info log
-            mock_logger.info.assert_called_with("All raster files have been closed.")
+            mock_logger.info.assert_called_with("rasters_closed")
 
         finally:
             # Stop all mocks
@@ -4122,7 +4128,7 @@ def test_close_all_rasters_with_exception_handling(tmp_raster_valid_fixture: Pat
                 pytest.fail("close_all_rasters should handle exceptions gracefully")
 
             # Even with exception, final message should be logged
-            mock_logger.info.assert_called_with("All raster files have been closed.")
+            mock_logger.info.assert_called_with("rasters_closed")
 
 
 def test_close_all_rasters_idempotent_behavior(tmp_raster_valid_fixture: Path):
@@ -4422,3 +4428,216 @@ def test_prepare_cog_metadata_rescale_ignores_unmasked_nan(
     )
 
     assert "&rescale=2.0,8.0" in metadata["assets"]["preview"]["href"]
+
+
+# ------------------------------------------
+# Pins of the raster-side steps split into helpers
+# ------------------------------------------
+
+
+@pytest.mark.unit
+def test_build_gdalwarp_command_exact_arguments(tmp_raster_valid_fixture: Path) -> None:
+    """The full gdalwarp argument list, in order, for the default profile."""
+    processing_raster = GeoprocessingRaster(
+        config=Config(), raster_paths=[tmp_raster_valid_fixture]
+    )
+
+    command = processing_raster._build_gdalwarp_command(
+        input_raster_path=Path("/in.tif"),
+        output_path=Path("/out.tif"),
+        target_crs=32198,
+        cog_profile="default",
+        reference_nodata=0,
+        additional_options=["-wm", "512"],
+    )
+
+    assert command == [
+        "gdalwarp",
+        "-t_srs",
+        "EPSG:32198",
+        "-r",
+        "bilinear",
+        "-of",
+        "COG",
+        "-overwrite",
+        "-co",
+        "COMPRESS=DEFLATE",
+        "-co",
+        "NUM_THREADS=ALL_CPUS",
+        "-co",
+        "BIGTIFF=YES",
+        "-co",
+        "OVERVIEWS=AUTO",
+        "-multi",
+        "-dstnodata",
+        "0",
+        "-wm",
+        "512",
+        "/in.tif",
+        "/out.tif",
+    ]
+
+
+@pytest.mark.unit
+def test_build_gdaltranslate_cog_command_exact_arguments(
+    tmp_raster_valid_fixture: Path,
+) -> None:
+    """The full gdal_translate argument list, in order, for the high_quality profile."""
+    processing_raster = GeoprocessingRaster(
+        config=Config(), raster_paths=[tmp_raster_valid_fixture]
+    )
+
+    command = processing_raster._build_gdaltranslate_cog_command(
+        input_raster_path=Path("/in.tif"),
+        output_path=Path("/out.tif"),
+        cog_profile="high_quality",
+        reference_nodata=-9999.0,
+    )
+
+    assert command == [
+        "gdal_translate",
+        "-of",
+        "COG",
+        "-co",
+        "COMPRESS=DEFLATE",
+        "-co",
+        "NUM_THREADS=ALL_CPUS",
+        "-co",
+        "BIGTIFF=YES",
+        "-co",
+        "OVERVIEWS=AUTO",
+        "-co",
+        "BLOCKSIZE=512",
+        "-co",
+        "PREDICTOR=2",
+        "-a_nodata",
+        "-9999.0",
+        "/in.tif",
+        "/out.tif",
+    ]
+
+
+def _write_projected_cog(cog_file: Path) -> None:
+    """Write a constant 10x10 float32 raster in EPSG:32198."""
+    with rasterio.open(
+        cog_file,
+        "w",
+        driver="GTiff",
+        height=10,
+        width=10,
+        count=1,
+        dtype="float32",
+        crs="EPSG:32198",
+        transform=from_origin(-200000, 300000, 10000, 10000),
+        nodata=-9999.0,
+    ) as dst:
+        dst.write(np.ones((1, 10, 10), dtype=np.float32))
+
+
+@pytest.mark.unit
+def test_prepare_cog_metadata_for_stac_whole_dict(
+    tmp_raster_valid_fixture: Path, tmp_path: Path
+) -> None:
+    """The whole metadata dict of a projected COG, built from its own parts."""
+    processing_raster = GeoprocessingRaster(
+        config=Config(), raster_paths=[tmp_raster_valid_fixture]
+    )
+    cog_file = tmp_path / "zz_pin_cog.tif"
+    _write_projected_cog(cog_file)
+    left, bottom, right, top = transform_bounds(
+        "EPSG:32198", "EPSG:4326", -200000, 200000, -100000, 300000
+    )
+    dt_val = processing_raster.raster_metadata[tmp_raster_valid_fixture]["datetime"]
+    dt_val = dt_val.isoformat() if hasattr(dt_val, "isoformat") else dt_val
+
+    metadata = processing_raster.prepare_cog_metadata_for_stac(
+        original_raster_path=tmp_raster_valid_fixture, cog_file_path=cog_file
+    )
+
+    assert metadata == {
+        "id": "zz_pin_cog",
+        "geometry": {
+            "type": "Polygon",
+            "coordinates": [
+                [
+                    [left, bottom],
+                    [right, bottom],
+                    [right, top],
+                    [left, top],
+                    [left, bottom],
+                ]
+            ],
+        },
+        "bbox": [left, bottom, right, top],
+        "datetime": dt_val,
+        "properties": {
+            "datetime": dt_val,
+            "proj:code": "EPSG:32198",
+            "proj:shape": [10, 10],
+            "proj:transform": [-200000.0, 10000.0, 0.0, 300000.0, 0.0, -10000.0],
+            "source": "cog_processing",
+        },
+        "assets": {
+            "cog": {
+                "href": public_cog_url(cog_file),
+                "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+                "roles": ["data"],
+                "title": "zz_pin_cog.tif",
+                "bands": [
+                    {
+                        "name": "b1",
+                        "data_type": "float32",
+                        "raster:spatial_resolution": 10000.0,
+                        "nodata": -9999.0,
+                    }
+                ],
+            },
+            "preview": {
+                "href": public_preview_url(cog_file, rescale=None, bidx=None),
+                "type": "image/png",
+                "roles": ["overview"],
+                "title": "PNG preview",
+            },
+            "tilejson": {
+                "href": public_tilejson_url(cog_file, rescale=None, bidx=None),
+                "type": "application/json",
+                "roles": ["tiles"],
+                "title": "TileJSON (XYZ tiles)",
+            },
+        },
+        "stac_extensions": [
+            "https://stac-extensions.github.io/raster/v2.0.0/schema.json",
+            "https://stac-extensions.github.io/projection/v2.0.0/schema.json",
+        ],
+        "file_url": str(cog_file.absolute()),
+        "href": public_cog_url(cog_file),
+    }
+
+
+@pytest.mark.mocked
+def test_prepare_cog_metadata_for_stac_transform_falls_back_to_affine(
+    tmp_raster_valid_fixture: Path, tmp_path: Path
+) -> None:
+    """When to_gdal() fails, proj:transform is the affine's own coefficients."""
+    processing_raster = GeoprocessingRaster(
+        config=Config(), raster_paths=[tmp_raster_valid_fixture]
+    )
+    cog_file = tmp_path / "zz_pin_cog.tif"
+    _write_projected_cog(cog_file)
+
+    with patch("affine.Affine.to_gdal", side_effect=RuntimeError("no gdal order")):
+        metadata = processing_raster.prepare_cog_metadata_for_stac(
+            original_raster_path=tmp_raster_valid_fixture, cog_file_path=cog_file
+        )
+
+    assert metadata["properties"]["proj:transform"] == [
+        10000.0,
+        0.0,
+        -200000.0,
+        0.0,
+        -10000.0,
+        300000.0,
+        0.0,
+        0.0,
+        1.0,
+    ]
