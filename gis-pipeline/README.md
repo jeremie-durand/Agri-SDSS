@@ -2,12 +2,21 @@
 
 Geospatial ETL service. Discovers multi-format geodata in `data/input/`, validates and harmonizes it, then writes to PostGIS, DuckDB/GeoParquet, COGs, and the STAC catalog.
 
+Operators run it; vector-api, raster-api, stac-api and the home map read what it writes.
+
 **Requires**: PostGIS and STAC API running
 
 ## Run
 
 ```bash
 docker compose exec gis-pipeline python3 -m gis_pipeline.main
+```
+
+One folder into one STAC collection (paths are inside the container):
+
+```bash
+docker compose exec gis-pipeline python3 -m gis_pipeline.main \
+  --input /data/input/my_dataset --collection my_dataset
 ```
 
 ## What it does
@@ -19,8 +28,8 @@ docker compose exec gis-pipeline python3 -m gis_pipeline.main
 
 ## Configuration
 
-`config.yaml` — pipeline settings; env vars override individual keys  
-`STAC_API_URL` — where to publish STAC items (default: `http://stac-api:8081`)
+`config.yaml` — pipeline defaults; the [CLI arguments](docs/ARGS.md) override them for one run  
+`STAC_API_URL` — where to publish STAC items, set in `.env` (see `.env.example`)
 
 ## Test
 
