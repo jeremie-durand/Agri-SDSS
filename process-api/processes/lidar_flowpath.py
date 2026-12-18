@@ -23,6 +23,7 @@ from typing import Any, NoReturn
 import numpy as np
 import rasterio
 import rasterio.shutil
+from babel.numbers import format_decimal
 from numpy.typing import NDArray
 from pygeoapi.process.base import ProcessorExecuteError
 from rasterio.io import MemoryFile
@@ -31,7 +32,7 @@ from rasterio.warp import transform_bounds
 from shapely.geometry import box, mapping, shape
 from shapely.geometry.base import BaseGeometry
 
-from agri_i18n import _
+from agri_i18n import _, get_locale
 
 from .asset_url_utils import cog_href
 from .backend_utils import LocationType
@@ -72,6 +73,11 @@ logger = logging.getLogger(__name__)
 LayerArrays = dict[str, NDArray[np.float64]]
 
 
+def _decimal(value: float) -> str:
+    """Format ``value`` with one decimal for the active locale (5.5, 5,5)."""
+    return format_decimal(value, format="0.0", locale=get_locale())
+
+
 class LidarFlowpathProcessor(LidarFetchProcessor):
     """Processor for field-scale flow paths and LS from the MRNF LiDAR DTM."""
 
@@ -87,9 +93,11 @@ class LidarFlowpathProcessor(LidarFetchProcessor):
     PROCESS_METADATA_DEF: dict[str, Any] = PROCESS_METADATA
 
     MAX_FIELD_AREA_KM2: float = 5.0
-    # Field bbox plus margin at 2 m; about the benchmarked worst case (4.49 M
-    # cells, 706 MB). A thin field passes the area cap but not this one.
-    MAX_GRID_CELLS: int = 4_500_000
+    # Field bbox plus margin at 2 m, so the longest BDPPAD parcel (5.13 M
+    # cells) fits at a 1000 m margin; 5.50 M cells benchmarked at 19.8 s and
+    # about 860 MB peak. The area cap is on the polygon, so an elongated field
+    # can pass it and still be refused here.
+    MAX_GRID_CELLS: int = 5_500_000
     RESOLUTION_M: float = 2.0
     RESAMPLING: str = "average"
     # Bump whenever the output values change, so cached COGs are not served.
@@ -134,8 +142,8 @@ class LidarFlowpathProcessor(LidarFetchProcessor):
             inputs = parse_inputs(FlowpathInputs, data)
             field_geojson = self._field_geometry(inputs)
             field = to_grid_crs(field_geojson).buffer(0)
+            self._check_area(field)
             field_bounds = snap_outwards(field.bounds, self.RESOLUTION_M)
-            self._check_area(field_bounds)
 
             margin = inputs.upstream_margin_m
             margin_bounds = snap_outwards(
@@ -244,14 +252,20 @@ class LidarFlowpathProcessor(LidarFetchProcessor):
             f"_m{margin}_v{self.ALGORITHM_VERSION}"
         )
 
-    def _check_area(self, field_bounds: Bounds) -> None:
-        west, south, east, north = field_bounds
-        area_km2 = (east - west) * (north - south) / 1_000_000
+    def _check_area(self, field: BaseGeometry) -> None:
+        """Reject a field whose polygon area in EPSG:32198 exceeds the cap.
+
+        Raises:
+            ProcessorExecuteError: When the area is over MAX_FIELD_AREA_KM2.
+        """
+        area_km2 = field.area / 1_000_000
         if area_km2 > self.MAX_FIELD_AREA_KM2:
             raise ProcessorExecuteError(
                 _(
                     "Farm area ({area} km²) exceeds maximum allowed ({maximum} km²)"
-                ).format(area=f"{area_km2:.1f}", maximum=self.MAX_FIELD_AREA_KM2)
+                ).format(
+                    area=_decimal(area_km2), maximum=_decimal(self.MAX_FIELD_AREA_KM2)
+                )
             )
 
     def _check_grid(self, margin_bounds: Bounds) -> None:
@@ -263,8 +277,8 @@ class LidarFlowpathProcessor(LidarFetchProcessor):
                     "at 2 m, above the limit of {maximum} million. Reduce "
                     "'upstream_margin_m' or split the field."
                 ).format(
-                    cells=f"{rows * cols / 1e6:.1f}",
-                    maximum=f"{self.MAX_GRID_CELLS / 1e6:.1f}",
+                    cells=_decimal(rows * cols / 1e6),
+                    maximum=_decimal(self.MAX_GRID_CELLS / 1e6),
                 )
             )
 

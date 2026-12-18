@@ -177,6 +177,20 @@ class ParquetSchemaInfo(TypedDict):
 
 
 BINARY_TYPE_PREFIXES: tuple[str, ...] = ("BLOB", "GEOMETRY")
+INTEGER_TYPE_RANGES: dict[str, tuple[int, int]] = {
+    "TINYINT": (-(2**7), 2**7 - 1),
+    "SMALLINT": (-(2**15), 2**15 - 1),
+    "INTEGER": (-(2**31), 2**31 - 1),
+    "BIGINT": (-(2**63), 2**63 - 1),
+    "HUGEINT": (-(2**127), 2**127 - 1),
+    "UTINYINT": (0, 2**8 - 1),
+    "USMALLINT": (0, 2**16 - 1),
+    "UINTEGER": (0, 2**32 - 1),
+    "UBIGINT": (0, 2**64 - 1),
+    "UHUGEINT": (0, 2**128 - 1),
+}
+# 39 digits: the longest UHUGEINT. Python int() refuses over 4300 digits.
+INTEGER_ID_PATTERN = re.compile(r"-?[0-9]{1,39}\Z")
 
 
 @dataclass(frozen=True, slots=True)
@@ -224,11 +238,16 @@ class _ItemsPage:
 
 @dataclass(frozen=True, slots=True)
 class _ItemLookup:
-    """How one item is found: by id column ($1) or by row number (OFFSET)."""
+    """How one item is found: by id column ($1) or by row number (OFFSET).
+
+    row_number is the 1-based row served as the feature id without an id
+    column, and None for an id column lookup.
+    """
 
     where_sql: str
     offset_sql: str
     params: list[Any] | None
+    row_number: int | None
 
 
 def is_binary_type(duckdb_type: str) -> bool:
@@ -1390,7 +1409,8 @@ class DuckDBManager:
 
         Args:
             collection_id: The collection identifier.
-            item_id: The item ID to retrieve.
+            item_id: The item ID to retrieve, matched by the id column's type
+                (see _item_lookup).
             raw_geometry: Return the geometry as RawGeoJSON instead of a dict.
 
         Returns:
@@ -1415,26 +1435,60 @@ class DuckDBManager:
             return None
         if not rows:
             return None
-        return self._feature(source, dict(zip(columns, rows[0])), item_id, raw_geometry)
+        row_dict = dict(zip(columns, rows[0]))
+        feature_id = (
+            row_dict.get(source.id_column, item_id)
+            if source.id_column is not None
+            else lookup.row_number
+        )
+        return self._feature(source, row_dict, feature_id, raw_geometry)
 
     def _item_lookup(self, source: _ItemSource, item_id: Any) -> _ItemLookup | None:
         """Match the id column, or the 1-based row number without one.
 
-        Returns None for a non-numeric item_id in a collection without an id
-        column.
+        An integer id column takes a decimal integer, so "0002" finds 2. Any
+        other id column type is compared with the id as a string, so a text id
+        keeps its leading zeros (#496).
+
+        Returns None, so that no query runs, for an id that is not an integer
+        where one is needed (on an integer id column, or as a row number), or
+        that lies outside the integer id column's range.
         """
-        if source.id_column is not None:
+        id_text = str(item_id)
+        if source.id_column is None:
+            try:
+                row_num = int(id_text)
+            except ValueError:
+                return None
             return _ItemLookup(
-                where_sql=f"WHERE {self.escape_identifier(source.id_column)} = $1",
-                offset_sql="",
-                params=[item_id],
+                where_sql="",
+                offset_sql=f"OFFSET {row_num - 1}",
+                params=None,
+                row_number=row_num,
             )
-        try:
-            row_num = int(item_id)
-        except ValueError:
-            return None
+        value: int | str = id_text
+        integer_range = INTEGER_TYPE_RANGES.get(self._id_column_type(source).upper())
+        if integer_range is not None:
+            if INTEGER_ID_PATTERN.match(id_text) is None:
+                return None
+            value = int(id_text)
+            # DuckDB refuses to bind an int beyond 128 bits (InvalidInputException).
+            if not integer_range[0] <= value <= integer_range[1]:
+                return None
         return _ItemLookup(
-            where_sql="", offset_sql=f"OFFSET {row_num - 1}", params=None
+            where_sql=f"WHERE {self.escape_identifier(source.id_column)} = $1",
+            offset_sql="",
+            params=[value],
+            row_number=None,
+        )
+
+    @staticmethod
+    def _id_column_type(source: _ItemSource) -> str:
+        """Return the DuckDB type of the id column, from the cached schema."""
+        return next(
+            column["type"]
+            for column in source.schema["columns"]
+            if column["name"] == source.id_column
         )
 
     def _item_select_sql(

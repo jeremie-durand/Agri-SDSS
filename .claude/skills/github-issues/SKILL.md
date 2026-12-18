@@ -3,7 +3,7 @@ name: github-issues
 description: Start work on a GitHub issue. Syncs develop, creates the issue branch, analyses the issue and writes an OpenSpec proposal for the fix. Manual only, run as /github-issues <issue number or link>.
 argument-hint: "[issue-number-or-link]"
 disable-model-invocation: true
-model: fable
+model: opus
 effort: high
 allowed-tools: Bash(git status *) Bash(git remote) Bash(git remote get-url *) Bash(git fetch *) Bash(git switch develop) Bash(git switch -c *) Bash(git switch bugfix/*) Bash(git switch feature/*) Bash(git pull --ff-only *) Bash(git rev-list *) Bash(git branch --list *) Bash(openspec *)
 ---

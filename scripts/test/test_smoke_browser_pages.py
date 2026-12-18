@@ -1,4 +1,4 @@
-"""Unit tests for the pure helpers of ``scripts/smoke_browser_pages.py``.
+"""Tests for the pure helpers and network error handling of ``scripts/smoke_browser_pages.py``.
 
 Run via ``make test-scripts``, which bind-mounts the repo at ``/repo`` and puts
 ``scripts/`` on the import path.
@@ -6,7 +6,9 @@ Run via ``make test-scripts``, which bind-mounts the repo at ``/repo`` and puts
 
 from __future__ import annotations
 
+import http.client
 import json
+from collections.abc import Callable
 
 import pytest
 import smoke_browser_pages
@@ -117,3 +119,58 @@ def test_usable_spec_gives_derived_probes_then_variants(
 
     assert failures == []
     assert probes == [("POST", "/stac-api/collections"), *STAC_WRITE_VARIANTS]
+
+
+NO_RESPONSE_ERRORS: list[Exception] = [
+    TimeoutError("timed out"),
+    http.client.RemoteDisconnected("closed"),
+    http.client.IncompleteRead(b""),
+]
+
+
+def raise_each(error: Exception) -> Callable[..., None]:
+    def raise_error(*args: object, **kwargs: object) -> None:
+        raise error
+
+    return raise_error
+
+
+@pytest.mark.mocked
+@pytest.mark.parametrize("error", NO_RESPONSE_ERRORS)
+def test_fetch_reports_no_response_as_unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    error: Exception,
+) -> None:
+    monkeypatch.setattr(
+        smoke_browser_pages.urllib.request, "urlopen", raise_each(error)
+    )
+
+    result = smoke_browser_pages.fetch("/aac-identify/?f=json", "application/json")
+
+    assert result == (0, [], "", "")
+    assert "/aac-identify/?f=json: no response" in capsys.readouterr().out
+
+
+@pytest.mark.mocked
+@pytest.mark.parametrize("error", NO_RESPONSE_ERRORS)
+def test_write_status_reports_no_response_as_unreachable(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    monkeypatch.setattr(
+        smoke_browser_pages.urllib.request, "urlopen", raise_each(error)
+    )
+
+    assert smoke_browser_pages.write_status("POST", "/vector-api/x") == 0
+
+
+@pytest.mark.mocked
+@pytest.mark.parametrize("error", NO_RESPONSE_ERRORS)
+def test_redirect_location_reports_no_response_as_unreachable(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    monkeypatch.setattr(
+        smoke_browser_pages.urllib.request.OpenerDirector, "open", raise_each(error)
+    )
+
+    assert smoke_browser_pages.redirect_location("/stac") == (0, "")

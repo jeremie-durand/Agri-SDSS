@@ -10,7 +10,8 @@ Agri-SDSS assistant built on
 [OpenGeo-AI-Assistant](https://github.com/jeremie-durand/OpenGeo-AI-Assistant)
 (our own upstream). Two containers:
 
-- `chatbot-backend` — FastAPI + LLM agent, Python 3.12, port 8000.
+- `chatbot-backend` — FastAPI + LLM agent, port 8000; its Python
+  version is the base image of the `runtime` stage in `Dockerfile.chatbot-backend`.
 - `chatbot-frontend` — Vite/React SPA served by nginx, port 3001.
 
 Both use `expose:` only; users reach the UI through Caddy → `home` at
@@ -18,7 +19,7 @@ Both use `expose:` only; users reach the UI through Caddy → `home` at
 
 - Override layout, language contract, greeting override, upgrade checklist:
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- Map ↔ chatbot `postMessage` bridge (`AGRI_SDSS_*`): owned by `home` —
+- Chatbot bridge (`AGRI_SDSS_CONTEXT`, layout fit, greeting): owned by `home` —
   [frontend/home/README.md](../frontend/home/README.md).
 
 ## The Override Rule
@@ -31,6 +32,11 @@ replaces upstream, a new path is additive.
   shadows an upstream path. Keep it that way: every new backend override gets a
   path upstream lacks (unlike `fastapi_app.py` or `geoint/router_agent.py`).
 - `overrides/frontend/nginx.conf` is the only file that replaces upstream.
+- CI `Security / verify-overrides` enforces both rules against upstream at
+  `CHATBOT_VERSION` on every pull request and push to `develop` and `main`. The
+  release watcher's `CHATBOT_VERSION` bump PR starts no pull-request workflow
+  (default `GITHUB_TOKEN`), so run Security by hand (`workflow_dispatch`) on its
+  branch before merging.
 - Change upstream behaviour while keeping every upstream path intact:
   - wrap it at startup, as `sdss_main.py` does (mounts `/sdss`, adds
     `LocaleASGIMiddleware`, hoists CORS outside the API-key middleware, gates
@@ -102,8 +108,9 @@ test/                        Copied to /app/chatbot/test in the test image
   schema types the catalog pass collects, and leaves every other value as
   sent; keep it on `execute_pygeoapi_process` calls when changing the loop.
 - `_TOOL_DEFS` and `_TOOL_FNS` in `sdss_api.py` are what the LLM sees. Adding a
-  tool means a function in `tools_registry.py` **and** entries in both.
-  `SDSS_TOOLS` is not consumed by upstream at this tag.
+  tool means a function in `tools_registry.py` **and** entries in both. A
+  tool's docstring is its description to the LLM (`inspect.getdoc`), so keep
+  it written for the model.
 - Tool results go to the external LLM, so `CHATBOT_PROCESSES` in
   `tools_registry.py` lists the processes the model may see, describe and run.
   `som-predict-soil` and `som-field-match` stay off it because they return

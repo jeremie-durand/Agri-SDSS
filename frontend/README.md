@@ -22,7 +22,7 @@ docker compose up -d home stac-browser chatbot-frontend
 ## What it does
 
 - `home` proxies `/stac/` → stac-browser, `/chatbot/` → chatbot-frontend, `/api/` and `/chat/` → chatbot-backend
-- The Leaflet map communicates with the chatbot via `postMessage` (see `chatbot-bridge.js`)
+- The Leaflet map has its own chat panel (`chat.js`); the AI Assistant page (`/chatbot/`) gets `chatbot-bridge.js` injected for its layout, greeting and analyse prompt
 - STAC Browser auto-connects to the STAC API and renders collection/item pages with map footprints
 
 ## Docs

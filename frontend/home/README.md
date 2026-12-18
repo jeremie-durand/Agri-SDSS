@@ -12,7 +12,7 @@ The unified entry point for Agri-SDSS. A static nginx frontend that serves the L
 - **Unified navigation**: A shared nav bar injected into every sub-application (STAC Browser, Chatbot) via nginx `sub_filter`
 - **Reverse proxy**: Routes `/stac/`, `/chatbot/`, `/stac-api/`, `/vector-api/`, `/raster-api/`, `/process-api/` to the appropriate services — no CORS issues for the browser
 - **COG downloads**: `/cog/<file>.tif` serves the raster files referenced by STAC asset hrefs directly as static files, with byte-range support
-- **Chatbot bridge**: `chatbot-bridge.js` injected into the chatbot iframe to relay map context and tile commands between the chatbot and the Leaflet map via `postMessage`
+- **Chatbot bridge**: `chatbot-bridge.js` injected into the chatbot page to fit its layout, rewrite the greeting and turn an `AGRI_SDSS_CONTEXT` message into an analysis prompt
 - **Bilingual interface**: EN / FR language toggle across all pages
 
 **Key Features:**
@@ -42,8 +42,6 @@ graph TD
     Home -->|/process-api/| PyGeoAPI[process-api<br/>:5000]
     Home -->|/api, /sdss| ChatbotAPI[chatbot-backend<br/>:8000]
 
-    Map -->|postMessage| Chatbot
-    Chatbot -->|postMessage| Map
 ```
 
 **Request flow:**
@@ -52,7 +50,7 @@ graph TD
 2. **Map loads** → fetches vector collections from `/vector-api/`, STAC items from `/stac-api/`, tiles from `/raster-api/`
 3. **User navigates to `/stac/`** → nginx proxies to stac-browser and injects the shared nav bar
 4. **User opens `/chatbot/`** → nginx proxies to chatbot frontend and injects both `chatbot-bridge.js` and the nav bar
-5. **Chatbot bridge** relays `AGRI_SDSS_CONTEXT` (parcel click), `AGRI_SDSS_ZOOM`, and `AGRI_SDSS_TILES` messages between the chatbot and the Leaflet map
+5. **Chatbot bridge** turns an `AGRI_SDSS_CONTEXT` message (parcel click) into an analysis prompt in the chatbot. The map's own chat panel (`chat.js`) zooms the map and adds tile layers itself
 
 ---
 
@@ -162,7 +160,7 @@ The main page. Modules loaded via ES imports from `html/js/`:
 | `grhq.js` | GRHQ hydrological network layer |
 | `data-catalog.js` | `/data` page: renders `catalog.json` (curated metadata) joined with live API collection lists |
 | `chat.js` | Chat panel toggle |
-| `chatbot-bridge.js` | postMessage relay between chatbot iframe and Leaflet map |
+| `chatbot-bridge.js` | `AGRI_SDSS_CONTEXT` banner, analyse prompt, layout fit and greeting override in the chatbot page |
 | `nav-inject.js` | Shared nav bar injected into STAC Browser and Chatbot |
 
 ### Unified Navigation
@@ -175,7 +173,7 @@ The main page. Modules loaded via ES imports from `html/js/`:
 
 ### Chatbot ↔ Map Bridge
 
-`chatbot-bridge.js` is injected into the chatbot iframe via `sub_filter`. It:
+`chatbot-bridge.js` is injected into the chatbot page via `sub_filter`. It:
 
 - Listens for `AGRI_SDSS_CONTEXT` postMessages. The map does not send them at the moment:
   `sendFeatureContext` in `chat.js` is a stub and its callers are commented out
@@ -184,9 +182,9 @@ The main page. Modules loaded via ES imports from `html/js/`:
   `couverture_pedo`, `irda_`, `arda_`, `courbes_`, `stations_hydrometriques`). The
   prompt goes to an external LLM, so any other collection fetches and injects nothing
   and the banner says the layer is not public
-- Intercepts Axios responses from the chatbot backend and forwards map commands to the parent map:
-  - `AGRI_SDSS_ZOOM` — zooms the Leaflet map to a bbox or lat/lon
-  - `AGRI_SDSS_TILES` — adds a raster tile layer to the Leaflet map
+- Leaves the chatbot's own requests alone and posts nothing to a parent window. No
+  page frames the chatbot, so moving the map or adding tile layers from a reply is
+  the job of the map's own chat panel (`chat.js`)
 - Fits the chatbot layout under the shared nav: it subtracts `--sdss-nav-height`
   (set by `nav-inject.js`) from the upstream full-height containers, so the page
   itself never scrolls
@@ -281,7 +279,9 @@ It does not check behaviour, apart from a few small tests:
   under the click, and only a pending outline lookup asks for a retry.
 - `chatbot-analyse.test.mjs`: `chatbot-bridge.js` in a sandbox. The
   "Analyse" button injects a prompt for a BDPPAD parcel, and fetches and
-  injects nothing for a collection outside its public list.
+  injects nothing for a collection outside its public list. The bridge leaves
+  `fetch` and `XMLHttpRequest` as it found them and posts nothing to its parent
+  window.
 - `chatbot-layout.test.mjs`: `nav-inject.js` publishes `--sdss-nav-height`,
   and `chatbot-bridge.js` reads it and overrides the upstream full-height
   containers.
@@ -318,9 +318,9 @@ docker compose exec home cat /etc/nginx/conf.d/default.conf
 curl -s https://<host>/stac/ | grep sdss-nav.js
 ```
 
-### Chatbot bridge not relaying map commands
+### Chatbot bridge not loaded
 
-Open the browser console on the map page (`https://<host>`) and check for `postMessage` events. Confirm `chatbot-bridge.js` is loaded inside the chatbot iframe:
+If the chatbot page lacks the Agri-SDSS greeting or the layout fit under the nav, confirm `sub_filter` injected `chatbot-bridge.js`:
 
 ```bash
 curl -s https://<host>/chatbot/ | grep chatbot-bridge.js

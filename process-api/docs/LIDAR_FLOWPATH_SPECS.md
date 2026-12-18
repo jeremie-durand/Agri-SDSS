@@ -34,11 +34,31 @@ loss. Full RUSLE (A = R·K·LS·C·P) is planned for a later version.
 | `upstream_margin_m` | integer | no | 300 | Margin added on every side of the field's bounding box, 0 to 1000 |
 | `zones` | GeoJSON | no | — | FeatureCollection of 1 to 50 Polygon or MultiPolygon features (management zones), each with an optional `id` property |
 
-**Limits:** the field's bounding box, measured in EPSG:32198, may not
-exceed **5 km²** (about 500 ha), and the computation grid (that box widened
-by the margin, at 2 m) may not exceed **4.5 million cells**. A long, thin
-field with a large margin can pass the first limit but not the second. Both
-are checked before any download.
+**Limits:** both are checked before any download.
+
+- **Area:** the field polygon, measured in EPSG:32198, may not exceed
+  **5 km²** (about 500 ha). Its bounding box does not count, so a long, thin
+  or diagonal field is measured by what it covers.
+- **Cells:** the computation grid is the field's bounding box widened by
+  `upstream_margin_m` on every side, at 2 m. It may not exceed **5.5 million
+  cells**, that is (W + 2 × margin)(H + 2 × margin) ≤ 22 km², with W and H
+  the sides of the box in EPSG:32198. This limit bounds memory.
+
+The margin a field can take therefore depends on its shape, not only on its
+area. Every BDPPAD 2025 parcel fits at the 1000 m maximum. Projected to
+EPSG:32198, the lon/lat bounding boxes of its 375,097 parcels, which contain
+each parcel's own box, have a diagonal of at most 3.64 km. A box with that
+diagonal widens to at most 20.9 km². The parcels closest to the limits:
+
+| Parcel (`idpar`) | Why listed | Area | Box | Cells at 300 m | Cells at 1000 m |
+| --- | --- | --- | --- | --- | --- |
+| 6099562 | largest area | 2.13 km² | 2.08 × 2.27 km | 1.92 M | 4.35 M |
+| 6200377 | longest, largest box | 1.65 km² | 2.75 × 2.32 km | 2.45 M | 5.13 M |
+| 6150979 | long lot, 2.82 km × 85 m | 0.20 km² | 1.89 × 2.15 km | 1.71 M | 4.03 M |
+
+A 40 km × 100 m strip aligned with the EPSG:32198 axes covers only 4 km², but
+its box widened by the default 300 m margin needs about 7.1 M cells, so the
+cell limit refuses it. Rotated in the grid, the same strip needs even more.
 
 Validation errors are translated (French by default, English with `lang=en`
 or `Accept-Language: en`) and start with « Paramètres d'entrée invalides » /
@@ -174,8 +194,8 @@ the tile index up again.
 
 | Situation | Answer |
 | --- | --- |
-| Field bounding box over 5 km² | Translated error stating the area and the limit; nothing is downloaded |
-| Computation grid over 4.5 M cells | Translated error stating the cell count and the limit; nothing is downloaded |
+| Field polygon over 5 km² | Translated error stating the area and the limit; nothing is downloaded |
+| Computation grid over 5.5 M cells | Translated error stating the cell count and the limit; nothing is downloaded |
 | A zone outside the field | Translated `Invalid inputs` error naming the zone; nothing is downloaded |
 | No MRNF DTM tile covers the area, or the field has only nodata | Translated « No LiDAR tiles found for the supplied geometry … » error; nothing is published |
 | `gdalwarp` fails | Translated « Could not prepare the terrain model … » error |
@@ -190,9 +210,11 @@ Run it asynchronously (`Prefer: respond-async`): process-api answers `201`
 with a job URL, and `process-worker` runs the job (see
 [process-api/CLAUDE.md](../CLAUDE.md#execution-model)).
 
-The hydrology on the worst case (5 km² field with a 1000 m margin, 2 120 ×
-2 120 cells) took **17.5 s** and peaked at **706 MB** in the process-api
-image (2026-11-18). A typical 10–50 ha field with the default margin takes a
+The hydrology on a grid just above the limit (2 346 × 2 346 = 5.50 M cells) took
+**19.8 s** and peaked at **752 MB** (VmHWM) in the process-api image
+(2026-12-16). That script holds fewer arrays than the 2026-11-18 one (620 MB
+against 706 MB on the 4.49 M-cell grid), so with the earlier method the peak
+is about **860 MB**. A typical 10–50 ha field with the default margin takes a
 few seconds of computation; tile streaming adds tens of seconds depending on
 the network.
 
@@ -200,7 +222,7 @@ the network.
 
 ## Reading the COGs elsewhere (Lambda, QGIS, scripts)
 
-`assets.<layer>.href` is a public HTTPS URL (`/cog/<file>.tif`) served by the
+`assets.{layer}.href` is a public HTTPS URL (`/cog/<file>.tif`) served by the
 home nginx. It needs no authentication and no STAC access, and it answers
 byte-range requests, so GDAL and rasterio read only the blocks they need:
 

@@ -73,6 +73,15 @@ ID column: first of `gid`, `id`, `fid`, `ogc_fid`, `objectid`. Geometry
 column: first of `geometry`, `geom`, `the_geom`, `shape`, `wkb_geometry`.
 Without an ID column, item ids are 1-based row numbers.
 
+`items/{item_id}` matches the id by the ID column's type in the cached schema
+(#496). On an integer column, a base-10 integer id (ASCII digits with an
+optional leading `-`, at most 39 of them) inside the type's range is compared
+as a number, so `0002` finds 2 and `2.0` answers 404. Any other id answers 404 without a
+query: DuckDB raises on an int beyond 128 bits, and Python `int()` refuses
+more than 4300 digits. On any other column type, the id is compared as the
+exact string, so a text id such as `000091` keeps its leading zeros. The
+single item's `id` is the stored value, as on the items page.
+
 ## Binary columns
 
 Binary columns are left out of every response (#289): `BLOB` columns, and any
@@ -310,7 +319,7 @@ extension was not baked into the image.
 
 | Marker | Files | What it needs |
 | --- | --- | --- |
-| `integration` | `test_parquet_ogc_compliance.py`, `test_parquet_catalog_walk.py`, `test_parquet_response_encoding.py`, `test_event_loop_isolation.py`, `test_parquet_schema_cache.py`, `test_schema_warmup.py`, `test_parquet_timestamptz.py`, `test_parquet_binary_columns.py`, `test_parquet_geometry_passthrough.py`, `test_parquet_page_budget.py`, `test_parquet_request_errors.py`, `test_parquet_path_traversal.py`, `test_parquet_router_bodies.py` | real DuckDB on fixture GeoParquet (`tmp_path`) |
+| `integration` | `test_parquet_ogc_compliance.py`, `test_parquet_catalog_walk.py`, `test_parquet_response_encoding.py`, `test_event_loop_isolation.py`, `test_parquet_schema_cache.py`, `test_schema_warmup.py`, `test_parquet_timestamptz.py`, `test_parquet_binary_columns.py`, `test_parquet_geometry_passthrough.py`, `test_parquet_page_budget.py`, `test_parquet_request_errors.py`, `test_parquet_path_traversal.py`, `test_parquet_router_bodies.py`, `test_parquet_item_ids.py` | real DuckDB on fixture GeoParquet (`tmp_path`) |
 | `integration` | `test_duckdb_extensions.py` | the vector-api image, with `spatial` installed at build; fails outside it |
 | `integration` | `test_postgis_integration.py` | live PostgreSQL; skips itself if unavailable, and the tile test also skips when no collection serves a feature with a geometry |
 

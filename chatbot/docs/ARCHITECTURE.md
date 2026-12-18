@@ -93,9 +93,8 @@ URLs are set in `docker-compose.yml` from each target's port variable:
 ## SDSS tools
 
 The `/sdss/query` agent loop in `sdss_api.py` exposes these `tools_registry.py`
-functions to the LLM through its own `_TOOL_DEFS` / `_TOOL_FNS` tables. The
-`SDSS_TOOLS` set exported by `tools_registry.py` is not read by upstream at the
-pinned tag.
+functions to the LLM through its own `_TOOL_DEFS` / `_TOOL_FNS` tables. Each
+tool's description is its docstring, cleaned by `inspect.getdoc`.
 
 | Tool | Description |
 | --- | --- |
@@ -110,7 +109,7 @@ tool returns that body. Every async-capable process (listed in
 `201`: the tool takes the job id from the `Location` header and polls
 `{PYGEOAPI_INTERNAL_URL}/jobs/<id>` every 3 s, never the public origin that
 header names, then returns the `/results` body. A `failed` job raises
-`ProcessJobFailed` with the job's message, which the loop hands to the model as
+`ProcessJobFailedError` with the job's message, which the loop hands to the model as
 `{"error": …}`. Every request carries `Accept-Language`.
 
 The wait is capped by `CHATBOT_PROCESS_WAIT_SECONDS` (default 480, below the
@@ -123,7 +122,7 @@ run the process again. The job keeps running on `process-worker`. Each HTTP
 request keeps its 30 s timeout, so a sync-only process slower than that still
 fails.
 
-Domain-specific stubs (`predict_soil_organic_matter`, `query_agricultural_parcels`, `search_soil_datasets`, `run_som_process`) exist in the same file but are not yet exported.
+Domain-specific stubs (`predict_soil_organic_matter`, `query_agricultural_parcels`, `search_soil_datasets`, `run_som_process`) exist in the same file but are not wired into any tool yet.
 
 ## Key data sources
 
@@ -135,9 +134,10 @@ Domain-specific stubs (`predict_soil_organic_matter`, `query_agricultural_parcel
 ## Map integration
 
 The map bridge is owned by `home`, not by the chatbot: `frontend/home/html/js/chatbot-bridge.js`
-is injected into the chatbot page and posts `AGRI_SDSS_ZOOM` and `AGRI_SDSS_TILES` messages to
-the parent Leaflet map with `window.parent.postMessage`. See
-[frontend/home/README.md](../../frontend/home/README.md).
+is injected into the chatbot page, where it fits the layout, rewrites the greeting and turns
+an `AGRI_SDSS_CONTEXT` message into an analysis prompt. It posts nothing back to a parent
+window. The map's own chat panel (`chat.js`) calls the backend directly, then zooms the map
+and adds tile layers itself. See [frontend/home/README.md](../../frontend/home/README.md).
 
 ## LLM configuration
 
@@ -192,9 +192,13 @@ local `.env` is untracked, so bump it by hand as well.
 
 Before merging:
 
-1. CI security scan passes (CVE, secrets)
-2. `verify-overrides` job lists each override against the new tag — note that it is
-   **informational only** and never fails the build; read its output
+1. Run the Security workflow by hand (`workflow_dispatch`) on the bump branch. The
+   release watcher opens its PR with the default `GITHUB_TOKEN`, so GitHub starts no
+   pull-request workflow on it, and the CVE scan runs only on schedule or by hand.
+   The CVE and secret scans pass.
+2. `verify-overrides` passes in that run: no backend override, and no frontend file
+   other than `nginx.conf`, shadows a path at the new tag (see
+   [The Override Rule](../CLAUDE.md#the-override-rule))
 3. `docker compose build chatbot-backend` succeeds
 4. `make test-chatbot` passes
 5. All chatbot tools resolve correctly against internal APIs

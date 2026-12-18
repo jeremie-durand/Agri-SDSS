@@ -75,6 +75,10 @@ the `agri-reviewer` subagent
 ([.claude/agents/agri-reviewer.md](.claude/agents/agri-reviewer.md))
 on the uncommitted changes before reporting the work as done. Run the tests
 first. The reviewer only judges them; running them is your job.
+Run `pre-commit run --all-files` too, and the hook tools pinned in
+`.pre-commit-config.yaml` on every untracked file: pre-commit checks tracked
+files only, and CI fails on a new file it would reformat. Tell the reviewer
+which untracked files they ran on.
 
 - Fix every `blocking` finding, then run `agri-reviewer` once more.
 - Stop after that second pass. List any finding still open in the
@@ -136,7 +140,7 @@ make scan-secrets            # Trivy secret scan over the repo
   **service names** (`database`, `stac-api`, …) and the internal ports listed in
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#services), always instead of host ports.
 - The `home` nginx is the single entry point for all frontends — proxy routes,
-  nav injection and the chatbot ↔ map `postMessage` bridge are documented in
+  nav injection and the chatbot bridge (`AGRI_SDSS_CONTEXT`) are documented in
   [frontend/home/README.md](frontend/home/README.md).
 
 Configuration lives in `.env` ([docker.md](.claude/rules/docker.md#configuration)).

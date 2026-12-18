@@ -44,6 +44,7 @@ def _state(collection: str, feature_id: object = "7") -> SimpleNamespace:
     ],
 )
 def test_is_public_collection(collection: str | None, expected: bool) -> None:
+    """Only names under a public prefix count as public."""
     assert is_public_collection(collection) is expected
 
 
@@ -59,6 +60,7 @@ def test_is_public_collection(collection: str | None, expected: bool) -> None:
 async def test_private_feature_lookup_is_rewritten_before_upstream(
     collection: str,
 ) -> None:
+    """A private lookup becomes the not-public question before upstream runs."""
     upstream = AsyncMock()
     state = _state(collection)
 
@@ -72,6 +74,7 @@ async def test_private_feature_lookup_is_rewritten_before_upstream(
 
 @pytest.mark.mocked
 async def test_public_feature_lookup_reaches_upstream_unchanged() -> None:
+    """A public lookup reaches upstream as it was."""
     upstream = AsyncMock()
     state = _state("bdppad_demo_an_2025")
     before = dict(state.router_action)
@@ -86,6 +89,7 @@ async def test_public_feature_lookup_reaches_upstream_unchanged() -> None:
 
 @pytest.mark.mocked
 async def test_other_actions_pass_through() -> None:
+    """Actions other than a feature lookup pass through untouched."""
     upstream = AsyncMock()
     state = SimpleNamespace(
         natural_query="show sentinel-2 over Sherbrooke",
@@ -102,6 +106,7 @@ async def test_other_actions_pass_through() -> None:
 
 @pytest.mark.unit
 def test_served_app_uses_the_gate() -> None:
+    """The served app routes feature lookups through the gate."""
     assert routers.query.classify_router_action.gates_private_features
 
 
@@ -120,6 +125,7 @@ def test_served_app_uses_the_gate() -> None:
 async def test_upstream_never_fetches_a_private_feature(
     collection: str, feature_id: object
 ) -> None:
+    """No private collection or unsafe id makes upstream open a session."""
     state = _state(collection, feature_id)
     with patch.object(routing.aiohttp, "ClientSession") as session:
         await gate_feature_lookup(routing.classify_router_action)(state)
@@ -130,6 +136,7 @@ async def test_upstream_never_fetches_a_private_feature(
 
 @pytest.mark.mocked
 async def test_refused_lookup_asks_the_llm_the_not_public_question() -> None:
+    """A refused lookup sends the LLM the not-public question, not the name."""
     state = _state("som_field_boundaries")
     state.session_id = None
     state.req_body = {}
@@ -153,10 +160,12 @@ async def test_refused_lookup_asks_the_llm_the_not_public_question() -> None:
 
 @pytest.mark.unit
 def test_not_public_question_defaults_to_french() -> None:
+    """The not-public question asks for French by default."""
     assert not_public_query().endswith("Answer in French.")
 
 
 @pytest.mark.unit
 def test_not_public_question_follows_english() -> None:
+    """The not-public question follows an English locale."""
     with use_locale("en"):
         assert not_public_query().endswith("Answer in English.")

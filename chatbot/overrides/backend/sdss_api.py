@@ -1,5 +1,4 @@
-"""
-SDSS standalone router — handles spatial process queries via OGC API - Processes.
+"""SDSS standalone router: spatial process queries via OGC API - Processes.
 
 Bypasses upstream router_agent.py which misclassifies intent queries like
 "What processes are available?" as location names via its bare-location heuristic.
@@ -7,13 +6,20 @@ Bypasses upstream router_agent.py which misclassifies intent queries like
 
 import ast
 import hmac
+import inspect
 import json
 import logging
 import os
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import APIKeyHeader
 from openai import AsyncOpenAI
+from openai.types.chat import (
+    ChatCompletionMessage,
+    ChatCompletionMessageFunctionToolCall,
+)
 from pydantic import BaseModel
 from tools_registry import (
     execute_pygeoapi_process,
@@ -31,10 +37,17 @@ _api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 
 _PLACEHOLDER_API_KEY = "change-me-before-deploying"
+MAX_TOOL_ROUNDS = 6
+MAX_HISTORY_MESSAGES = 6
 _misconfigured_key_logged = False
 
 
 async def _verify_api_key(x_api_key: str | None = Depends(_api_key_header)) -> None:
+    """Reject the request with a 401 unless auth is off or the key matches.
+
+    With auth on, an empty ``API_KEY`` or the ``.env.example`` placeholder
+    rejects every request, whatever key it sends.
+    """
     global _misconfigured_key_logged
     if os.environ.get("ENABLE_AUTH", "false").lower() != "true":
         return
@@ -52,12 +65,12 @@ async def _verify_api_key(x_api_key: str | None = Depends(_api_key_header)) -> N
         raise HTTPException(status_code=401, detail=_("Invalid or missing API key."))
 
 
-_TOOL_DEFS = [
+_TOOL_DEFS: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
             "name": "list_pygeoapi_processes",
-            "description": list_pygeoapi_processes.__doc__,
+            "description": inspect.getdoc(list_pygeoapi_processes),
             "parameters": {"type": "object", "properties": {}, "required": []},
         },
     },
@@ -65,7 +78,7 @@ _TOOL_DEFS = [
         "type": "function",
         "function": {
             "name": "get_process_schema",
-            "description": get_process_schema.__doc__,
+            "description": inspect.getdoc(get_process_schema),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -82,7 +95,7 @@ _TOOL_DEFS = [
         "type": "function",
         "function": {
             "name": "execute_pygeoapi_process",
-            "description": execute_pygeoapi_process.__doc__,
+            "description": inspect.getdoc(execute_pygeoapi_process),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -101,7 +114,7 @@ _TOOL_DEFS = [
     },
 ]
 
-_TOOL_FNS: dict = {
+_TOOL_FNS: dict[str, Callable[..., Awaitable[Any]]] = {
     "list_pygeoapi_processes": list_pygeoapi_processes,
     "get_process_schema": get_process_schema,
     "execute_pygeoapi_process": execute_pygeoapi_process,
@@ -120,6 +133,9 @@ _SYSTEM_PROMPT_TEMPLATE = (
 
 
 InputTypes = dict[str, dict[str, str]]
+# Native calls are function calls (the loop offers no custom tools); text
+# calls recovered by _extract_text_tool_call() are dicts.
+_ToolCall = ChatCompletionMessageFunctionToolCall | dict[str, Any]
 
 _DECODED_TYPES: dict[str, type] = {"array": list, "object": dict}
 
@@ -207,15 +223,84 @@ def _coerce_process_inputs(
 
 
 class _QueryRequest(BaseModel):
+    """Body of POST /sdss/query."""
+
     query: str
     session_id: str | None = None
-    conversation_history: list[dict] | None = None
+    conversation_history: list[dict[str, Any]] | None = None
     language: str | None = None
 
 
 class _QueryResponse(BaseModel):
+    """Answer of POST /sdss/query."""
+
     response: str
     action: str | None = None
+
+
+def _llm_settings(api_key: str) -> tuple[AsyncOpenAI, str, int]:
+    """Return the LLM client, model and token cap from the environment."""
+    client = AsyncOpenAI(
+        api_key=api_key,
+        base_url=os.environ.get("LLM_BASE_URL", "https://api.openai.com/v1"),
+    )
+    model = os.environ.get("LLM_MODEL", "gpt-4o-mini")
+    max_tokens = int(os.environ.get("LLM_MAX_TOKENS", "1000"))
+    return client, model, max_tokens
+
+
+def _opening_messages(req: _QueryRequest, system_prompt: str) -> list[Any]:
+    """Return the system prompt, the recent history and the user query."""
+    messages: list[Any] = [{"role": "system", "content": system_prompt}]
+    if req.conversation_history:
+        messages.extend(req.conversation_history[-MAX_HISTORY_MESSAGES:])
+    messages.append({"role": "user", "content": req.query})
+    return messages
+
+
+def _tool_calls_of(msg: ChatCompletionMessage) -> list[_ToolCall] | None:
+    """Return the tool calls of a model reply, native or sent as JSON text."""
+    if msg.tool_calls:
+        return msg.tool_calls
+    # Llama-family via Ollama sometimes returns the tool call as JSON text
+    # content instead of using the tool_calls field.
+    return _extract_text_tool_call(msg.content or "")
+
+
+def _call_parts(tc: _ToolCall) -> tuple[str, Any, str]:
+    """Return the tool name, raw arguments and call id of one tool call."""
+    if isinstance(tc, dict):
+        raw_args = tc.get("parameters") or tc.get("arguments") or {}
+        return tc["name"], raw_args, "text-tool-0"
+    return tc.function.name, tc.function.arguments, tc.id
+
+
+async def _run_tool_call(tc: _ToolCall, input_types: InputTypes) -> dict[str, str]:
+    """Run one tool call and return the tool message for the model.
+
+    Every failure, from unparsable arguments to a raising tool, becomes an
+    ``{"error": ...}`` result the model can recover from.
+    """
+    fn_name, raw_args, tool_call_id = _call_parts(tc)
+    fn = _TOOL_FNS.get(fn_name)
+    if fn is None:
+        result: object = {"error": f"Unknown tool: {fn_name}"}
+    else:
+        try:
+            args = raw_args if isinstance(raw_args, dict) else json.loads(raw_args)
+            # Llama-family models sometimes wrap scalar args in a list
+            if isinstance(args.get("process_id"), list):
+                args["process_id"] = args["process_id"][0]
+            if fn_name == "execute_pygeoapi_process":
+                args = _coerce_process_inputs(
+                    args, input_types.get(args.get("process_id"), {})
+                )
+            logger.info("Tool %s called with args: %s", fn_name, args)
+            result = await fn(**args)
+        except Exception as exc:
+            logger.warning("Tool %s failed with args %s: %s", fn_name, raw_args, exc)
+            result = {"error": str(exc)}
+    return {"role": "tool", "tool_call_id": tool_call_id, "content": json.dumps(result)}
 
 
 @router.post(
@@ -235,88 +320,33 @@ async def sdss_query(req: _QueryRequest) -> _QueryResponse:
 
     # Pre-fetch catalog + schemas so the LLM only needs to call execute_pygeoapi_process.
     catalog, input_types = await _build_process_catalog()
-    system_prompt = _SYSTEM_PROMPT_TEMPLATE.format(process_catalog=catalog)
-
-    client = AsyncOpenAI(
-        api_key=api_key,
-        base_url=os.environ.get("LLM_BASE_URL", "https://api.openai.com/v1"),
+    client, model, max_tokens = _llm_settings(api_key)
+    messages = _opening_messages(
+        req, _SYSTEM_PROMPT_TEMPLATE.format(process_catalog=catalog)
     )
-    model = os.environ.get("LLM_MODEL", "gpt-4o-mini")
-    max_tokens = int(os.environ.get("LLM_MAX_TOKENS", "1000"))
 
-    messages: list = [{"role": "system", "content": system_prompt}]
-    if req.conversation_history:
-        messages.extend(req.conversation_history[-6:])
-    messages.append({"role": "user", "content": req.query})
-
-    for _round in range(6):
+    for _round in range(MAX_TOOL_ROUNDS):
         resp = await client.chat.completions.create(
             model=model,
-            messages=messages,  # type: ignore[arg-type]
+            messages=messages,
             tools=_TOOL_DEFS,  # type: ignore[arg-type]
             tool_choice="auto",
             max_tokens=max_tokens,
         )
         msg = resp.choices[0].message
-        messages.append(msg)  # type: ignore[arg-type]
-
-        # --- Handle proper tool_calls (OpenAI-compatible models) ---
-        if msg.tool_calls:
-            tool_calls = msg.tool_calls
-        else:
-            # Llama-family via Ollama sometimes returns the tool call as JSON text
-            # content instead of using the tool_calls field.
-            tool_calls = _extract_text_tool_call(msg.content or "")
-
+        messages.append(msg)
+        tool_calls = _tool_calls_of(msg)
         if not tool_calls:
             return _QueryResponse(response=msg.content or "")
-
         for tc in tool_calls:
-            if isinstance(tc, dict):
-                fn_name = tc["name"]
-                raw_args = tc.get("parameters") or tc.get("arguments") or {}
-                tool_call_id = "text-tool-0"
-            else:
-                fn_name = tc.function.name
-                raw_args = tc.function.arguments
-                tool_call_id = tc.id
-
-            fn = _TOOL_FNS.get(fn_name)
-            if fn is None:
-                result: object = {"error": f"Unknown tool: {fn_name}"}
-            else:
-                try:
-                    args = (
-                        raw_args if isinstance(raw_args, dict) else json.loads(raw_args)
-                    )
-                    # Llama-family models sometimes wrap scalar args in a list
-                    if isinstance(args.get("process_id"), list):
-                        args["process_id"] = args["process_id"][0]
-                    if fn_name == "execute_pygeoapi_process":
-                        args = _coerce_process_inputs(
-                            args, input_types.get(args.get("process_id"), {})
-                        )
-                    logger.info("Tool %s called with args: %s", fn_name, args)
-                    result = await fn(**args)
-                except Exception as exc:
-                    logger.warning(
-                        "Tool %s failed with args %s: %s", fn_name, raw_args, exc
-                    )
-                    result = {"error": str(exc)}
-            messages.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": tool_call_id,
-                    "content": json.dumps(result),
-                }
-            )
+            messages.append(await _run_tool_call(tc, input_types))
 
     # The LLM is told to answer in the user's language, but this message
     # never reaches the model, so it comes from the catalog instead.
     return _QueryResponse(response=_("I was unable to complete the spatial analysis."))
 
 
-def _extract_text_tool_call(content: str) -> list[dict] | None:
+def _extract_text_tool_call(content: str) -> list[dict[str, Any]] | None:
     """Parse a tool call that Llama/Ollama returned as JSON text content."""
     content = content.strip()
     if not content.startswith("{"):

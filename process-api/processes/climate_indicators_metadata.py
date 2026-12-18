@@ -115,11 +115,11 @@ PROCESS_METADATA = {
             "description": (
                 "Climate indicator to compute. "
                 "'gdd': Growing Degree Days (requires base_temp, uses tasmin+tasmax). "
-                "'frost_days': Count of days with tasmin < 0 °C. "
-                "'heat_stress_days': Count of days with tasmax > "
+                "'frost_days': Count of days with tasmin below 0 °C. "
+                "'heat_stress_days': Count of days with tasmax above the "
                 "threshold (default 30 °C). "
                 "'pr_total': Total precipitation over the period (mm). "
-                "'pr_days': Count of days with precipitation > "
+                "'pr_days': Count of days with precipitation above the "
                 "threshold (default 1 mm/day)."
             ),
             "schema": {
