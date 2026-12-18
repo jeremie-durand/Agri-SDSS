@@ -293,7 +293,7 @@ def _year_start_from_filename(filename: str) -> datetime | None:
 def _extract_datetime_from_sources(
     metadata: dict | None = None,
     filename: str | None = None,
-) -> datetime | None:
+) -> datetime:
     """Try metadata first, then filename, else fallback.
 
     Args:
