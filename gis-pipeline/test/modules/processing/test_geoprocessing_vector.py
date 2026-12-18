@@ -1,3 +1,5 @@
+"""Unit tests for GeoprocessingVector and the vector-side pipeline helpers."""
+
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,10 +19,12 @@ from gis_pipeline.modules.processing.geoprocessing import (
     GeoprocessingVector,
     _process_non_spatial_table,
     _process_spatial_table,
+    _refresh_gee_geoparquet,
     geoprocessing_vector_data,
     get_gee_field_ids,
     get_gee_gid_map,
     load_field_id_to_gid,
+    stamp_gee_flags_on_field_boundaries,
 )
 from gis_pipeline.services.mapping import NamingPatterns
 from pyproj import CRS
@@ -35,10 +39,8 @@ _MAX = Config.POSTGRES_MAX_NAME_LENGTH
 # Fixtures - GeoDataFrames
 # ------------------------------------------
 @pytest.fixture
-def gdf_points_harmonization_fixture():
-    """
-    Sample GeoDataFrame for testing data harmonization.
-    """
+def gdf_points_harmonization_fixture() -> gpd.GeoDataFrame:
+    """Sample GeoDataFrame for testing data harmonization."""
     data = {
         "Nom": ["A", "B", "B", None, "Na", "N/A"],
         "Valeur": [1, 2, 2, 3, 4, 5],
@@ -57,19 +59,15 @@ def gdf_points_harmonization_fixture():
 
 
 @pytest.fixture
-def gdf_with_null_geoms():
-    """
-    Fixture for GeoDataFrame with some null geometries.
-    """
+def gdf_with_null_geoms() -> gpd.GeoDataFrame:
+    """Fixture for GeoDataFrame with some null geometries."""
     data = {"attr": [1, 2, 3], "geometry": [Point(0, 0), None, Point(1, 1)]}
     return gpd.GeoDataFrame(data, geometry="geometry")
 
 
 @pytest.fixture
-def gdf_with_polygons():
-    """
-    Fixture for GeoDataFrame with polygons.
-    """
+def gdf_with_polygons() -> gpd.GeoDataFrame:
+    """Fixture for GeoDataFrame with polygons."""
     data = {
         "attr": [1, 2],
         "geometry": [
@@ -83,10 +81,8 @@ def gdf_with_polygons():
 
 
 @pytest.fixture
-def gdf_epsg3857():
-    """
-    Fixture for GeoDataFrame in EPSG:3857.
-    """
+def gdf_epsg3857() -> gpd.GeoDataFrame:
+    """Fixture for GeoDataFrame in EPSG:3857."""
     # GeoDataFrame in EPSG:3857
     return gpd.GeoDataFrame(
         {"attr": [1, 2]}, geometry=[Point(0, 0), Point(1, 1)], crs="EPSG:3857"
@@ -94,18 +90,14 @@ def gdf_epsg3857():
 
 
 @pytest.fixture
-def gdf_no_crs():
-    """
-    Fixture for GeoDataFrame with no CRS.
-    """
+def gdf_no_crs() -> gpd.GeoDataFrame:
+    """Fixture for GeoDataFrame with no CRS."""
     return gpd.GeoDataFrame({"attr": [1, 2]}, geometry=[Point(0, 0), Point(1, 1)])
 
 
 @pytest.fixture
-def gdf_with_overlapping_polygons():
-    """
-    Fixture for GeoDataFrame with overlapping polygons.
-    """
+def gdf_with_overlapping_polygons() -> gpd.GeoDataFrame:
+    """Fixture for GeoDataFrame with overlapping polygons."""
     data = {
         "attr": [1, 2],
         "geometry": [
@@ -122,7 +114,7 @@ def gdf_with_overlapping_polygons():
 # Fixture - Temporary vector files
 # ------------------------------------------
 @pytest.fixture
-def temp_vector_files(tmp_path):
+def temp_vector_files(tmp_path: Path) -> dict[str, Path | gpd.GeoDataFrame]:
     """Create temporary vector files (shapefile, geojson, gpkg) and return paths + original gdf."""
     # sample GeoDataFrame
     gdf = gpd.GeoDataFrame(
@@ -152,7 +144,7 @@ def temp_vector_files(tmp_path):
 
 
 @pytest.fixture
-def temp_multilayer_gpkg(tmp_path):
+def temp_multilayer_gpkg(tmp_path: Path) -> dict[str, Path]:
     """Create a temporary multi-layer GeoPackage and return its path."""
     gpkg_path = tmp_path / "multi_layer.gpkg"
 
@@ -179,7 +171,7 @@ def temp_multilayer_gpkg(tmp_path):
 # ------------------------------------------
 # Test cases for GeoprocessingVector._find_overlapping_polygons()
 # ------------------------------------------
-def test_find_overlapping_polygons_no_overlaps():
+def test_find_overlapping_polygons_no_overlaps() -> None:
     """Test _find_overlapping_polygons with non-overlapping polygons."""
     gdf = gpd.GeoDataFrame(
         {
@@ -206,7 +198,7 @@ def test_find_overlapping_polygons_no_overlaps():
     assert overlaps == []
 
 
-def test_find_overlapping_polygons_with_overlaps():
+def test_find_overlapping_polygons_with_overlaps() -> None:
     """Test _find_overlapping_polygons with overlapping polygons."""
     gdf = gpd.GeoDataFrame(
         {
@@ -235,7 +227,7 @@ def test_find_overlapping_polygons_with_overlaps():
     assert (1, 0) in overlaps
 
 
-def test_find_overlapping_polygons_touching_not_overlapping():
+def test_find_overlapping_polygons_touching_not_overlapping() -> None:
     """Test _find_overlapping_polygons with touching but not overlapping polygons."""
     gdf = gpd.GeoDataFrame(
         {
@@ -267,7 +259,7 @@ def test_find_overlapping_polygons_touching_not_overlapping():
     assert (1, 0) in overlaps
 
 
-def test_find_overlapping_polygons_empty_geodataframe():
+def test_find_overlapping_polygons_empty_geodataframe() -> None:
     """Test _find_overlapping_polygons with empty GeoDataFrame."""
     gdf = gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs="EPSG:4326")
 
@@ -284,7 +276,7 @@ def test_find_overlapping_polygons_empty_geodataframe():
     assert overlaps == []
 
 
-def test_find_overlapping_polygons_no_polygons():
+def test_find_overlapping_polygons_no_polygons() -> None:
     """Test _find_overlapping_polygons with GeoDataFrame containing no polygons."""
     gdf = gpd.GeoDataFrame(
         {"id": [1, 2, 3], "geometry": [Point(0, 0), Point(1, 1), Point(2, 2)]},
@@ -304,7 +296,7 @@ def test_find_overlapping_polygons_no_polygons():
     assert overlaps == []
 
 
-def test_find_overlapping_polygons_mixed_geometry_types_reindexed():
+def test_find_overlapping_polygons_mixed_geometry_types_reindexed() -> None:
     """Test _find_overlapping_polygons with mixed geometry types."""
     gdf = gpd.GeoDataFrame(
         {
@@ -336,7 +328,7 @@ def test_find_overlapping_polygons_mixed_geometry_types_reindexed():
     assert (1, 0) in overlaps
 
 
-def test_find_overlapping_polygons_multipolygon():
+def test_find_overlapping_polygons_multipolygon() -> None:
     """Test _find_overlapping_polygons with MultiPolygon geometries."""
     # Create MultiPolygons
     poly1 = Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])
@@ -368,7 +360,7 @@ def test_find_overlapping_polygons_multipolygon():
     assert (1, 0) in overlaps
 
 
-def test_find_overlapping_polygons_single_polygon():
+def test_find_overlapping_polygons_single_polygon() -> None:
     """Test _find_overlapping_polygons with single polygon."""
     gdf = gpd.GeoDataFrame(
         {"id": [1], "geometry": [Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])]},
@@ -388,7 +380,7 @@ def test_find_overlapping_polygons_single_polygon():
     assert overlaps == []
 
 
-def test_find_overlapping_polygons_multiple_overlaps():
+def test_find_overlapping_polygons_multiple_overlaps() -> None:
     """Test _find_overlapping_polygons with multiple overlapping polygons."""
     gdf = gpd.GeoDataFrame(
         {
@@ -423,7 +415,7 @@ def test_find_overlapping_polygons_multiple_overlaps():
         assert pair in overlaps
 
 
-def test_find_overlapping_polygons_identical_polygons():
+def test_find_overlapping_polygons_identical_polygons() -> None:
     """Test _find_overlapping_polygons with identical polygons."""
     polygon = Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])
 
@@ -448,7 +440,7 @@ def test_find_overlapping_polygons_identical_polygons():
     assert (1, 0) in overlaps
 
 
-def test_find_overlapping_polygons_large_dataset():
+def test_find_overlapping_polygons_large_dataset() -> None:
     """Test _find_overlapping_polygons with larger dataset."""
     # Create a grid of polygons with some overlaps
     polygons = []
@@ -490,7 +482,7 @@ def test_find_overlapping_polygons_large_dataset():
         assert (j, i) in overlap_set
 
 
-def test_find_overlapping_polygons_invalid_geometry_column():
+def test_find_overlapping_polygons_invalid_geometry_column() -> None:
     """Test _find_overlapping_polygons with invalid geometry column name."""
     gdf = gpd.GeoDataFrame(
         {
@@ -516,7 +508,7 @@ def test_find_overlapping_polygons_invalid_geometry_column():
         )
 
 
-def test_find_overlapping_polygons_polygon_within_polygon():
+def test_find_overlapping_polygons_polygon_within_polygon() -> None:
     """Test _find_overlapping_polygons with polygon completely within another."""
     gdf = gpd.GeoDataFrame(
         {
@@ -545,7 +537,7 @@ def test_find_overlapping_polygons_polygon_within_polygon():
     assert (1, 0) in overlaps
 
 
-def test_find_overlapping_polygons_complex_shapes():
+def test_find_overlapping_polygons_complex_shapes() -> None:
     """Test _find_overlapping_polygons with complex polygon shapes."""
     # L-shaped polygons that overlap
     l_shape1 = Polygon([(0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2), (0, 0)])
@@ -572,7 +564,7 @@ def test_find_overlapping_polygons_complex_shapes():
     assert (1, 0) in overlaps
 
 
-def test_find_overlapping_polygons_return_type():
+def test_find_overlapping_polygons_return_type() -> None:
     """Test that _find_overlapping_polygons returns correct type."""
     gdf = gpd.GeoDataFrame(
         {"geometry": [Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])]}, crs="EPSG:4326"
@@ -597,7 +589,7 @@ def test_find_overlapping_polygons_return_type():
 
 
 @pytest.mark.parametrize("overlap_type", ["partial", "complete", "touching"])
-def test_find_overlapping_polygons_different_overlap_types(overlap_type):
+def test_find_overlapping_polygons_different_overlap_types(overlap_type: str) -> None:
     """Parametrized test for different types of polygon overlaps."""
     if overlap_type == "partial":
         poly1 = Polygon([(0, 0), (2, 0), (2, 2), (0, 2)])
@@ -630,7 +622,7 @@ def test_find_overlapping_polygons_different_overlap_types(overlap_type):
 # ------------------------------------------
 # Test cases for GeoprocessingVector._read_csv_as_gdf()
 # ------------------------------------------
-def test_read_csv_as_gdf_success_lon_lat(tmp_path):
+def test_read_csv_as_gdf_success_lon_lat(tmp_path: Path) -> None:
     """Should read CSV with lon/lat columns and produce a GeoDataFrame with EPSG:4326 by default."""
     csv_path = tmp_path / "coords.csv"
     df = pd.DataFrame({"Lon": [0.0, 1.0], "Lat": [0.5, 1.5], "attr": [10, 20]})
@@ -644,7 +636,9 @@ def test_read_csv_as_gdf_success_lon_lat(tmp_path):
     assert gdf.crs.to_epsg() == 4326
 
 
-def test_read_csv_as_gdf_fallback_to_latin1(monkeypatch, tmp_path):
+def test_read_csv_as_gdf_fallback_to_latin1(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """Simulate UnicodeDecodeError on first pd.read_csv call and ensure latin1 fallback is used."""
     csv_path = tmp_path / "latin1.csv"
     # create a simple file (content doesn't matter because we patch pd.read_csv)
@@ -657,7 +651,7 @@ def test_read_csv_as_gdf_fallback_to_latin1(monkeypatch, tmp_path):
     assert gdf.geometry.iloc[0].y == 0
 
 
-def test_read_csv_as_gdf_missing_coordinate_columns_raises(tmp_path):
+def test_read_csv_as_gdf_missing_coordinate_columns_raises(tmp_path: Path) -> None:
     """CSV without coordinate columns must raise ValueError."""
     csv_path = tmp_path / "no_coords.csv"
     pd.DataFrame({"a": [1], "b": [2]}).to_csv(csv_path, index=False)
@@ -668,7 +662,7 @@ def test_read_csv_as_gdf_missing_coordinate_columns_raises(tmp_path):
         GeoprocessingVector._read_csv_as_gdf(vector_file=csv_path)
 
 
-def test_read_csv_as_gdf_uses_registry_crs(tmp_path):
+def test_read_csv_as_gdf_uses_registry_crs(tmp_path: Path) -> None:
     """If CSVDataRegistryForSourceCRS contains an entry for the file stem, its CRS should be used."""
     csv_path = tmp_path / "testcsv.csv"
     pd.DataFrame({"lon": [2.0], "lat": [3.0]}).to_csv(csv_path, index=False)
@@ -677,7 +671,7 @@ def test_read_csv_as_gdf_uses_registry_crs(tmp_path):
     class FakeRegistry:
         __members__ = {"testcsv": True}
 
-        def __getitem__(self, key):
+        def __getitem__(self, key: str) -> SimpleNamespace:
             # emulate Enum member with .value, where value is a tuple and CRS is at index 1
             return SimpleNamespace(value=(None, "EPSG:3857"))
 
@@ -692,7 +686,7 @@ def test_read_csv_as_gdf_uses_registry_crs(tmp_path):
         assert gdf.crs.to_epsg() == 3857
 
 
-def test_read_csv_as_gdf_explicit_source_crs_wins(tmp_path):
+def test_read_csv_as_gdf_explicit_source_crs_wins(tmp_path: Path) -> None:
     """An explicit source_crs must override both the registry and the default."""
     csv_path = tmp_path / "parcelles.csv"
     pd.DataFrame({"x": [500000.0], "y": [6600000.0]}).to_csv(csv_path, index=False)
@@ -703,7 +697,7 @@ def test_read_csv_as_gdf_explicit_source_crs_wins(tmp_path):
     assert gdf.crs.to_epsg() == 2154
 
 
-def test_read_csv_as_gdf_reads_sidecar_prj(tmp_path):
+def test_read_csv_as_gdf_reads_sidecar_prj(tmp_path: Path) -> None:
     """A sidecar .prj next to the CSV must supply the CRS when the registry has no entry."""
     csv_path = tmp_path / "parcelles.csv"
     pd.DataFrame({"x": [500000.0], "y": [6600000.0]}).to_csv(csv_path, index=False)
@@ -735,7 +729,7 @@ def test_read_csv_as_gdf_warns_when_crs_assumed(tmp_path: Path) -> None:
 # ------------------------------------------
 # Test cases for GeoprocessingVector.validate_vector_data()
 # ------------------------------------------
-def test_validate_vector_data_success(gdf_polygon_fixture):
+def test_validate_vector_data_success(gdf_polygon_fixture: gpd.GeoDataFrame) -> None:
     """Test successful validation of a valid GeoDataFrame."""
     with patch("gis_pipeline.modules.processing.geoprocessing.logger") as mock_logger:
         geoprocessing_vector = GeoprocessingVector(
@@ -767,7 +761,7 @@ def test_validate_vector_data_success(gdf_polygon_fixture):
         {"a": 1},  # Dictionary
     ],
 )
-def test_validate_vector_data_invalid_input_types(invalid_input):
+def test_validate_vector_data_invalid_input_types(invalid_input: object) -> None:
     """Validation fails when input is not a GeoDataFrame."""
     geoprocessing_vector = GeoprocessingVector(
         gdf=invalid_input,
@@ -781,7 +775,7 @@ def test_validate_vector_data_invalid_input_types(invalid_input):
         geoprocessing_vector.validate_vector_data()
 
 
-def test_validate_vector_data_empty_gdf():
+def test_validate_vector_data_empty_gdf() -> None:
     """Empty GeoDataFrame should pass validation with a warning."""
     gdf = gpd.GeoDataFrame(columns=["geometry"], crs="EPSG:4326")
 
@@ -796,7 +790,7 @@ def test_validate_vector_data_empty_gdf():
     assert geoprocessing_vector.gdf.empty
 
 
-def test_validate_vector_data_missing_geometry_column():
+def test_validate_vector_data_missing_geometry_column() -> None:
     """Validation passed when the geometry column is absent."""
     df = pd.DataFrame({"attr": [1, 2], "some_column": ["a", "b"]})
     geoprocessing_vector = GeoprocessingVector(
@@ -809,7 +803,7 @@ def test_validate_vector_data_missing_geometry_column():
     assert isinstance(geoprocessing_vector.gdf, pd.DataFrame)
 
 
-def test_validate_vector_data_geometry_column_not_in_columns():
+def test_validate_vector_data_geometry_column_not_in_columns() -> None:
     """Validation passes when geometry attribute is missing from columns, converting to DataFrame."""
     gdf = gpd.GeoDataFrame({"attr": [1, 2]}, geometry=[Point(0, 0), Point(1, 1)])
     gdf.crs = "EPSG:4326"
@@ -826,7 +820,7 @@ def test_validate_vector_data_geometry_column_not_in_columns():
     assert isinstance(geoprocessing_vector.gdf, pd.DataFrame)
 
 
-def test_validate_vector_data_no_crs():
+def test_validate_vector_data_no_crs() -> None:
     """Validation fails when CRS is missing."""
     gdf = gpd.GeoDataFrame({"attr": [1, 2]}, geometry=[Point(0, 0), Point(1, 1)])
     geoprocessing_vector = GeoprocessingVector(
@@ -841,7 +835,7 @@ def test_validate_vector_data_no_crs():
         geoprocessing_vector.validate_vector_data()
 
 
-def test_validate_vector_data_crs_no_epsg():
+def test_validate_vector_data_crs_no_epsg() -> None:
     """Validation fails when CRS cannot be converted to EPSG."""
     gdf = gpd.GeoDataFrame({"attr": [1, 2]}, geometry=[Point(0, 0), Point(1, 1)])
     gdf.crs = "EPSG:4326"
@@ -851,14 +845,16 @@ def test_validate_vector_data_crs_no_epsg():
         collection_id=Config.STAC_COLLECTION_ID,
     )
 
-    with patch.object(geoprocessing_vector.gdf.crs, "to_epsg", return_value=None):
-        with pytest.raises(
+    with (
+        patch.object(geoprocessing_vector.gdf.crs, "to_epsg", return_value=None),
+        pytest.raises(
             ValueError, match="GeoDataFrame CRS is invalid or not EPSG compatible"
-        ):
-            geoprocessing_vector.validate_vector_data()
+        ),
+    ):
+        geoprocessing_vector.validate_vector_data()
 
 
-def test_validate_vector_data_crs_unreadable():
+def test_validate_vector_data_crs_unreadable() -> None:
     """Validation fails when the CRS cannot be read at all."""
     gdf = gpd.GeoDataFrame({"attr": [1, 2]}, geometry=[Point(0, 0), Point(1, 1)])
     gdf.crs = "EPSG:4326"
@@ -868,16 +864,16 @@ def test_validate_vector_data_crs_unreadable():
         collection_id=Config.STAC_COLLECTION_ID,
     )
 
-    with patch.object(
-        geoprocessing_vector.gdf.crs, "to_epsg", side_effect=RuntimeError("boom")
+    with (
+        patch.object(
+            geoprocessing_vector.gdf.crs, "to_epsg", side_effect=RuntimeError("boom")
+        ),
+        pytest.raises(ValueError, match="GeoDataFrame CRS is invalid or unreadable"),
     ):
-        with pytest.raises(
-            ValueError, match="GeoDataFrame CRS is invalid or unreadable"
-        ):
-            geoprocessing_vector.validate_vector_data()
+        geoprocessing_vector.validate_vector_data()
 
 
-def test_validate_vector_data_index_reset():
+def test_validate_vector_data_index_reset() -> None:
     """Index is reset to a default RangeIndex."""
     gdf = gpd.GeoDataFrame(
         {"attr": [1, 2, 3]}, geometry=[Point(0, 0), Point(1, 1), Point(2, 2)]
@@ -897,7 +893,7 @@ def test_validate_vector_data_index_reset():
     assert geoprocessing_vector.gdf.index.equals(expected_index)
 
 
-def test_validate_vector_data_preserves_data():
+def test_validate_vector_data_preserves_data() -> None:
     """Data content is preserved after validation."""
     original_data = {"attr": [1, 2], "name": ["A", "B"]}
     original_geometry = [Point(0, 0), Point(1, 1)]
@@ -917,7 +913,7 @@ def test_validate_vector_data_preserves_data():
     assert len(geoprocessing_vector.gdf) == len(original_geometry)
 
 
-def test_validate_vector_data_multiple_calls_idempotent():
+def test_validate_vector_data_multiple_calls_idempotent() -> None:
     """Multiple validations remain idempotent."""
     gdf = gpd.GeoDataFrame({"attr": [1, 2]}, geometry=[Point(0, 0), Point(1, 1)])
     gdf.crs = "EPSG:4326"
@@ -935,7 +931,7 @@ def test_validate_vector_data_multiple_calls_idempotent():
     assert len(geoprocessing_vector.gdf) == 2
 
 
-def test_validate_vector_data_with_different_crs_formats():
+def test_validate_vector_data_with_different_crs_formats() -> None:
     """Validation handles multiple CRS formats."""
     geometries = [Point(0, 0), Point(1, 1)]
     crs_formats = [
@@ -970,7 +966,7 @@ def test_validate_vector_data_with_different_crs_formats():
             continue
 
 
-def test_validate_vector_data_edge_case_single_row():
+def test_validate_vector_data_edge_case_single_row() -> None:
     """Validation works on a single-row GeoDataFrame."""
     gdf = gpd.GeoDataFrame({"attr": [1]}, geometry=[Point(0, 0)])
     gdf.crs = "EPSG:4326"
@@ -987,7 +983,7 @@ def test_validate_vector_data_edge_case_single_row():
     assert isinstance(geoprocessing_vector.gdf, gpd.GeoDataFrame)
 
 
-def test_validate_vector_data_edge_case_many_columns():
+def test_validate_vector_data_edge_case_many_columns() -> None:
     """Validation handles many attribute columns."""
     data = {f"col_{i}": [i, i + 1] for i in range(100)}
     data["geometry"] = [Point(0, 0), Point(1, 1)]
@@ -1009,10 +1005,10 @@ def test_validate_vector_data_edge_case_many_columns():
 # ------------------------------------------
 # Test cases for GeoprocessingVector.harmonize_gdf()
 # ------------------------------------------
-def test_harmonize_gdf_removes_duplicates(gdf_points_harmonization_fixture):
-    """
-    Test if the harmonize_gdf method removes duplicate rows.
-    """
+def test_harmonize_gdf_removes_duplicates(
+    gdf_points_harmonization_fixture: gpd.GeoDataFrame,
+) -> None:
+    """Test if the harmonize_gdf method removes duplicate rows."""
     geoprocessing_vector = GeoprocessingVector(
         gdf=gdf_points_harmonization_fixture,
         target_crs=Config.GLOBAL_CRS,
@@ -1029,10 +1025,10 @@ def test_harmonize_gdf_removes_duplicates(gdf_points_harmonization_fixture):
     ), "The GeoDataFrame still have duplicates."
 
 
-def test_harmonize_gdf_handles_nulls(gdf_points_harmonization_fixture):
-    """
-    Test if the harmonize_gdf method handles null values.
-    """
+def test_harmonize_gdf_handles_nulls(
+    gdf_points_harmonization_fixture: gpd.GeoDataFrame,
+) -> None:
+    """Test if the harmonize_gdf method handles null values."""
     geoprocessing_vector = GeoprocessingVector(
         gdf=gdf_points_harmonization_fixture,
         target_crs=Config.GLOBAL_CRS,
@@ -1043,10 +1039,10 @@ def test_harmonize_gdf_handles_nulls(gdf_points_harmonization_fixture):
     assert null_count > 0, f"Expected some nulls, found {null_count}"
 
 
-def test_harmonize_gdf_renames_columns(gdf_points_harmonization_fixture):
-    """
-    Test if the harmonize_gdf method renames columns correctly.
-    """
+def test_harmonize_gdf_renames_columns(
+    gdf_points_harmonization_fixture: gpd.GeoDataFrame,
+) -> None:
+    """Test if the harmonize_gdf method renames columns correctly."""
     geoprocessing_vector = GeoprocessingVector(
         gdf=gdf_points_harmonization_fixture,
         target_crs=Config.GLOBAL_CRS,
@@ -1084,7 +1080,7 @@ def test_harmonize_gdf_renames_columns(gdf_points_harmonization_fixture):
         assert " " not in c
 
 
-def test_harmonize_gdf_strips_accented_column_names():
+def test_harmonize_gdf_strips_accented_column_names() -> None:
     """Column names with accented characters must be reduced to ASCII equivalents."""
     gdf = gpd.GeoDataFrame(
         {"année": [2023], "région": ["QC"], "geometry": [Point(0, 0)]},
@@ -1103,10 +1099,10 @@ def test_harmonize_gdf_strips_accented_column_names():
     assert "region" in cols
 
 
-def test_harmonize_gdf_drops_null_geometries(gdf_points_harmonization_fixture):
-    """
-    Test if the harmonize_gdf method drops rows with null geometries.
-    """
+def test_harmonize_gdf_drops_null_geometries(
+    gdf_points_harmonization_fixture: gpd.GeoDataFrame,
+) -> None:
+    """Test if the harmonize_gdf method drops rows with null geometries."""
     geoprocessing_vector = GeoprocessingVector(
         gdf=gdf_points_harmonization_fixture,
         target_crs=Config.GLOBAL_CRS,
@@ -1116,10 +1112,8 @@ def test_harmonize_gdf_drops_null_geometries(gdf_points_harmonization_fixture):
     assert geoprocessing_vector.gdf.loc[:, "geometry"].isnull().sum() == 0
 
 
-def test_harmonize_gdf_invalid_input():
-    """
-    Test if the harmonize_gdf method raises an error for invalid input.
-    """
+def test_harmonize_gdf_invalid_input() -> None:
+    """Test if the harmonize_gdf method raises an error for invalid input."""
     geoprocessing_vector = GeoprocessingVector(
         gdf=pd.DataFrame({"a": [1, 2, 3]}),
         target_crs=Config.GLOBAL_CRS,
@@ -1132,10 +1126,10 @@ def test_harmonize_gdf_invalid_input():
 # ------------------------------------------
 # Test cases for GeoprocessingVector.clean_geometries_gdf()
 # ------------------------------------------
-def test_clean_geometries_gdf_removes_nulls(gdf_with_null_geoms):
-    """
-    Test if the clean_geometries_gdf method removes rows with null geometries.
-    """
+def test_clean_geometries_gdf_removes_nulls(
+    gdf_with_null_geoms: gpd.GeoDataFrame,
+) -> None:
+    """Test if the clean_geometries_gdf method removes rows with null geometries."""
     geoprocessing_vector = GeoprocessingVector(
         gdf=gdf_with_null_geoms,
         target_crs=Config.GLOBAL_CRS,
@@ -1148,10 +1142,10 @@ def test_clean_geometries_gdf_removes_nulls(gdf_with_null_geoms):
     )  # Only rows with valid geometry remain
 
 
-def test_clean_geometries_gdf_detects_geometry_column(gdf_with_null_geoms):
-    """
-    Test if the clean_geometries_gdf method detects the geometry column correctly.
-    """
+def test_clean_geometries_gdf_detects_geometry_column(
+    gdf_with_null_geoms: gpd.GeoDataFrame,
+) -> None:
+    """Test if the clean_geometries_gdf method detects the geometry column correctly."""
     geoprocessing_vector = GeoprocessingVector(
         gdf=gdf_with_null_geoms,
         target_crs=Config.GLOBAL_CRS,
@@ -1162,10 +1156,10 @@ def test_clean_geometries_gdf_detects_geometry_column(gdf_with_null_geoms):
     assert "geometry" in geoprocessing_vector.gdf.columns
 
 
-def test_clean_geometries_gdf_check_overlaps(gdf_with_polygons):
-    """
-    Test if the clean_geometries_gdf method checks for overlaps in polygons.
-    """
+def test_clean_geometries_gdf_check_overlaps(
+    gdf_with_polygons: gpd.GeoDataFrame,
+) -> None:
+    """Test if the clean_geometries_gdf method checks for overlaps in polygons."""
     geoprocessing_vector = GeoprocessingVector(
         gdf=gdf_with_polygons,
         target_crs=Config.GLOBAL_CRS,
@@ -1180,16 +1174,16 @@ def test_clean_geometries_gdf_check_overlaps(gdf_with_polygons):
 # Test cases for GeoprocessingVector.harmonize_crs_gdf()
 # ------------------------------------------
 @pytest.mark.parametrize(
-    "initial_crs,expected_epsg",
+    ("initial_crs", "expected_epsg"),
     [
         (3857, 4326),  # Different crs
         (4326, 4326),  # Same crs
     ],
 )
-def test_harmonize_crs_gdf(initial_crs, expected_epsg, gdf_epsg3857):
-    """
-    Test harmonize_crs_gdf for reprojection and no-op when already EPSG:4326.
-    """
+def test_harmonize_crs_gdf(
+    initial_crs: int, expected_epsg: int, gdf_epsg3857: gpd.GeoDataFrame
+) -> None:
+    """Test harmonize_crs_gdf for reprojection and no-op when already EPSG:4326."""
     gdf = gdf_epsg3857.copy()
     gdf = gdf.set_crs(epsg=initial_crs, allow_override=True)
 
@@ -1204,23 +1198,23 @@ def test_harmonize_crs_gdf(initial_crs, expected_epsg, gdf_epsg3857):
     assert geoprocessing_vector.gdf.crs.to_epsg() == expected_epsg
 
 
-def test_harmonize_crs_gdf_missing_crs(gdf_no_crs):
-    """
-    Test if the harmonize_crs_gdf method raises an error for GeoDataFrame with no CRS.
-    """
+def test_harmonize_crs_gdf_missing_crs(gdf_no_crs: gpd.GeoDataFrame) -> None:
+    """Test if the harmonize_crs_gdf method raises an error for GeoDataFrame with no CRS."""
     geoprocessing_vector = GeoprocessingVector(
         gdf=gdf_no_crs,
         target_crs=Config.GLOBAL_CRS,
         collection_id=Config.STAC_COLLECTION_ID,
     )
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="must have a CRS set"):
         geoprocessing_vector.harmonize_crs_gdf()
 
 
 # ------------------------------------------
 # Test cases for GeoprocessingVector.convert_vector_files_to_gdf()
 # ------------------------------------------
-def test_convert_vector_files_to_gdf_single_file_single_layer(temp_vector_files):
+def test_convert_vector_files_to_gdf_single_file_single_layer(
+    temp_vector_files: dict[str, Path | gpd.GeoDataFrame],
+) -> None:
     """Test converting single vector file with single layer."""
     vector_files = [temp_vector_files["shapefile"]]
 
@@ -1245,7 +1239,9 @@ def test_convert_vector_files_to_gdf_single_file_single_layer(temp_vector_files)
     assert gdf.crs is not None
 
 
-def test_convert_vector_files_to_gdf_multiple_files(temp_vector_files):
+def test_convert_vector_files_to_gdf_multiple_files(
+    temp_vector_files: dict[str, Path | gpd.GeoDataFrame],
+) -> None:
     """Test converting multiple vector files."""
     vector_files = [
         temp_vector_files["shapefile"],
@@ -1268,7 +1264,9 @@ def test_convert_vector_files_to_gdf_multiple_files(temp_vector_files):
         assert len(gdf) == 2
 
 
-def test_convert_vector_files_to_gdf_multilayer_file(temp_multilayer_gpkg):
+def test_convert_vector_files_to_gdf_multilayer_file(
+    temp_multilayer_gpkg: dict[str, Path],
+) -> None:
     """Test converting file with multiple layers."""
     vector_files = [temp_multilayer_gpkg["path"]]
 
@@ -1287,7 +1285,7 @@ def test_convert_vector_files_to_gdf_multilayer_file(temp_multilayer_gpkg):
     assert expected_name2 in names
 
     # Check GeoDataFrames have expected content (fixture writes 'id' and 'name')
-    gdfs_by_name = {name: gdf for name, gdf in result}
+    gdfs_by_name = dict(result)
 
     layer1_gdf = gdfs_by_name[expected_name1]
     layer2_gdf = gdfs_by_name[expected_name2]
@@ -1298,7 +1296,7 @@ def test_convert_vector_files_to_gdf_multilayer_file(temp_multilayer_gpkg):
     assert len(layer2_gdf) == 2
 
 
-def test_convert_vector_files_to_gdf_empty_list():
+def test_convert_vector_files_to_gdf_empty_list() -> None:
     """Test with empty list of files."""
     result = GeoprocessingVector.convert_vector_files_to_gdf(vector_files=[])
 
@@ -1306,10 +1304,8 @@ def test_convert_vector_files_to_gdf_empty_list():
     assert isinstance(result, list)
 
 
-def test_convert_vector_files_to_gdf_nonexistent_file(tmp_path):
+def test_convert_vector_files_to_gdf_nonexistent_file(tmp_path: Path) -> None:
     """Test with non-existent file raises VectorProcessingError."""
-    from gis_pipeline.core.exceptions import VectorProcessingError
-
     nonexistent_file = tmp_path / "does_not_exist.shp"
     vector_files = [nonexistent_file]
 
@@ -1320,8 +1316,8 @@ def test_convert_vector_files_to_gdf_nonexistent_file(tmp_path):
 @patch("gis_pipeline.modules.processing.geoprocessing.fiona.listlayers")
 @patch("gis_pipeline.modules.processing.geoprocessing.gpd.read_file")
 def test_convert_vector_files_to_gdf_fiona_exception(
-    mock_read_file, mock_listlayers, tmp_path
-):
+    mock_read_file: MagicMock, mock_listlayers: MagicMock, tmp_path: Path
+) -> None:
     """Test when fiona.listlayers raises exception."""
     test_file = tmp_path / "test.shp"
     test_file.touch()  # Create empty file
@@ -1337,8 +1333,8 @@ def test_convert_vector_files_to_gdf_fiona_exception(
 @patch("gis_pipeline.modules.processing.geoprocessing.fiona.listlayers")
 @patch("gis_pipeline.modules.processing.geoprocessing.gpd.read_file")
 def test_convert_vector_files_to_gdf_geopandas_exception(
-    mock_read_file, mock_listlayers, tmp_path
-):
+    mock_read_file: MagicMock, mock_listlayers: MagicMock, tmp_path: Path
+) -> None:
     """Test when geopandas.read_file raises exception."""
     test_file = tmp_path / "test.shp"
     test_file.touch()
@@ -1360,8 +1356,11 @@ def test_convert_vector_files_to_gdf_geopandas_exception(
 @patch("gis_pipeline.modules.processing.geoprocessing.fiona.listlayers")
 @patch("gis_pipeline.modules.processing.geoprocessing.gpd.read_file")
 def test_convert_vector_files_to_gdf_skips_esri_network_tables(
-    mock_read_file, mock_listlayers, mock_read_info, tmp_path
-):
+    mock_read_file: MagicMock,
+    mock_listlayers: MagicMock,
+    mock_read_info: MagicMock,
+    tmp_path: Path,
+) -> None:
     """Geometric-network tables of a .gdb are not read."""
     gdb_file = tmp_path / "network.gdb"
     gdb_file.mkdir()
@@ -1376,7 +1375,7 @@ def test_convert_vector_files_to_gdf_skips_esri_network_tables(
     mock_read_file.assert_called_once_with(gdb_file, layer="RH_L")
 
 
-def test_convert_vector_files_to_gdf_name_harmonization(tmp_path):
+def test_convert_vector_files_to_gdf_name_harmonization(tmp_path: Path) -> None:
     """Test that file names are properly harmonized."""
     # Create file with name that needs harmonization
     gdf = gpd.GeoDataFrame({"id": [1], "geometry": [Point(0, 0)]}, crs="EPSG:4326")
@@ -1397,7 +1396,9 @@ def test_convert_vector_files_to_gdf_name_harmonization(tmp_path):
     assert isinstance(gdf_result, gpd.GeoDataFrame)
 
 
-def test_convert_vector_files_to_gdf_layer_name_harmonization(temp_multilayer_gpkg):
+def test_convert_vector_files_to_gdf_layer_name_harmonization(
+    temp_multilayer_gpkg: dict[str, Path],
+) -> None:
     """Test that layer names are properly harmonized."""
     # Create geopackage with layer names that need harmonization
     gpkg_path = temp_multilayer_gpkg["path"].parent / "special_layers.gpkg"
@@ -1430,7 +1431,9 @@ def test_convert_vector_files_to_gdf_layer_name_harmonization(temp_multilayer_gp
 
 
 @patch("gis_pipeline.modules.processing.geoprocessing.fiona.listlayers")
-def test_convert_vector_files_to_gdf_no_layers(mock_listlayers, tmp_path):
+def test_convert_vector_files_to_gdf_no_layers(
+    mock_listlayers: MagicMock, tmp_path: Path
+) -> None:
     """Test when fiona.listlayers returns empty list."""
     test_file = tmp_path / "empty.shp"
     test_file.touch()
@@ -1443,7 +1446,9 @@ def test_convert_vector_files_to_gdf_no_layers(mock_listlayers, tmp_path):
     assert result == []
 
 
-def test_convert_vector_files_to_gdf_pathlib_path_objects(temp_vector_files):
+def test_convert_vector_files_to_gdf_pathlib_path_objects(
+    temp_vector_files: dict[str, Path | gpd.GeoDataFrame],
+) -> None:
     """Test that function works with pathlib.Path objects."""
     vector_files = [
         Path(temp_vector_files["shapefile"]),
@@ -1460,7 +1465,9 @@ def test_convert_vector_files_to_gdf_pathlib_path_objects(temp_vector_files):
 
 
 @pytest.mark.parametrize("file_extension", [".shp", ".geojson", ".gpkg"])
-def test_convert_vector_files_to_gdf_different_formats(tmp_path, file_extension):
+def test_convert_vector_files_to_gdf_different_formats(
+    tmp_path: Path, file_extension: str
+) -> None:
     """Parametrized test for different vector file formats."""
     gdf = gpd.GeoDataFrame(
         {"id": [1, 2], "geometry": [Point(0, 0), Point(1, 1)]}, crs="EPSG:4326"
@@ -1481,7 +1488,9 @@ def test_convert_vector_files_to_gdf_different_formats(tmp_path, file_extension)
     assert len(result_gdf) == 2
 
 
-def test_convert_vector_files_to_gdf_preserves_gdf_properties(temp_vector_files):
+def test_convert_vector_files_to_gdf_preserves_gdf_properties(
+    temp_vector_files: dict[str, Path | gpd.GeoDataFrame],
+) -> None:
     """Test that GeoDataFrame properties are preserved."""
     vector_files = [temp_vector_files["shapefile"]]
     original_gdf = temp_vector_files["gdf"]
@@ -1499,7 +1508,9 @@ def test_convert_vector_files_to_gdf_preserves_gdf_properties(temp_vector_files)
     assert all(result_gdf.geometry.geom_type == "Point")
 
 
-def test_convert_vector_files_to_gdf_large_file_list(temp_vector_files):
+def test_convert_vector_files_to_gdf_large_file_list(
+    temp_vector_files: dict[str, Path | gpd.GeoDataFrame],
+) -> None:
     """Test with a large list of the same file (stress test)."""
     # Create list with same file repeated multiple times
     vector_files = [temp_vector_files["shapefile"]] * 10
@@ -1525,6 +1536,8 @@ def test_convert_vector_files_to_gdf_large_file_list(temp_vector_files):
 
 
 class TestGetGeeFieldIds:
+    """get_gee_field_ids reads FIELD_IDs from the BareSoil Parquet files."""
+
     @pytest.mark.unit
     def test_returns_set_of_ints_from_parquet(self, tmp_path: Path) -> None:
         """FIELD_IDs of every BareSoil Parquet file are read as distinct ints."""
@@ -1593,21 +1606,23 @@ class TestGetGeeFieldIds:
 class TestFieldIdToGidTable:
     """The committed GEE FIELD_ID -> gid lookup (resources/som_field_id_to_gid.csv)."""
 
-    def test_has_one_row_per_gee_field(self):
+    def test_has_one_row_per_gee_field(self) -> None:
+        """The FIELD_ID lookup has one row per GEE field (440)."""
         df = pd.read_csv(FIELD_ID_MAP_PATH)
         assert len(df) == 440
 
-    def test_is_one_to_one(self):
+    def test_is_one_to_one(self) -> None:
+        """Each FIELD_ID maps to one gid and each gid to one FIELD_ID."""
         df = pd.read_csv(FIELD_ID_MAP_PATH)
         assert df["FIELD_ID"].is_unique
         assert df["gid"].is_unique
 
-    def test_sample_counts_match_the_gee_export(self):
+    def test_sample_counts_match_the_gee_export(self) -> None:
         """Field_SOM_Stats_Filtered sums to 1,406 sample-field matches."""
         df = pd.read_csv(FIELD_ID_MAP_PATH)
         assert df["sampleCount"].sum() == 1406
 
-    def test_identifiers_differ(self):
+    def test_identifiers_differ(self) -> None:
         """Guard against the old gid == FIELD_ID assumption."""
         mapping = load_field_id_to_gid()
         assert len(mapping) == 440
@@ -1619,33 +1634,42 @@ class TestFieldIdToGidTable:
 
 @pytest.mark.unit
 class TestGetGeeGidMap:
-    def test_translates_field_ids_to_gids(self):
-        with patch(
-            "gis_pipeline.modules.processing.geoprocessing.get_gee_field_ids",
-            return_value={391, 753},
-        ):
-            with patch(
+    """get_gee_gid_map translates GEE FIELD_IDs into gids."""
+
+    def test_translates_field_ids_to_gids(self) -> None:
+        """GEE FIELD_IDs are translated to gids through the lookup."""
+        with (
+            patch(
+                "gis_pipeline.modules.processing.geoprocessing.get_gee_field_ids",
+                return_value={391, 753},
+            ),
+            patch(
                 "gis_pipeline.modules.processing.geoprocessing.load_field_id_to_gid",
                 return_value={391: 853, 753: 4, 999: 7},
-            ):
-                result = get_gee_gid_map("/data/duckdb")
+            ),
+        ):
+            result = get_gee_gid_map("/data/duckdb")
 
         assert result == {853: 391, 4: 753}
 
-    def test_unmapped_field_ids_are_left_out(self):
-        with patch(
-            "gis_pipeline.modules.processing.geoprocessing.get_gee_field_ids",
-            return_value={391, 5000},
-        ):
-            with patch(
+    def test_unmapped_field_ids_are_left_out(self) -> None:
+        """A FIELD_ID missing from the lookup is left out."""
+        with (
+            patch(
+                "gis_pipeline.modules.processing.geoprocessing.get_gee_field_ids",
+                return_value={391, 5000},
+            ),
+            patch(
                 "gis_pipeline.modules.processing.geoprocessing.load_field_id_to_gid",
                 return_value={391: 853},
-            ):
-                result = get_gee_gid_map("/data/duckdb")
+            ),
+        ):
+            result = get_gee_gid_map("/data/duckdb")
 
         assert result == {853: 391}
 
-    def test_no_gee_field_ids_returns_empty_mapping(self):
+    def test_no_gee_field_ids_returns_empty_mapping(self) -> None:
+        """No GEE FIELD_IDs gives an empty mapping."""
         with patch(
             "gis_pipeline.modules.processing.geoprocessing.get_gee_field_ids",
             return_value=set(),
@@ -1657,104 +1681,104 @@ class TestGetGeeGidMap:
 
 @pytest.mark.unit
 class TestStampGeeFlagsOnFieldBoundaries:
-    def test_happy_path_calls_stamp_and_refresh(self):
-        from gis_pipeline.modules.processing.geoprocessing import (
-            stamp_gee_flags_on_field_boundaries,
-        )
+    """stamp_gee_flags_on_field_boundaries stamps PostGIS, then refreshes the GeoParquet."""
 
+    def test_happy_path_calls_stamp_and_refresh(self) -> None:
+        """With a mapping and the table present, the flags are stamped and the GeoParquet refreshed."""
         mock_pg = MagicMock()
 
-        with patch(
-            "gis_pipeline.modules.processing.geoprocessing.get_gee_gid_map",
-            return_value={4: 753, 853: 391},
-        ):
-            with patch(
+        with (
+            patch(
+                "gis_pipeline.modules.processing.geoprocessing.get_gee_gid_map",
+                return_value={4: 753, 853: 391},
+            ),
+            patch(
                 "gis_pipeline.modules.processing.geoprocessing.PostGISManager"
-            ) as mock_pg_cls:
-                mock_pg_cls.return_value.__enter__.return_value = mock_pg
-                with patch(
-                    "gis_pipeline.modules.processing.geoprocessing._refresh_gee_geoparquet"
-                ) as mock_refresh:
-                    stamp_gee_flags_on_field_boundaries()
+            ) as mock_pg_cls,
+            patch(
+                "gis_pipeline.modules.processing.geoprocessing._refresh_gee_geoparquet"
+            ) as mock_refresh,
+        ):
+            mock_pg_cls.return_value.__enter__.return_value = mock_pg
+            stamp_gee_flags_on_field_boundaries()
 
         mock_pg.stamp_gee_flags.assert_called_once_with(
             "som_field_boundaries", {4: 753, 853: 391}
         )
         mock_refresh.assert_called_once()
 
-    def test_unreadable_lookup_still_stamps_with_no_field_flagged(self):
-        """A missing or malformed CSV must not leave the table without the
-        gee_field_id / has_gee_data columns som-predict-soil reads."""
-        from gis_pipeline.modules.processing.geoprocessing import (
-            stamp_gee_flags_on_field_boundaries,
-        )
+    def test_unreadable_lookup_still_stamps_with_no_field_flagged(self) -> None:
+        """A missing or malformed CSV still leaves the GEE columns on the table.
 
+        som-predict-soil reads gee_field_id and has_gee_data, so both must exist.
+        """
         mock_pg = MagicMock()
 
-        with patch(
-            "gis_pipeline.modules.processing.geoprocessing.get_gee_gid_map",
-            side_effect=FileNotFoundError("som_field_id_to_gid.csv"),
-        ):
-            with patch(
+        with (
+            patch(
+                "gis_pipeline.modules.processing.geoprocessing.get_gee_gid_map",
+                side_effect=FileNotFoundError("som_field_id_to_gid.csv"),
+            ),
+            patch(
                 "gis_pipeline.modules.processing.geoprocessing.PostGISManager"
-            ) as mock_pg_cls:
-                mock_pg_cls.return_value.__enter__.return_value = mock_pg
-                with patch(
-                    "gis_pipeline.modules.processing.geoprocessing._refresh_gee_geoparquet"
-                ) as mock_refresh:
-                    stamp_gee_flags_on_field_boundaries()
+            ) as mock_pg_cls,
+            patch(
+                "gis_pipeline.modules.processing.geoprocessing._refresh_gee_geoparquet"
+            ) as mock_refresh,
+        ):
+            mock_pg_cls.return_value.__enter__.return_value = mock_pg
+            stamp_gee_flags_on_field_boundaries()
 
         mock_pg.stamp_gee_flags.assert_called_once_with("som_field_boundaries", {})
         mock_refresh.assert_called_once()
 
-    def test_postgis_failure_skips_refresh(self):
-        from gis_pipeline.modules.processing.geoprocessing import (
-            stamp_gee_flags_on_field_boundaries,
-        )
-
-        with patch(
-            "gis_pipeline.modules.processing.geoprocessing.get_gee_gid_map",
-            return_value={4: 753},
-        ):
-            with patch(
+    def test_postgis_failure_skips_refresh(self) -> None:
+        """A PostGIS connection failure is logged and skips the refresh."""
+        with (
+            patch(
+                "gis_pipeline.modules.processing.geoprocessing.get_gee_gid_map",
+                return_value={4: 753},
+            ),
+            patch(
                 "gis_pipeline.modules.processing.geoprocessing.PostGISManager",
                 side_effect=Exception("PG down"),
-            ):
-                with patch(
-                    "gis_pipeline.modules.processing.geoprocessing._refresh_gee_geoparquet"
-                ) as mock_refresh:
-                    stamp_gee_flags_on_field_boundaries()  # must not raise
+            ),
+            patch(
+                "gis_pipeline.modules.processing.geoprocessing._refresh_gee_geoparquet"
+            ) as mock_refresh,
+        ):
+            stamp_gee_flags_on_field_boundaries()  # must not raise
 
         mock_refresh.assert_not_called()
 
-    def test_missing_table_skips_without_stamping(self):
-        from gis_pipeline.modules.processing.geoprocessing import (
-            stamp_gee_flags_on_field_boundaries,
-        )
-
+    def test_missing_table_skips_without_stamping(self) -> None:
+        """A missing field-boundaries table skips stamping."""
         mock_pg = MagicMock()
         mock_pg.has_table.return_value = False
 
-        with patch(
-            "gis_pipeline.modules.processing.geoprocessing.get_gee_gid_map"
-        ) as mock_ids:
-            with patch(
+        with (
+            patch(
+                "gis_pipeline.modules.processing.geoprocessing.get_gee_gid_map"
+            ) as mock_ids,
+            patch(
                 "gis_pipeline.modules.processing.geoprocessing.PostGISManager"
-            ) as mock_pg_cls:
-                mock_pg_cls.return_value.__enter__.return_value = mock_pg
-                with patch(
-                    "gis_pipeline.modules.processing.geoprocessing._refresh_gee_geoparquet"
-                ) as mock_refresh:
-                    stamp_gee_flags_on_field_boundaries()
+            ) as mock_pg_cls,
+            patch(
+                "gis_pipeline.modules.processing.geoprocessing._refresh_gee_geoparquet"
+            ) as mock_refresh,
+        ):
+            mock_pg_cls.return_value.__enter__.return_value = mock_pg
+            stamp_gee_flags_on_field_boundaries()
 
         mock_pg.stamp_gee_flags.assert_not_called()
         mock_refresh.assert_not_called()
         mock_ids.assert_not_called()
 
 
-def test_refresh_gee_geoparquet_triggers_materialize(tmp_path, monkeypatch):
-    from gis_pipeline.modules.processing.geoprocessing import _refresh_gee_geoparquet
-
+def test_refresh_gee_geoparquet_triggers_materialize(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rewriting the field-boundaries GeoParquet triggers the materialize step."""
     monkeypatch.setattr(
         "gis_pipeline.modules.processing.geoprocessing.Config.DUCKDB_DATA_DIR",
         str(tmp_path),
@@ -1785,9 +1809,11 @@ def test_refresh_gee_geoparquet_triggers_materialize(tmp_path, monkeypatch):
         mock_trigger.assert_called_once_with("som_field_boundaries")
 
 
-def test_process_spatial_table_triggers_materialize_after_parquet_write():
-    """After save_gdf_to_geoparquet() succeeds, the materialize trigger must
-    fire with the same table name -- not the pipeline's --collection arg."""
+def test_process_spatial_table_triggers_materialize_after_parquet_write() -> None:
+    """After the GeoParquet write, materialize fires with the table name.
+
+    It uses the table name, not the pipeline's --collection argument.
+    """
     gdf = gpd.GeoDataFrame(
         {"gid": [1, 2], "geometry": [Point(0, 0), Point(1, 1)]}, crs="EPSG:4326"
     )
@@ -1815,9 +1841,8 @@ def test_process_spatial_table_triggers_materialize_after_parquet_write():
         mock_trigger.assert_called_once_with("my_table")
 
 
-def test_process_spatial_table_does_not_trigger_when_write_parquet_false():
-    """Chunked tables that skip GeoParquet export must not trigger a rebuild
-    for a file that was never written."""
+def test_process_spatial_table_does_not_trigger_when_write_parquet_false() -> None:
+    """A chunked table, whose GeoParquet is not written yet, triggers no rebuild."""
     gdf = gpd.GeoDataFrame(
         {"gid": [1, 2], "geometry": [Point(0, 0), Point(1, 1)]}, crs="EPSG:4326"
     )
@@ -1845,8 +1870,9 @@ def test_process_spatial_table_does_not_trigger_when_write_parquet_false():
 
 
 def test_process_spatial_table_stages_chunk_under_dot_chunks_directory(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A chunk is staged under .chunks/<table>/, not written to the final path."""
     monkeypatch.setattr(
         "gis_pipeline.modules.processing.geoprocessing.Config.DUCKDB_DATA_DIR",
         str(tmp_path),
@@ -1878,8 +1904,9 @@ def test_process_spatial_table_stages_chunk_under_dot_chunks_directory(
 
 
 def test_process_spatial_table_writes_final_path_and_triggers_when_not_chunked(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unchunked table writes <table>.parquet and triggers materialize."""
     monkeypatch.setattr(
         "gis_pipeline.modules.processing.geoprocessing.Config.DUCKDB_DATA_DIR",
         str(tmp_path),
@@ -1939,6 +1966,7 @@ def _insert_assigning_gids(seen: dict[str, Any]) -> Callable[..., None]:
 def test_process_spatial_table_splits_large_features_in_both_stores(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Large features are split the same way in PostGIS and GeoParquet."""
     monkeypatch.setattr(
         "gis_pipeline.modules.processing.geoprocessing.Config.DUCKDB_DATA_DIR",
         str(tmp_path),
@@ -1988,6 +2016,7 @@ def test_process_spatial_table_logs_large_features_of_a_chunk(
     gid_offset: int,
     expected_feature: int,
 ) -> None:
+    """A large feature in a chunk is logged with its offset-adjusted feature id."""
     monkeypatch.setattr(
         "gis_pipeline.modules.processing.geoprocessing.Config.DUCKDB_DATA_DIR",
         str(tmp_path),
@@ -2040,7 +2069,7 @@ def _point_gdf() -> gpd.GeoDataFrame:
 
 
 @pytest.mark.unit
-def test_geoprocessing_vector_data_processes_every_table():
+def test_geoprocessing_vector_data_processes_every_table() -> None:
     """Every entry in gdf_list is processed, not just the last one."""
     gdf_list = [(f"table{i}", _point_gdf()) for i in (1, 2, 3)]
 
@@ -2054,7 +2083,7 @@ def test_geoprocessing_vector_data_processes_every_table():
 
 
 @pytest.mark.unit
-def test_geoprocessing_vector_data_empty_table_does_not_abort_the_rest():
+def test_geoprocessing_vector_data_empty_table_does_not_abort_the_rest() -> None:
     """An empty result for one table must not stop the tables after it.
 
     _process_spatial_table returns None when a GeoDataFrame is empty, which is a
@@ -2072,7 +2101,7 @@ def test_geoprocessing_vector_data_empty_table_does_not_abort_the_rest():
 
 
 @pytest.mark.unit
-def test_geoprocessing_vector_data_routes_non_spatial_tables():
+def test_geoprocessing_vector_data_routes_non_spatial_tables() -> None:
     """A table without a geometry column goes to the non-spatial path."""
     df = gpd.GeoDataFrame(pd.DataFrame({"attr": [1, 2]}))
 
@@ -2112,7 +2141,7 @@ def _vector(gdf: gpd.GeoDataFrame) -> GeoprocessingVector:
 
 
 @pytest.mark.unit
-def test_clean_geometries_repairs_self_intersection():
+def test_clean_geometries_repairs_self_intersection() -> None:
     """An invalid bowtie becomes valid and keeps its full area."""
     gdf = gpd.GeoDataFrame({"a": [1]}, geometry=[_bowtie()], crs="EPSG:4326")
     assert not gdf.geometry.iloc[0].is_valid
@@ -2124,7 +2153,7 @@ def test_clean_geometries_repairs_self_intersection():
 
 
 @pytest.mark.unit
-def test_clean_geometries_preserves_area_unlike_buffer_zero():
+def test_clean_geometries_preserves_area_unlike_buffer_zero() -> None:
     """Repair keeps both lobes of the bowtie; buffer(0) would keep one."""
     geom = _bowtie()
     processor = _vector(gpd.GeoDataFrame({"a": [1]}, geometry=[geom], crs="EPSG:4326"))
@@ -2135,7 +2164,7 @@ def test_clean_geometries_preserves_area_unlike_buffer_zero():
 
 
 @pytest.mark.unit
-def test_clean_geometries_drops_non_polygonal_parts():
+def test_clean_geometries_drops_non_polygonal_parts() -> None:
     """A repaired polygon must not come back as a GeometryCollection."""
     processor = _vector(
         gpd.GeoDataFrame({"a": [1]}, geometry=[_spiked_square()], crs="EPSG:4326")
@@ -2148,7 +2177,7 @@ def test_clean_geometries_drops_non_polygonal_parts():
 
 
 @pytest.mark.unit
-def test_clean_geometries_drops_unrepairable_rows():
+def test_clean_geometries_drops_unrepairable_rows() -> None:
     """A geometry with no polygonal part left is removed, not silently degraded."""
     gdf = gpd.GeoDataFrame(
         {"a": [1, 2]},
@@ -2163,7 +2192,7 @@ def test_clean_geometries_drops_unrepairable_rows():
 
 
 @pytest.mark.unit
-def test_clean_geometries_leaves_valid_geometries_untouched():
+def test_clean_geometries_leaves_valid_geometries_untouched() -> None:
     """Valid input is returned unchanged."""
     square = Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])
     processor = _vector(
@@ -2175,7 +2204,7 @@ def test_clean_geometries_leaves_valid_geometries_untouched():
 
 
 @pytest.mark.unit
-def test_clean_geometries_can_be_disabled():
+def test_clean_geometries_can_be_disabled() -> None:
     """is_fix_invalid=False leaves an invalid geometry in place."""
     processor = _vector(
         gpd.GeoDataFrame({"a": [1]}, geometry=[_bowtie()], crs="EPSG:4326")
