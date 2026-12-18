@@ -236,7 +236,6 @@ class GIDValidator:
             gdf: GeoDataFrame with a gid column, modified in place.
         """
         try:
-            # Convert to numeric first, check for nulls before casting to int
             gid_numeric = pd.to_numeric(gdf["gid"], errors="coerce")
             if gid_numeric.isnull().any():
                 null_count = int(gid_numeric.isnull().sum())
