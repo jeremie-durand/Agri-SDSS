@@ -605,6 +605,29 @@ def test_extract_gpkg_fk_schema_returns_harmonized_defs(tmp_path: Path) -> None:
 
 
 @pytest.mark.unit
+def test_extract_gpkg_fk_schema_layer_name_with_quote(tmp_path: Path) -> None:
+    """A layer name holding a double quote is read like any other."""
+    gpkg = tmp_path / "quoted.gpkg"
+    with sqlite3.connect(str(gpkg)) as conn:
+        conn.execute("CREATE TABLE Parent (code TEXT PRIMARY KEY)")
+        conn.execute(
+            'CREATE TABLE "Child ""a""" (id INTEGER, code TEXT, '
+            "FOREIGN KEY (code) REFERENCES Parent (code))"
+        )
+
+    result = extract_gpkg_fk_schema(gpkg, {'Child "a"': "child_a", "Parent": "parent"})
+
+    assert result == [
+        {
+            "from_table": "child_a",
+            "from_col": "code",
+            "to_table": "parent",
+            "to_col": "code",
+        }
+    ]
+
+
+@pytest.mark.unit
 def test_extract_gpkg_fk_schema_no_fks_returns_empty(tmp_path: Path) -> None:
     """Returns empty list when no FK relationships are defined."""
     gpkg = tmp_path / "no_fk.gpkg"

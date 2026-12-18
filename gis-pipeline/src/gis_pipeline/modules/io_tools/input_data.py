@@ -223,9 +223,9 @@ def _append_layer_fk_defs(
         fk_defs: List the pg-safe definitions are appended to.
     """
     pg_table = layer_name_map[sqlite_table]
-    cursor.execute(f'PRAGMA foreign_key_list("{sqlite_table}")')
+    cursor.execute("SELECT * FROM pragma_foreign_key_list(?)", (sqlite_table,))
     for row in cursor.fetchall():
-        # PRAGMA columns: id, seq, table, from, to, on_update, on_delete, match
+        # Columns: id, seq, table, from, to, on_update, on_delete, match
         _, _, ref_table, from_col, to_col = row[:5]
         pg_ref = layer_name_map.get(ref_table)
         if pg_ref is None:
