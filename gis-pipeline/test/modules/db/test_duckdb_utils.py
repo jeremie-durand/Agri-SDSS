@@ -11,7 +11,10 @@ import pandas as pd
 import pyarrow.parquet as pq
 import pytest
 from gis_pipeline.core.config import Config
-from gis_pipeline.modules.db.duckdb_utils import DuckDBManager
+from gis_pipeline.modules.db.duckdb_utils import (
+    DuckDBManager,
+    DuckDBSpatialExtensionError,
+)
 from gis_pipeline.modules.db.materialize import (
     MATERIALIZED_TABLE_NAME,
     materialize_collection,
@@ -886,6 +889,54 @@ def test_finalize_chunked_geoparquet_unreadable_chunk_raises_and_keeps_chunks(
         "part0000.parquet",
         "part0001.parquet",
     ]
+
+
+@pytest.mark.mocked
+def test_finalize_chunked_geoparquet_read_failure_removes_tmp(
+    tmp_path: Path, gdf_points_fixture_id: gpd.GeoDataFrame
+) -> None:
+    """A chunk failing after the writer opened removes the temp file."""
+    staging_dir = tmp_path / ".chunks" / "late"
+    staging_dir.mkdir(parents=True)
+    gdf_points_fixture_id.to_parquet(staging_dir / "part0000.parquet")
+
+    with (
+        patch(
+            "gis_pipeline.modules.db.duckdb_utils.pq.ParquetFile",
+            side_effect=OSError("read failed"),
+        ),
+        pytest.raises(RuntimeError, match="read failed"),
+    ):
+        DuckDBManager.finalize_chunked_geoparquet("late")
+
+    assert not (tmp_path / "late.tmp").exists()
+    assert not (tmp_path / "late.parquet").exists()
+    assert (staging_dir / "part0000.parquet").exists()
+
+
+@pytest.mark.mocked
+def test_load_spatial_extension_already_installed_logs_and_loads() -> None:
+    """An IOException on INSTALL is logged; LOAD still runs."""
+    conn = Mock()
+    conn.execute.side_effect = [duckdb.IOException("offline"), None]
+
+    with capture_logs() as logs:
+        DuckDBManager._load_spatial_extension(conn)
+
+    assert [log["event"] for log in logs] == ["duckdb_spatial_already_installed"]
+    assert conn.execute.call_args_list[-1].args == ("LOAD spatial",)
+
+
+@pytest.mark.mocked
+def test_load_spatial_extension_load_failure_raises() -> None:
+    """A failing LOAD raises DuckDBSpatialExtensionError."""
+    conn = Mock()
+    conn.execute.side_effect = [None, duckdb.Error("no extension")]
+
+    with pytest.raises(
+        DuckDBSpatialExtensionError, match="Failed to load spatial extension"
+    ):
+        DuckDBManager._load_spatial_extension(conn)
 
 
 # ------------------------------------------
