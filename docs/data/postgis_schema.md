@@ -26,8 +26,8 @@ The pipeline automatically normalizes ID column names to the standard `gid` name
 **Example log messages:**
 
 ```text
-INFO - Automatically renamed ID column 'id' to 'gid'
-INFO - Renamed column 'station_id' to 'gid' during Parquet export
+[info] id_column_renamed              canonical=gid column=id
+[info] column_alias_renamed           canonical=gid column=station_id
 ```
 
 **Behavior:**

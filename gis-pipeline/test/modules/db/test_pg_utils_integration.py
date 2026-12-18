@@ -24,6 +24,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture(scope="module")
 def postgis() -> Iterator[PostGISManager]:
+    """Yield a live PostGISManager, or skip when PostgreSQL is unreachable."""
     try:
         psycopg.connect(
             host=Config.POSTGRES_HOST,
@@ -41,6 +42,7 @@ def postgis() -> Iterator[PostGISManager]:
 
 @pytest.fixture
 def table_name(postgis: PostGISManager) -> Iterator[str]:
+    """Yield a throwaway zz_it_ table name and drop the table afterwards."""
     name = f"zz_it_{uuid4().hex[:8]}"
     yield name
     with postgis.engine.begin() as conn:
@@ -63,6 +65,7 @@ def _scalar(postgis: PostGISManager, sql: str) -> object:
 def test_geodataframe_replace_then_append_keeps_gids_srid_and_pk(
     postgis: PostGISManager, table_name: str
 ) -> None:
+    """Replace then append with an offset keeps gids, the SRID and the primary key."""
     postgis.insert_table_data(_points(2), table_name, override_method="replace")
     postgis.insert_table_data(
         _points(3), table_name, override_method="append", gid_offset=2
@@ -93,6 +96,7 @@ def test_geodataframe_replace_then_append_keeps_gids_srid_and_pk(
 def test_empty_geodataframe_creates_empty_table(
     postgis: PostGISManager, table_name: str
 ) -> None:
+    """An empty GeoDataFrame creates the table with no rows."""
     postgis.insert_table_data(_points(0), table_name)
 
     assert postgis.has_table(table_name)
@@ -102,6 +106,7 @@ def test_empty_geodataframe_creates_empty_table(
 def test_dataframe_is_written_without_geometry(
     postgis: PostGISManager, table_name: str
 ) -> None:
+    """A plain DataFrame round-trips without a geometry column."""
     df = pd.DataFrame({"code": ["a", "b"], "value": [1.5, 2.5]})
 
     postgis.insert_table_data(df, table_name)
@@ -115,6 +120,7 @@ def test_dataframe_is_written_without_geometry(
 def test_cog_metadata_creates_typed_table_and_upserts(
     postgis: PostGISManager, table_name: str
 ) -> None:
+    """COG metadata creates the typed cogs table and a second insert updates the row."""
     metadata = {
         "id": "cog_1",
         "bbox": [-73.0, 45.0, -72.0, 46.0],
@@ -139,6 +145,7 @@ def test_cog_metadata_creates_typed_table_and_upserts(
 def test_insert_into_existing_table_with_fail_raises(
     postgis: PostGISManager, table_name: str
 ) -> None:
+    """override_method='fail' on an existing table raises RuntimeError."""
     postgis.insert_table_data(_points(1), table_name)
 
     with pytest.raises(RuntimeError, match="Error inserting"):

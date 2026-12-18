@@ -1,7 +1,9 @@
+"""Single source of truth for formats, column aliases, null tokens, CRS and SQL types."""
+
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum
-from typing import Dict, Iterable
 
 
 # ---------------------------------------------------------------
@@ -26,10 +28,13 @@ class SupportedRasterFormats(Enum):
 
 @dataclass
 class ColumnName:
+    """A canonical column name and the aliases renamed to it, all lowercase."""
+
     canonical: str
     alias: Iterable[str] | str | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
+        """Normalize ``alias`` to a lowercase list and lowercase ``canonical``."""
         if isinstance(self.alias, str):
             self.alias = [self.alias]
         if self.alias is None:
@@ -191,13 +196,20 @@ class RasterStacColumns(Enum):
 class SqlAlchemyTypeConfig:
     """Configuration for SQLAlchemy type mappings."""
 
-    def __init__(self, postgres_type: str, sa_type: str, **kwargs):
+    def __init__(self, postgres_type: str, sa_type: str, **kwargs: object) -> None:
+        """Store both type names and any extra keyword as an attribute.
+
+        Args:
+            postgres_type: PostgreSQL type name.
+            sa_type: SQLAlchemy type name.
+            **kwargs: Extra type options (``geometry_type``, ``srid``, …).
+        """
         self.postgres_type = postgres_type
         self.sa_type = sa_type
         for key, value in kwargs.items():
             setattr(self, key, value)
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, object]:
         """Convert to dictionary representation."""
         return {
             "postgres_type": self.postgres_type,
@@ -351,6 +363,8 @@ class NamingPatterns(Enum):
 
 
 class DatePatterns(Enum):
+    """Date patterns searched in raster file names, most precise first."""
+
     PATTERNS = [
         re.compile(r"(?P<ymdhms>\d{8}[_T-]?\d{6})"),
         re.compile(r"(?P<ymd>\d{8})"),
@@ -366,7 +380,7 @@ class DefaultMetadata(Enum):
     DATETIME = "1970-01-01T00:00:00Z"
 
     @classmethod
-    def get_defaults(cls) -> Dict[str, str]:
+    def get_defaults(cls) -> dict[str, str]:
         """Get default metadata as a dictionary."""
         return {
             "source": cls.SOURCE.value,

@@ -1,5 +1,9 @@
+"""DuckDB access and the Parquet / GeoParquet exports of the pipeline."""
+
 import json
 from pathlib import Path
+from types import TracebackType
+from typing import Self
 
 import duckdb
 import geopandas as gpd
@@ -17,20 +21,34 @@ logger = structlog.get_logger()
 class DuckDBSpatialExtensionError(duckdb.Error):
     """Raised when the DuckDB spatial extension cannot be loaded."""
 
-    pass
-
 
 class DuckDBManager:
-    def __init__(self, conn: duckdb.DuckDBPyConnection | None = None):
-        """Initialize the DuckDBManager with a persistent connection."""
+    """DuckDB connection with the spatial extension, and the Parquet exports.
+
+    The exports are static: each writes a temp file next to its target, then
+    renames it into place, so a reader never sees a partial file.
+    """
+
+    def __init__(self, conn: duckdb.DuckDBPyConnection | None = None) -> None:
+        """Initialize the DuckDBManager with a persistent connection.
+
+        Args:
+            conn: Connection to use; a new one on ``Config.DUCKDB_DATABASE`` if
+                omitted.
+        """
         self.conn = conn or duckdb.connect(database=Config.DUCKDB_DATABASE)
         self._init_extensions()
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         """Support for context manager."""
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         """Close connection when exiting context."""
         self.conn.close()
 
@@ -38,13 +56,16 @@ class DuckDBManager:
     def _load_spatial_extension(conn: duckdb.DuckDBPyConnection) -> None:
         """Install and load the spatial extension on the given connection.
 
+        Args:
+            conn: Connection to load the extension on.
+
         Raises:
             DuckDBSpatialExtensionError: If loading the extension fails.
         """
         try:
             conn.execute("INSTALL spatial")
         except duckdb.IOException:
-            logger.debug("Spatial extension already installed.")
+            logger.debug("duckdb_spatial_already_installed")
 
         try:
             conn.execute("LOAD spatial")
@@ -70,10 +91,74 @@ class DuckDBManager:
         try:
             if tmp_path.exists():
                 tmp_path.unlink()
-                logger.info(f"Cleaned up temporary file: {tmp_path}")
+                logger.info("temp_file_removed", path=str(tmp_path))
         except duckdb.Error as cleanup_error:
             error_msg = f"Failed to clean up temporary file {tmp_path}: {cleanup_error}"
             handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
+
+    @staticmethod
+    def _validate_export(
+        frame: pd.DataFrame, output_file_name: str, empty_msg: str
+    ) -> None:
+        """Reject a blank output name, then an empty frame, before any write.
+
+        Args:
+            frame: DataFrame or GeoDataFrame about to be exported.
+            output_file_name: Output file name, without extension.
+            empty_msg: Error message for an empty frame.
+
+        Raises:
+            ValueError: If the name is blank or the frame is empty.
+        """
+        if not output_file_name or not output_file_name.strip():
+            error_msg = "Output file name must not be empty"
+            handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
+
+        if frame.empty:
+            handle_error(logger=logger, error_msg=empty_msg, exc_class=ValueError)
+
+    @staticmethod
+    def _export_paths(output_file_name: str) -> tuple[Path, Path]:
+        """Return the final Parquet path and its temp file in the DuckDB data dir.
+
+        Args:
+            output_file_name: Output file name, without extension.
+
+        Returns:
+            ``(parquet_path, tmp_path)``.
+        """
+        parquet_path = Path(Config.DUCKDB_DATA_DIR) / f"{output_file_name}.parquet"
+        return parquet_path, parquet_path.with_suffix(".tmp")
+
+    @staticmethod
+    def _write_df_atomically(
+        df: pd.DataFrame, parquet_path: Path, tmp_path: Path, engine: str
+    ) -> None:
+        """Write ``df`` to ``tmp_path``, rename it to ``parquet_path`` and log it.
+
+        Args:
+            df: The DataFrame to save.
+            parquet_path: Final Parquet file.
+            tmp_path: Temp file renamed onto ``parquet_path``.
+            engine: The Parquet engine to use.
+
+        Raises:
+            RuntimeError: If the Parquet file is missing after the rename.
+        """
+        df.to_parquet(tmp_path, engine=engine, index=False)
+
+        tmp_path.replace(parquet_path)
+
+        if not parquet_path.exists():
+            error_msg = f"Parquet file '{parquet_path}' was not created after rename."
+            handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
+
+        logger.info(
+            "parquet_saved",
+            path=str(parquet_path),
+            size_bytes=parquet_path.stat().st_size,
+            row_count=len(df),
+        )
 
     @staticmethod
     def save_df_to_parquet(
@@ -81,7 +166,7 @@ class DuckDBManager:
         output_file_name: str,
         engine: str = "pyarrow",
         overwrite: bool = True,
-    ):
+    ) -> None:
         """Save a DataFrame to a Parquet file.
 
         Args:
@@ -89,67 +174,33 @@ class DuckDBManager:
             output_file_name: The name of the output Parquet file (without extension).
             engine: The Parquet engine to use.
             overwrite: Whether to overwrite existing files.
+
+        Raises:
+            ValueError: If the name is blank or ``df`` is empty.
+            RuntimeError: If the write fails; the temp file is removed first.
         """
-        if not output_file_name or not output_file_name.strip():
-            error_msg = "Output file name must not be empty"
-            handle_error(
-                logger=logger,
-                error_msg=error_msg,
-                exc_class=ValueError,
-            )
-
-        if df.empty:
-            error_msg = "Cannot save empty DataFrame"
-            handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
-
-        parquet_path = Path(Config.DUCKDB_DATA_DIR) / f"{output_file_name}.parquet"
-        tmp_path = parquet_path.with_suffix(".tmp")
+        DuckDBManager._validate_export(
+            df, output_file_name, "Cannot save empty DataFrame"
+        )
+        parquet_path, tmp_path = DuckDBManager._export_paths(output_file_name)
 
         try:
             if parquet_path.exists() and not overwrite:
-                logger.warning(
-                    f"File '{parquet_path}' already exists and overwrite=False. Skipping save."
-                )
+                logger.warning("parquet_exists_skipped", path=str(parquet_path))
                 return
 
-            df.to_parquet(tmp_path, engine=engine, index=False)
-
-            tmp_path.replace(parquet_path)
-
-            if not parquet_path.exists():
-                error_msg = (
-                    f"Parquet file '{parquet_path}' was not created after rename."
-                )
-                handle_error(
-                    logger=logger,
-                    error_msg=error_msg,
-                    exc_class=RuntimeError,
-                )
-
-            file_size = parquet_path.stat().st_size
-            logger.info(
-                f"DataFrame saved to Parquet '{parquet_path}' successfully. "
-                f"Size: {file_size:,} bytes, Rows: {len(df):,}"
-            )
-        except (OSError, IOError) as e:
+            DuckDBManager._write_df_atomically(df, parquet_path, tmp_path, engine)
+        except OSError as e:
             DuckDBManager._cleanup_temp_file(tmp_path=tmp_path)
             error_msg = f"File system error saving DataFrame to Parquet: {e}"
-            handle_error(
-                logger=logger,
-                error_msg=error_msg,
-                exc_class=RuntimeError,
-            )
+            handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
         except RuntimeError:
             DuckDBManager._cleanup_temp_file(tmp_path=tmp_path)
             raise
         except Exception as e:
             DuckDBManager._cleanup_temp_file(tmp_path=tmp_path)
             error_msg = f"Unexpected error saving DataFrame to Parquet: {e}"
-            handle_error(
-                logger=logger,
-                error_msg=error_msg,
-                exc_class=RuntimeError,
-            )
+            handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
 
     @staticmethod
     def _resolve_column_alias_gdf(
@@ -175,9 +226,7 @@ class DuckDBManager:
         # Only rename if canonical name doesn't already exist (avoid duplicates)
         if canonical_name not in gdf_copy.columns:
             gdf_copy = gdf_copy.rename(columns={col: canonical_name})
-            logger.info(
-                f"Renamed column '{col}' to '{canonical_name}' during Parquet export"
-            )
+            logger.info("column_alias_renamed", column=col, canonical=canonical_name)
         else:
             # Both alias and canonical exist — compare values to decide
             alias_vals = gdf_copy[col].reset_index(drop=True)
@@ -185,7 +234,7 @@ class DuckDBManager:
             if alias_vals.equals(canonical_vals):
                 gdf_copy = gdf_copy.drop(columns=[col])
                 logger.info(
-                    f"Dropped redundant alias column '{col}' — identical to canonical '{canonical_name}'"
+                    "column_alias_dropped", column=col, canonical=canonical_name
                 )
             else:
                 error_msg = (
@@ -196,12 +245,84 @@ class DuckDBManager:
         return gdf_copy
 
     @staticmethod
+    def _prepare_geoparquet_frame(
+        gdf: gpd.GeoDataFrame, tmp_path: Path
+    ) -> gpd.GeoDataFrame:
+        """Clear a stale temp file and return a copy with canonical column names.
+
+        Args:
+            gdf: The GeoDataFrame to export; left unmodified.
+            tmp_path: Temp file the export will write.
+
+        Returns:
+            A copy of ``gdf`` with every ID alias renamed or dropped.
+
+        Raises:
+            ValueError: If an ID alias and its canonical column hold different
+                values.
+        """
+        tmp_path.parent.mkdir(parents=True, exist_ok=True)
+
+        if tmp_path.exists():
+            logger.warning("stale_temp_file_removed", path=str(tmp_path))
+            tmp_path.unlink()
+
+        gdf_copy = gdf.copy()
+        for col in gdf_copy.columns:
+            if col == gdf_copy.geometry.name:
+                continue
+            gdf_copy = DuckDBManager._resolve_column_alias_gdf(gdf_copy, col)
+
+        Path(Config.DUCKDB_DATA_DIR).mkdir(parents=True, exist_ok=True)
+        return gdf_copy
+
+    @staticmethod
+    def _write_gdf_atomically(
+        gdf: gpd.GeoDataFrame,
+        parquet_path: Path,
+        tmp_path: Path,
+        engine: str,
+        table: str,
+    ) -> None:
+        """Write ``gdf`` to ``tmp_path``, rename it to ``parquet_path`` and log it.
+
+        Args:
+            gdf: The GeoDataFrame to save, already with canonical column names.
+            parquet_path: Final GeoParquet file.
+            tmp_path: Temp file renamed onto ``parquet_path``.
+            engine: The Parquet engine to use.
+            table: Output file name, logged as the table.
+
+        Raises:
+            RuntimeError: If the temp file or the final file is missing.
+        """
+        gdf.to_parquet(tmp_path, engine=engine, index=False)
+
+        if not tmp_path.exists():
+            error_msg = f"Temporary file '{tmp_path}' was not created."
+            handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
+
+        tmp_path.replace(parquet_path)
+
+        if not parquet_path.exists():
+            error_msg = f"Failed to create GeoParquet file at '{parquet_path}'."
+            handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
+
+        logger.info(
+            "geoparquet_saved",
+            table=table,
+            path=str(parquet_path),
+            size_bytes=parquet_path.stat().st_size,
+            row_count=len(gdf),
+        )
+
+    @staticmethod
     def save_gdf_to_geoparquet(
         gdf: gpd.GeoDataFrame,
         output_file_name: str,
         engine: str = "pyarrow",
         overwrite: bool = True,
-    ):
+    ) -> None:
         """Save a GeoDataFrame to a GeoParquet file.
 
         Args:
@@ -209,66 +330,28 @@ class DuckDBManager:
             output_file_name: The name of the output GeoParquet file (without extension).
             engine: The Parquet engine to use.
             overwrite: Whether to overwrite existing files.
+
+        Raises:
+            ValueError: If the name is blank, ``gdf`` is empty, or an ID alias
+                conflicts with its canonical column.
+            FileExistsError: If the file exists and ``overwrite`` is not True.
+            RuntimeError: If the write fails.
         """
-        if not output_file_name or not output_file_name.strip():
-            error_msg = "Output file name must not be empty"
-            handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
-
-        if gdf.empty:
-            error_msg = "Cannot save empty GeoDataFrame"
-            handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
-
-        parquet_path = Path(Config.DUCKDB_DATA_DIR) / f"{output_file_name}.parquet"
-        tmp_path = parquet_path.with_suffix(".tmp")
+        DuckDBManager._validate_export(
+            gdf, output_file_name, "Cannot save empty GeoDataFrame"
+        )
+        parquet_path, tmp_path = DuckDBManager._export_paths(output_file_name)
 
         if parquet_path.exists() and overwrite is not True:
             error_msg = f"File '{parquet_path}' already exists and overwrite=False"
             handle_error(logger=logger, error_msg=error_msg, exc_class=FileExistsError)
 
         try:
-            tmp_path.parent.mkdir(parents=True, exist_ok=True)
-
-            if tmp_path.exists():
-                logger.warning(f"Removing existing temp file: {tmp_path}")
-                tmp_path.unlink()
-
-            gdf_copy = gdf.copy()
-
-            # Apply column normalization to rename ID column aliases to canonical names
-            for col in gdf_copy.columns:
-                # Skip geometry column
-                if col == gdf_copy.geometry.name:
-                    continue
-                gdf_copy = DuckDBManager._resolve_column_alias_gdf(gdf_copy, col)
-
-            # Ensure output directory exists
-            Path(Config.DUCKDB_DATA_DIR).mkdir(parents=True, exist_ok=True)
-
-            # Use a temporary file and then rename to avoid partial writes
-            parquet_path = Path(Config.DUCKDB_DATA_DIR) / f"{output_file_name}.parquet"
-            tmp_path = parquet_path.with_suffix(".tmp")
-
-            # Save to GeoParquet
-            gdf_copy.to_parquet(tmp_path, engine=engine, index=False)
-
-            if not tmp_path.exists():
-                error_msg = f"Temporary file '{tmp_path}' was not created."
-                handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
-
-            tmp_path.replace(parquet_path)
-
-            if not parquet_path.exists():
-                error_msg = f"Failed to create GeoParquet file at '{parquet_path}'."
-                handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
-
-            file_size = parquet_path.stat().st_size
-            logger.info(
-                f"GeoDataFrame saved to GeoParquet '{parquet_path}' successfully. "
-                f"Size: {file_size:,} bytes, Rows: {len(gdf):,}",
-                table=output_file_name,
+            gdf_copy = DuckDBManager._prepare_geoparquet_frame(gdf, tmp_path)
+            DuckDBManager._write_gdf_atomically(
+                gdf_copy, parquet_path, tmp_path, engine, table=output_file_name
             )
-
-        except (OSError, IOError) as e:
+        except OSError as e:
             error_msg = f"File system error saving GeoDataFrame to GeoParquet: {e}"
             DuckDBManager._cleanup_temp_file(tmp_path=tmp_path)
             handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
@@ -312,34 +395,18 @@ class DuckDBManager:
         )
 
     @staticmethod
-    def finalize_chunked_geoparquet(table: str) -> None:
-        """Combine a table's per-chunk staged Parquet files into one final file.
-
-        Reads every part*.parquet file staged under
-        Config.DUCKDB_DATA_DIR/.chunks/<table>/ (written once per chunk by
-        save_gdf_to_geoparquet, via _process_spatial_table's chunk_index
-        handling) and combines them into a single <table>.parquet using the
-        same tmp-file-then-atomic-rename idiom as every other export in this
-        class, then removes the staging directory.
+    def _combine_chunks(chunk_files: list[Path], tmp_path: Path, table: str) -> None:
+        """Write every staged chunk, in order, into ``tmp_path`` under one schema.
 
         Args:
-            table: Table name whose staged chunks should be combined.
+            chunk_files: Staged chunk files, in order.
+            tmp_path: Temp file the combined GeoParquet is written to.
+            table: Table name, for the error message.
 
         Raises:
-            RuntimeError: If no staged chunk files are found, or the combine
-                query fails.
+            RuntimeError: If a chunk cannot be read or cast; the temp file is
+                removed first.
         """
-        staging_dir = Path(Config.DUCKDB_DATA_DIR) / ".chunks" / table
-        chunk_files = sorted(staging_dir.glob("*.parquet"))
-        if not chunk_files:
-            error_msg = (
-                f"No staged chunk files found for table '{table}' in {staging_dir}"
-            )
-            handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
-
-        parquet_path = Path(Config.DUCKDB_DATA_DIR) / f"{table}.parquet"
-        tmp_path = parquet_path.with_suffix(".tmp")
-
         try:
             schema = DuckDBManager._unify_chunk_schemas(chunk_files)
             with pq.ParquetWriter(tmp_path, schema) as writer:
@@ -357,6 +424,34 @@ class DuckDBManager:
             DuckDBManager._cleanup_temp_file(tmp_path=tmp_path)
             handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
 
+    @staticmethod
+    def finalize_chunked_geoparquet(table: str) -> None:
+        """Combine a table's per-chunk staged Parquet files into one final file.
+
+        Reads every part*.parquet file staged under
+        Config.DUCKDB_DATA_DIR/.chunks/<table>/ (written once per chunk by
+        save_gdf_to_geoparquet, via _process_spatial_table's chunk_index
+        handling) and combines them into a single <table>.parquet using the
+        same tmp-file-then-atomic-rename idiom as every other export in this
+        class, then removes the staging directory.
+
+        Args:
+            table: Table name whose staged chunks should be combined.
+
+        Raises:
+            RuntimeError: If no staged chunk files are found, or a chunk cannot
+                be read or cast.
+        """
+        staging_dir = Path(Config.DUCKDB_DATA_DIR) / ".chunks" / table
+        chunk_files = sorted(staging_dir.glob("*.parquet"))
+        if not chunk_files:
+            error_msg = (
+                f"No staged chunk files found for table '{table}' in {staging_dir}"
+            )
+            handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
+
+        parquet_path, tmp_path = DuckDBManager._export_paths(table)
+        DuckDBManager._combine_chunks(chunk_files, tmp_path, table)
         tmp_path.replace(parquet_path)
 
         for chunk_file in chunk_files:

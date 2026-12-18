@@ -55,6 +55,7 @@ def _coordinates(geometries: list) -> set[tuple[float, float]]:
 
 @pytest.fixture
 def small_threshold(monkeypatch: pytest.MonkeyPatch) -> int:
+    """Lower SPLIT_MAX_VERTICES to SMALL_MAX and return it."""
     monkeypatch.setattr(
         "gis_pipeline.modules.processing.geoprocessing.SPLIT_MAX_VERTICES", SMALL_MAX
     )
@@ -62,6 +63,7 @@ def small_threshold(monkeypatch: pytest.MonkeyPatch) -> int:
 
 
 def test_feature_above_threshold_is_split_without_loss(small_threshold: int) -> None:
+    """A polygon over the threshold is split into valid pieces that keep its area."""
     source = _disc(0, 0, quad_segs=750)
     assert shapely.get_num_coordinates(source) == 3001
 
@@ -78,6 +80,7 @@ def test_feature_above_threshold_is_split_without_loss(small_threshold: int) -> 
 
 
 def test_real_threshold_splits_a_quarter_million_vertex_polygon() -> None:
+    """At the real SPLIT_MAX_VERTICES a 250,001-vertex polygon is split and logged once."""
     source = _ring(250_001)
     assert shapely.get_num_coordinates(source) == 250_001
 
@@ -96,6 +99,7 @@ def test_real_threshold_splits_a_quarter_million_vertex_polygon() -> None:
 
 
 def test_layer_below_threshold_is_unchanged(small_threshold: int) -> None:
+    """A layer with no feature over the threshold is returned unchanged."""
     gdf = _frame([_disc(0, 0, 10), _disc(5, 5, 10)], gid=[7, 8], name=["a", "b"])
     expected = gdf.copy()
 
@@ -111,6 +115,7 @@ def test_layer_below_threshold_is_unchanged(small_threshold: int) -> None:
 
 
 def test_pieces_never_cover_a_hole(small_threshold: int) -> None:
+    """Pieces of a polygon with a hole never cover the hole."""
     hole = _disc(0, 0, quad_segs=100, radius=0.3)
     source = Polygon(_disc(0, 0, quad_segs=600).exterior.coords, [hole.exterior.coords])
 
@@ -122,6 +127,7 @@ def test_pieces_never_cover_a_hole(small_threshold: int) -> None:
 
 
 def test_pieces_of_a_multipolygon_are_multipolygons(small_threshold: int) -> None:
+    """Pieces of a MultiPolygon stay MultiPolygons."""
     source = MultiPolygon([_disc(0, 0, 300), _disc(3, 0, 300)])
 
     result, _ = _split(_frame([source], gid=[1]))
@@ -139,6 +145,7 @@ def test_pieces_of_a_multipolygon_are_multipolygons(small_threshold: int) -> Non
 def test_pieces_keep_their_source_and_attributes(
     small_threshold: int, gids: list[int] | None, expected_source_gids: list[int]
 ) -> None:
+    """Each piece keeps its source gid and attributes; the index is renumbered."""
     columns: dict[str, list] = {"name": ["first", "second", "third"]}
     if gids is not None:
         columns["gid"] = gids
@@ -147,7 +154,8 @@ def test_pieces_keep_their_source_and_attributes(
     result, _ = _split(gdf)
 
     assert "gid" not in result.columns
-    assert isinstance(result.index, pd.RangeIndex) and result.index.start == 0
+    assert isinstance(result.index, pd.RangeIndex)
+    assert result.index.start == 0
     first, third = expected_source_gids[0], expected_source_gids[2]
     second = expected_source_gids[1]
     pieces = result[result["split_source_gid"] == second]
@@ -163,6 +171,7 @@ def test_pieces_keep_their_source_and_attributes(
 
 
 def test_column_conflict_leaves_the_layer_unsplit(small_threshold: int) -> None:
+    """A layer that already has split_part stays unsplit with a warning."""
     gdf = _frame([_disc(0, 0, 750)], gid=[1], split_part=["mine"])
 
     result, logs = _split(gdf)
@@ -175,6 +184,7 @@ def test_column_conflict_leaves_the_layer_unsplit(small_threshold: int) -> None:
 
 
 def test_chunk_is_logged_not_split(small_threshold: int) -> None:
+    """A chunked layer logs its large feature instead of splitting it."""
     gdf = _frame([_disc(0, 0, 10), _disc(5, 0, 750)], gid=[1, 2])
 
     result, logs = _split(gdf, split=False)
@@ -190,6 +200,7 @@ def test_chunk_is_logged_not_split(small_threshold: int) -> None:
 
 
 def test_long_line_is_not_split() -> None:
+    """A long LineString stays whole."""
     line = LineString([(i * 1e-4, 0.0) for i in range(150_000)])
 
     result, logs = _split(_frame([line], gid=[1]))
@@ -200,6 +211,7 @@ def test_long_line_is_not_split() -> None:
 
 
 def test_empty_layer_is_unchanged(small_threshold: int) -> None:
+    """An empty layer comes back empty and unsplit."""
     gdf = _frame([], gid=[])
 
     result, logs = _split(gdf)
@@ -210,6 +222,7 @@ def test_empty_layer_is_unchanged(small_threshold: int) -> None:
 
 
 def test_null_geometry_is_kept_as_an_unsplit_row(small_threshold: int) -> None:
+    """A null geometry stays one row next to a split feature."""
     gdf = _frame([None, _disc(0, 0, 750)], gid=[1, 2])
 
     result, _ = _split(gdf)
@@ -223,6 +236,7 @@ def test_null_geometry_is_kept_as_an_unsplit_row(small_threshold: int) -> None:
 def test_depth_guard_keeps_an_oversized_piece_and_warns(
     small_threshold: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """At MAX_SPLIT_DEPTH an oversized piece is kept and logged."""
     monkeypatch.setattr(
         "gis_pipeline.modules.processing.geoprocessing.MAX_SPLIT_DEPTH", 1
     )
@@ -243,9 +257,11 @@ def test_depth_guard_keeps_an_oversized_piece_and_warns(
 def test_invalid_pieces_are_repaired_and_unrepairable_ones_dropped(
     small_threshold: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Invalid pieces are repaired and unrepairable ones dropped."""
     bowtie = Polygon([(0, 0), (1, 1), (1, 0), (0, 1), (0, 0)])
     flat = Polygon([(0, 0), (1, 1), (2, 2), (0, 0)])
-    assert not bowtie.is_valid and not flat.is_valid
+    assert not bowtie.is_valid
+    assert not flat.is_valid
     monkeypatch.setattr(
         "gis_pipeline.modules.processing.geoprocessing._halve",
         lambda geom, depth=0: [bowtie, flat],
@@ -261,6 +277,7 @@ def test_invalid_pieces_are_repaired_and_unrepairable_ones_dropped(
 def test_feature_whose_pieces_are_all_unrepairable_is_kept_whole(
     small_threshold: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A feature whose pieces are all unrepairable is kept whole."""
     flat = Polygon([(0, 0), (1, 1), (2, 2), (0, 0)])
     monkeypatch.setattr(
         "gis_pipeline.modules.processing.geoprocessing._halve",

@@ -106,18 +106,28 @@ Run the `agri-reviewer` subagent on the uncommitted changes with
 `model: "opus"` and `effort: "high"`. Tell it which task group the diff
 implements, give it the paths of `proposal.md` and `tasks.md`, which are
 gitignored and so absent from the diff, and list the untracked files the pinned
-hooks ran on (2.2 step 3).
+hooks ran on (2.2 step 3). List the checks 2.2 ran and their results (the tests
+with their counts, `pre-commit`, and every lint or scan the group names), so the
+reviewer spends its pass on what those tools cannot see instead of repeating
+them. Before the first review, save the reviewed diff with
+`git diff HEAD > <scratchpad>/review-<group>.diff`.
 
 - Fix every `blocking` finding, and every `should-fix` finding about the code of
-  this group. After any fix, repeat 2.2 and run the reviewer again.
-- The group passes when a review has no `blocking` finding and you changed
-  nothing but Markdown documentation after it.
+  this group. After fixing a `blocking` or `should-fix` finding, repeat 2.2
+  and run the reviewer again.
+- Every review after the first is a delta review: say so in the brief, give
+  the previous review's findings and the diff of what changed since that review
+  (compare the saved diff with the current `git diff HEAD`), and ask it to check
+  each fix and the code around it instead of the whole group. The reviewer then
+  reads a guide only when the delta touches one of its rules. Save the new diff
+  for the next review.
+- The group passes when a review has no `blocking` finding and, after it, you
+  changed only Markdown documentation or fixed only `nit` findings.
 - Three reviews per group at most. If the third still has a `blocking` finding,
   stop and ask the developer. If it has none, the group passes.
 - Fix every `nit` about this group before committing it, so that its fix lands
-  in the group's own commit. A `nit` that corrects Markdown documentation needs
-  no further review. A `nit` fix in code counts like any other fix: repeat 2.2
-  and review again, within the three-review limit.
+  in the group's own commit. A `nit` fix needs no further review: repeat 2.2
+  only, since the tests and hooks cover a change that small.
 - Record anything still open after the third review under **Open review
   findings**, naming the task group it belongs to: step 4.1 fixes it before the
   pull request. Record a finding about code outside the change under
@@ -188,7 +198,10 @@ When every task is ticked, read `findings.md`, then:
      (`scripts/`, the `Makefile`, `.github/`), as in
      `chore(ci): add release notes grouped by service and change type`.
      Commit messages keep the plain `<prefix>: <summary>` form.
-   - Description: `Closes #<number>`, then **Summary** (cause and fix in a few
+   - Description: `Closes #<number>`, or `Part of #<number> (<part> part)`
+     when `proposal.md` says the issue is done in several pull requests, so
+     the merge leaves the issue open for its other parts. Then **Summary**
+     (cause and fix in a few
      sentences), **Changes** (one bullet per commit), **Tests** (commands run
      and their result), **Deployment** (services to rebuild, settings to add)
      and **Open review findings** (what is still open after step 1, for the

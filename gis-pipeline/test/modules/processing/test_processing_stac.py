@@ -1,8 +1,11 @@
+"""Unit tests for processing_stac.py: STAC item and collection builders, StacApiClient."""
+
 import logging
 import os
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
+from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import geopandas as gpd
 import numpy as np
@@ -15,6 +18,7 @@ from gis_pipeline.modules.processing.processing_stac import (
     _clean_metadata,
     _create_stac_item_from_raster,
     _ensure_datetime_with_tz,
+    _extract_datetime_from_filename,
     _extract_datetime_from_sources,
     _parse_xml_metadata,
     build_stac_collection_from_items,
@@ -24,6 +28,7 @@ from gis_pipeline.modules.processing.processing_stac import (
 from gis_pipeline.services.mapping import DefaultMetadata
 from pydantic import ValidationError
 from pystac import Collection, Extent, Item, SpatialExtent, TemporalExtent
+from rasterio.transform import from_bounds
 from requests import RequestException, Session
 from shapely.geometry import Point, mapping
 
@@ -32,19 +37,19 @@ from shapely.geometry import Point, mapping
 # Fixtures
 # ------------------------------------------
 @pytest.fixture
-def sample_datetime_aware():
+def sample_datetime_aware() -> datetime:
     """Sample timezone-aware datetime."""
-    return datetime(2024, 1, 15, 12, 30, 45, tzinfo=timezone.utc)
+    return datetime(2024, 1, 15, 12, 30, 45, tzinfo=UTC)
 
 
 @pytest.fixture
-def sample_datetime_naive():
+def sample_datetime_naive() -> datetime:
     """Sample timezone-naive datetime."""
     return datetime(2024, 1, 15, 12, 30, 45)
 
 
 @pytest.fixture
-def temp_aux_xml(tmp_path):
+def temp_aux_xml(tmp_path: Path) -> Path:
     """Create a temporary aux.xml file for testing."""
     aux_content = """<?xml version="1.0" encoding="UTF-8"?>
 <PAMDataset>
@@ -65,13 +70,9 @@ def temp_aux_xml(tmp_path):
 
 
 @pytest.fixture
-def temp_raster_file(tmp_path):
+def temp_raster_file(tmp_path: Path) -> Path:
     """Create a temporary raster file for testing."""
     raster_path = tmp_path / "test_raster.tif"
-
-    # Create a simple in-memory raster using rasterio
-    import numpy as np
-    from rasterio.transform import from_bounds
 
     # Create sample data
     width, height = 10, 10
@@ -99,27 +100,27 @@ def temp_raster_file(tmp_path):
 
 
 @pytest.fixture
-def sample_vector_row():
+def sample_vector_row() -> dict[str, object]:
     """Sample vector row data for STAC item creation."""
     return {
         "geometry": Point(0, 0),
         "metadata": {"source": "test", "type": "sample"},
-        "datetime": datetime(2024, 1, 1, tzinfo=timezone.utc),
+        "datetime": datetime(2024, 1, 1, tzinfo=UTC),
         "file_url": "/test/data.shp",
     }
 
 
 @pytest.fixture
-def sample_gdf():
+def sample_gdf() -> gpd.GeoDataFrame:
     """Sample GeoDataFrame for testing."""
     return gpd.GeoDataFrame(
         {
             "gid": [1, 2, 3],
             "name": ["Feature A", "Feature B", "Feature C"],
             "datetime": [
-                datetime(2024, 1, 1, tzinfo=timezone.utc),
-                datetime(2024, 2, 1, tzinfo=timezone.utc),
-                datetime(2024, 3, 1, tzinfo=timezone.utc),
+                datetime(2024, 1, 1, tzinfo=UTC),
+                datetime(2024, 2, 1, tzinfo=UTC),
+                datetime(2024, 3, 1, tzinfo=UTC),
             ],
             "metadata": [{"type": "A"}, {"type": "B"}, {"type": "C"}],
             "file_url": ["/data/a.shp", "/data/b.shp", "/data/c.shp"],
@@ -130,7 +131,7 @@ def sample_gdf():
 
 
 @pytest.fixture
-def sample_stac_items():
+def sample_stac_items() -> list[Item]:
     """Sample STAC items for collection creation."""
     items = []
     for i in range(3):
@@ -138,7 +139,7 @@ def sample_stac_items():
             id=f"item_{i}",
             geometry=mapping(Point(i, i)),
             bbox=[i - 0.5, i - 0.5, i + 0.5, i + 0.5],
-            datetime=datetime(2024, 1, i + 1, tzinfo=timezone.utc),
+            datetime=datetime(2024, 1, i + 1, tzinfo=UTC),
             properties={"index": i},
         )
         items.append(item)
@@ -146,7 +147,7 @@ def sample_stac_items():
 
 
 @pytest.fixture
-def sample_stac_items_no_bbox():
+def sample_stac_items_no_bbox() -> list[Item]:
     """Sample STAC item without bbox for testing."""
     items = []
     for i in range(3):
@@ -154,7 +155,7 @@ def sample_stac_items_no_bbox():
             id=f"item_{i}",
             geometry=mapping(Point(i, i)),
             bbox=None,
-            datetime=datetime(2024, 1, i + 1, tzinfo=timezone.utc),
+            datetime=datetime(2024, 1, i + 1, tzinfo=UTC),
             properties={"index": i},
         )
         items.append(item)
@@ -162,7 +163,7 @@ def sample_stac_items_no_bbox():
 
 
 @pytest.fixture
-def mock_logger():
+def mock_logger() -> Mock:
     """Mock logger for testing."""
     logger = Mock(spec=logging.Logger)
     logger.info = Mock()
@@ -172,14 +173,14 @@ def mock_logger():
 
 
 @pytest.fixture
-def sample_collection():
+def sample_collection() -> Collection:
     """Sample STAC collection for testing."""
     spatial_extent = SpatialExtent([[-1, -1, 1, 1]])
     temporal_extent = TemporalExtent(
         [
             [
-                datetime(2024, 1, 1, tzinfo=timezone.utc),
-                datetime(2024, 12, 31, tzinfo=timezone.utc),
+                datetime(2024, 1, 1, tzinfo=UTC),
+                datetime(2024, 12, 31, tzinfo=UTC),
             ]
         ]
     )
@@ -194,7 +195,7 @@ def sample_collection():
 
 
 @pytest.fixture
-def sample_items():
+def sample_items() -> list[Item]:
     """Sample STAC items for testing."""
     items = []
     for i in range(2):
@@ -202,7 +203,7 @@ def sample_items():
             id=f"test_item_{i}",
             geometry=mapping(Point(i, i)),
             bbox=[i - 0.5, i - 0.5, i + 0.5, i + 0.5],
-            datetime=datetime(2024, 1, i + 1, tzinfo=timezone.utc),
+            datetime=datetime(2024, 1, i + 1, tzinfo=UTC),
             properties={"test_prop": f"value_{i}"},
         )
         items.append(item)
@@ -210,13 +211,18 @@ def sample_items():
 
 
 @pytest.fixture
-def stac_api_url_fixture():
+def stac_api_url_fixture() -> str:
     """Base URL for the STAC API used in tests."""
     return os.getenv("STAC_API_URL", "http://localhost:8081")
 
 
 @pytest.fixture
-def stac_api_client(mock_logger, sample_collection, sample_items, stac_api_url_fixture):
+def stac_api_client(
+    mock_logger: Mock,
+    sample_collection: Collection,
+    sample_items: list[Item],
+    stac_api_url_fixture: str,
+) -> StacApiClient:
     """StacApiClient instance for testing."""
     return StacApiClient(
         api_url=stac_api_url_fixture,
@@ -232,7 +238,7 @@ def stac_api_client(mock_logger, sample_collection, sample_items, stac_api_url_f
 # ------------------------------------------
 # Test cases for _ensure_datetime_with_tz()
 # ------------------------------------------
-def test_ensure_datetime_with_tz_string_input():
+def test_ensure_datetime_with_tz_string_input() -> None:
     """Test _ensure_datetime_with_tz with string input."""
     result = _ensure_datetime_with_tz(dt="2024-01-15T12:30:45Z")
 
@@ -243,25 +249,29 @@ def test_ensure_datetime_with_tz_string_input():
     assert result.day == 15
 
 
-def test_ensure_datetime_with_tz_naive_datetime_input(sample_datetime_naive):
+def test_ensure_datetime_with_tz_naive_datetime_input(
+    sample_datetime_naive: datetime,
+) -> None:
     """Test _ensure_datetime_with_tz with naive datetime input."""
     result = _ensure_datetime_with_tz(dt=sample_datetime_naive)
 
     assert isinstance(result, datetime)
-    assert result.tzinfo == timezone.utc
+    assert result.tzinfo == UTC
     assert result.year == 2024
     assert result.month == 1
     assert result.day == 15
 
 
-def test_ensure_datetime_with_tz_aware_datetime_input(sample_datetime_aware):
+def test_ensure_datetime_with_tz_aware_datetime_input(
+    sample_datetime_aware: datetime,
+) -> None:
     """Test _ensure_datetime_with_tz with timezone-aware datetime input."""
     result = _ensure_datetime_with_tz(dt=sample_datetime_aware)
 
     assert result == sample_datetime_aware
 
 
-def test_ensure_datetime_with_tz_invalid_type():
+def test_ensure_datetime_with_tz_invalid_type() -> None:
     """Test _ensure_datetime_with_tz with invalid input type."""
     result = _ensure_datetime_with_tz(dt=12345)  # Invalid type
 
@@ -269,7 +279,7 @@ def test_ensure_datetime_with_tz_invalid_type():
 
 
 @pytest.mark.parametrize(
-    "date_string,expected_year,expected_month,expected_day",
+    ("date_string", "expected_year", "expected_month", "expected_day"),
     [
         ("2024-01-15", 2024, 1, 15),
         ("2023-12-31T23:59:59Z", 2023, 12, 31),
@@ -278,8 +288,8 @@ def test_ensure_datetime_with_tz_invalid_type():
     ],
 )
 def test_ensure_datetime_with_tz_various_string_formats(
-    date_string, expected_year, expected_month, expected_day
-):
+    date_string: str, expected_year: int, expected_month: int, expected_day: int
+) -> None:
     """Parametrized test for various date string formats."""
     result = _ensure_datetime_with_tz(dt=date_string)
 
@@ -292,14 +302,14 @@ def test_ensure_datetime_with_tz_various_string_formats(
 # ------------------------------------------
 # Test cases for _clean_metadata()
 # ------------------------------------------
-def test_clean_metadata_simple_types():
+def test_clean_metadata_simple_types() -> None:
     """Test _clean_metadata with simple native types."""
     obj = {"a": "b", "n": 5, "flag": True, "none": None}
     result = _clean_metadata(obj)
     assert result == obj
 
 
-def test_clean_metadata_numpy_scalars_and_nested():
+def test_clean_metadata_numpy_scalars_and_nested() -> None:
     """Test _clean_metadata converts numpy scalars to native types, including nested structures."""
     obj = {
         "f": np.float64(1.5),
@@ -308,13 +318,16 @@ def test_clean_metadata_numpy_scalars_and_nested():
     }
 
     result = _clean_metadata(obj)
-    assert isinstance(result["f"], float) and result["f"] == 1.5
-    assert isinstance(result["i"], int) and result["i"] == 7
-    assert isinstance(result["lst"][0], float) and result["lst"][0] == 2.0
+    assert isinstance(result["f"], float)
+    assert result["f"] == 1.5
+    assert isinstance(result["i"], int)
+    assert result["i"] == 7
+    assert isinstance(result["lst"][0], float)
+    assert result["lst"][0] == 2.0
     assert result["lst"][1]["inner"] == 3
 
 
-def test_clean_metadata_nan_and_inf_become_none():
+def test_clean_metadata_nan_and_inf_become_none() -> None:
     """Test _clean_metadata converts NaN and Inf to None."""
     obj = {"nan": float("nan"), "inf": float("inf"), "ninf": float("-inf")}
     # include numpy versions as well
@@ -331,10 +344,10 @@ def test_clean_metadata_nan_and_inf_become_none():
     assert res_np["inf_np"] is None
 
 
-def test_clean_metadata_dates_and_datetimes():
+def test_clean_metadata_dates_and_datetimes() -> None:
     """Test _clean_metadata converts date and datetime objects to ISO strings."""
     d = date(2024, 1, 15)
-    dt_aware = datetime(2024, 1, 15, 12, 30, 45, tzinfo=timezone.utc)
+    dt_aware = datetime(2024, 1, 15, 12, 30, 45, tzinfo=UTC)
     dt_naive = datetime(2024, 1, 15, 12, 30, 45)
 
     obj = {"d": d, "dt_aware": dt_aware, "dt_naive": dt_naive}
@@ -348,12 +361,12 @@ def test_clean_metadata_dates_and_datetimes():
     assert res["dt_naive"].startswith("2024-01-15T12:30:45")
 
 
-def test_clean_metadata_preserves_other_types_and_structure():
+def test_clean_metadata_preserves_other_types_and_structure() -> None:
     """Test _clean_metadata preserves other types and nested structures."""
     obj = {
         "mixed": [
             {"a": np.int64(10)},
-            datetime(2024, 1, 1, tzinfo=timezone.utc),
+            datetime(2024, 1, 1, tzinfo=UTC),
             "text",
             False,
         ]
@@ -370,7 +383,7 @@ def test_clean_metadata_preserves_other_types_and_structure():
 # ------------------------------------------
 # Test cases for _parse_xml_metadata()
 # ------------------------------------------
-def test_parse_xml_metadata_file_not_exist(tmp_path):
+def test_parse_xml_metadata_file_not_exist(tmp_path: Path) -> None:
     """Non-existent file -> returns DefaultMetadata defaults."""
     xml_path = tmp_path / "does_not_exist.aux.xml"
 
@@ -378,7 +391,7 @@ def test_parse_xml_metadata_file_not_exist(tmp_path):
     assert result == DefaultMetadata.get_defaults()
 
 
-def test_parse_xml_metadata_path_not_file(tmp_path):
+def test_parse_xml_metadata_path_not_file(tmp_path: Path) -> None:
     """Path exists but is not a file (directory) -> returns defaults."""
     dir_path = tmp_path / "some_dir"
     dir_path.mkdir()
@@ -387,7 +400,7 @@ def test_parse_xml_metadata_path_not_file(tmp_path):
     assert result == DefaultMetadata.get_defaults()
 
 
-def test_parse_xml_metadata_invalid_xml(tmp_path):
+def test_parse_xml_metadata_invalid_xml(tmp_path: Path) -> None:
     """Malformed XML -> returns defaults."""
     xml_path = tmp_path / "bad.aux.xml"
     xml_path.write_text("<PAMDataset><PAMRasterBand></PAMDataset")  # malformed
@@ -396,7 +409,7 @@ def test_parse_xml_metadata_invalid_xml(tmp_path):
     assert result == DefaultMetadata.get_defaults()
 
 
-def test_parse_xml_metadata_no_bands_returns_defaults(tmp_path):
+def test_parse_xml_metadata_no_bands_returns_defaults(tmp_path: Path) -> None:
     """Valid XML but no PAMRasterBand elements -> returns defaults."""
     xml_path = tmp_path / "empty.aux.xml"
     xml_path.write_text("""<?xml version="1.0"?>
@@ -407,7 +420,7 @@ def test_parse_xml_metadata_no_bands_returns_defaults(tmp_path):
     assert result == DefaultMetadata.get_defaults()
 
 
-def test_parse_xml_metadata_extracts_band_descriptions(tmp_path):
+def test_parse_xml_metadata_extracts_band_descriptions(tmp_path: Path) -> None:
     """Valid aux.xml with PAMRasterBand descriptions -> returns dict with band descriptions."""
     xml_path = tmp_path / "test.tif.aux.xml"
     content = """<?xml version="1.0" encoding="UTF-8"?>
@@ -431,7 +444,7 @@ def test_parse_xml_metadata_extracts_band_descriptions(tmp_path):
     assert result["band_3_description"] == "Blue Band"
 
 
-def test_parse_xml_metadata_permission_error_returns_defaults(tmp_path):
+def test_parse_xml_metadata_permission_error_returns_defaults(tmp_path: Path) -> None:
     """If ET.parse raises PermissionError -> returns defaults."""
     xml_path = tmp_path / "test.tif.aux.xml"
     xml_path.write_text("irrelevant")
@@ -447,50 +460,49 @@ def test_parse_xml_metadata_permission_error_returns_defaults(tmp_path):
 # ------------------------------------------
 # Test cases for _extract_datetime_from_sources()
 # ------------------------------------------
-def test_extract_datetime_from_metadata_nested_string_value():
+def test_extract_datetime_from_metadata_nested_string_value() -> None:
     """A shallow nested string value that parses as a date/time is accepted."""
     meta = {"other": "2024-01-10"}
     res = _extract_datetime_from_sources(metadata=meta, filename=None)
     assert isinstance(res, datetime)
-    assert res == datetime(2024, 1, 10, 0, 0, 0, tzinfo=timezone.utc)
+    assert res == datetime(2024, 1, 10, 0, 0, 0, tzinfo=UTC)
 
 
-def test_extract_datetime_from_metadata_nested_date_object():
+def test_extract_datetime_from_metadata_nested_date_object() -> None:
     """A shallow nested date object is converted to midnight UTC."""
     meta = {"x": date(2024, 2, 5)}
     res = _extract_datetime_from_sources(metadata=meta, filename=None)
     assert isinstance(res, datetime)
-    assert res == datetime(2024, 2, 5, 0, 0, 0, tzinfo=timezone.utc)
+    assert res == datetime(2024, 2, 5, 0, 0, 0, tzinfo=UTC)
 
 
 @pytest.mark.parametrize(
-    "filename,expected_dt",
+    ("filename", "expected_dt"),
     [
         (
             "IMG_20240115T123045.tif",
-            datetime(2024, 1, 15, 12, 30, 45, tzinfo=timezone.utc),
+            datetime(2024, 1, 15, 12, 30, 45, tzinfo=UTC),
         ),
         (
             "IMG_20240115_123045.tif",
-            datetime(2024, 1, 15, 12, 30, 45, tzinfo=timezone.utc),
+            datetime(2024, 1, 15, 12, 30, 45, tzinfo=UTC),
         ),
-        ("IMG_20240115.tif", datetime(2024, 1, 15, 0, 0, 0, tzinfo=timezone.utc)),
-        ("file_2023_extra.tif", datetime(2023, 1, 1, 0, 0, 0, tzinfo=timezone.utc)),
+        ("IMG_20240115.tif", datetime(2024, 1, 15, 0, 0, 0, tzinfo=UTC)),
+        ("file_2023_extra.tif", datetime(2023, 1, 1, 0, 0, 0, tzinfo=UTC)),
     ],
 )
-def test_extract_datetime_from_filename_patterns(filename, expected_dt):
+def test_extract_datetime_from_filename_patterns(
+    filename: str, expected_dt: datetime
+) -> None:
     """Filename patterns (ymdhms, ymd, year) are parsed into UTC datetimes."""
     res = _extract_datetime_from_sources(metadata=None, filename=filename)
     assert isinstance(res, datetime)
     # normalize to UTC for comparison
-    if res.tzinfo is None:
-        res = res.replace(tzinfo=timezone.utc)
-    else:
-        res = res.astimezone(timezone.utc)
+    res = res.replace(tzinfo=UTC) if res.tzinfo is None else res.astimezone(UTC)
     assert res == expected_dt
 
 
-def test_extract_datetime_returns_none_when_no_sources():
+def test_extract_datetime_returns_none_when_no_sources() -> None:
     """If neither metadata nor filename yield a datetime the function returns default datetime."""
     res = _extract_datetime_from_sources(metadata=None, filename=None)
     assert res == Config.DEFAULT_DATETIME
@@ -499,7 +511,7 @@ def test_extract_datetime_returns_none_when_no_sources():
 # ------------------------------------------
 # Test cases for _create_stac_item_from_raster()
 # ------------------------------------------
-def test_create_stac_item_from_raster_valid_input(tmp_path):
+def test_create_stac_item_from_raster_valid_input(tmp_path: Path) -> None:
     """Valid raster dict should produce a pystac.Item with expected properties and asset."""
     raster_dict = {
         "geometry": mapping(Point(1, 2)),
@@ -509,7 +521,7 @@ def test_create_stac_item_from_raster_valid_input(tmp_path):
         "file_url": "/tmp/test_raster.tif",
     }
 
-    fake_dt = datetime(2024, 1, 15, 12, 0, 0, tzinfo=timezone.utc)
+    fake_dt = datetime(2024, 1, 15, 12, 0, 0, tzinfo=UTC)
     with patch(
         "gis_pipeline.modules.processing.processing_stac._ensure_datetime_with_tz",
         return_value=fake_dt,
@@ -532,7 +544,7 @@ def test_create_stac_item_from_raster_valid_input(tmp_path):
     assert item.assets["data"].media_type.startswith("image/tiff")
 
 
-def test_create_stac_item_from_raster_missing_geometry_raises():
+def test_create_stac_item_from_raster_missing_geometry_raises() -> None:
     """Missing geometry must raise ValueError."""
     raster_dict = {
         "bbox": [0, 0, 1, 1],
@@ -543,7 +555,7 @@ def test_create_stac_item_from_raster_missing_geometry_raises():
         _create_stac_item_from_raster(raster_dict=raster_dict, unique_id="no_geom")
 
 
-def test_create_stac_item_from_raster_missing_bbox_raises():
+def test_create_stac_item_from_raster_missing_bbox_raises() -> None:
     """Missing bbox must raise ValueError."""
     raster_dict = {
         "geometry": mapping(Point(0, 0)),
@@ -555,8 +567,8 @@ def test_create_stac_item_from_raster_missing_bbox_raises():
 
 
 def test_create_stac_item_from_raster_uses_provided_metadata_and_not_parse_aux(
-    tmp_path,
-):
+    tmp_path: Path,
+) -> None:
     """If 'metadata' key is present, _parse_xml_metadata should not be called."""
     raster_dict = {
         "geometry": mapping(Point(0, 0)),
@@ -579,7 +591,7 @@ def test_create_stac_item_from_raster_uses_provided_metadata_and_not_parse_aux(
     assert item.properties["existing"] == "value"
 
 
-def test_create_stac_item_from_raster_falls_back_to_aux_parse(tmp_path):
+def test_create_stac_item_from_raster_falls_back_to_aux_parse(tmp_path: Path) -> None:
     """When metadata absent but file_url present, _parse_xml_metadata is used to enrich properties."""
     aux_result = {"band_1_description": "Red"}
     raster_file = tmp_path / "test_r.tif"
@@ -623,6 +635,7 @@ def _cog_raster_dict(**overrides: object) -> dict:
 
 
 def test_create_stac_item_from_raster_publishes_asset_bands() -> None:
+    """Asset bands go to the data asset, not the item properties."""
     bands = [
         {"name": "b1", "data_type": "float32", "nodata": "nan"},
         {"name": "b2", "data_type": "float32", "nodata": -9999.0},
@@ -636,12 +649,14 @@ def test_create_stac_item_from_raster_publishes_asset_bands() -> None:
 
 
 def test_create_stac_item_from_raster_without_bands_has_no_asset_bands() -> None:
+    """Without bands the data asset carries no bands field."""
     item = _create_stac_item_from_raster(raster_dict=_cog_raster_dict(), unique_id="r")
 
     assert "bands" not in item.assets["data"].extra_fields
 
 
 def test_create_stac_item_from_raster_keeps_stac_extensions() -> None:
+    """The item keeps the stac_extensions it is given."""
     extensions = [RASTER_V2, PROJECTION_V2]
     raster_dict = _cog_raster_dict(stac_extensions=extensions)
 
@@ -651,6 +666,7 @@ def test_create_stac_item_from_raster_keeps_stac_extensions() -> None:
 
 
 def test_create_stac_item_from_raster_without_extensions_defaults_to_empty() -> None:
+    """Without stac_extensions the item has an empty list."""
     item = _create_stac_item_from_raster(raster_dict=_cog_raster_dict(), unique_id="r")
 
     assert item.stac_extensions == []
@@ -664,6 +680,7 @@ def test_create_stac_item_from_raster_publishes_no_null_properties() -> None:
 
 
 def test_create_stac_item_from_raster_aux_path_has_no_null_properties() -> None:
+    """Without metadata the item has no null property."""
     raster_dict = _cog_raster_dict()
     raster_dict.pop("metadata")
 
@@ -681,12 +698,12 @@ def _make_item(uid: str) -> Item:
         id=uid,
         geometry=mapping(Point(0, 0)),
         bbox=[0.0, 0.0, 0.0, 0.0],
-        datetime=datetime(2024, 1, 1, tzinfo=timezone.utc),
+        datetime=datetime(2024, 1, 1, tzinfo=UTC),
         properties={},
     )
 
 
-def test_build_stac_items_from_cog_success():
+def test_build_stac_items_from_cog_success() -> None:
     """Should build items for a list of valid raster metadata dicts."""
     raster_list = [
         {
@@ -703,11 +720,14 @@ def test_build_stac_items_from_cog_success():
         },
     ]
 
-    with patch(
-        "gis_pipeline.modules.processing.processing_stac._create_stac_item_from_raster"
-    ) as mock_create, patch(
-        "gis_pipeline.modules.processing.processing_stac.validate_stac"
-    ) as mock_validate:
+    with (
+        patch(
+            "gis_pipeline.modules.processing.processing_stac._create_stac_item_from_raster"
+        ) as mock_create,
+        patch(
+            "gis_pipeline.modules.processing.processing_stac.validate_stac"
+        ) as mock_validate,
+    ):
         mock_create.side_effect = [_make_item("r1"), _make_item("r2")]
 
         items = build_stac_items_from_cog(
@@ -721,7 +741,7 @@ def test_build_stac_items_from_cog_success():
         assert mock_validate.call_count == 2
 
 
-def test_build_stac_items_from_cog_skips_non_dict_entry_and_continues():
+def test_build_stac_items_from_cog_skips_non_dict_entry_and_continues() -> None:
     """Non-dict entries are skipped (logged) and valid ones are created."""
     raster_list = [
         "not_a_dict",
@@ -733,11 +753,14 @@ def test_build_stac_items_from_cog_skips_non_dict_entry_and_continues():
         },
     ]
 
-    with patch(
-        "gis_pipeline.modules.processing.processing_stac._create_stac_item_from_raster"
-    ) as mock_create, patch(
-        "gis_pipeline.modules.processing.processing_stac.validate_stac"
-    ) as mock_validate:
+    with (
+        patch(
+            "gis_pipeline.modules.processing.processing_stac._create_stac_item_from_raster"
+        ) as mock_create,
+        patch(
+            "gis_pipeline.modules.processing.processing_stac.validate_stac"
+        ) as mock_validate,
+    ):
         mock_create.return_value = _make_item("ok")
 
         items = build_stac_items_from_cog(
@@ -749,7 +772,7 @@ def test_build_stac_items_from_cog_skips_non_dict_entry_and_continues():
         assert mock_validate.call_count == 1
 
 
-def test_build_stac_items_from_cog_all_failures_raises_runtimeerror():
+def test_build_stac_items_from_cog_all_failures_raises_runtimeerror() -> None:
     """If no items are created and all entries error, a RuntimeError is raised."""
     raster_list = [
         {
@@ -766,17 +789,19 @@ def test_build_stac_items_from_cog_all_failures_raises_runtimeerror():
         },
     ]
 
-    with patch(
-        "gis_pipeline.modules.processing.processing_stac._create_stac_item_from_raster",
-        side_effect=ValueError("boom"),
+    with (
+        patch(
+            "gis_pipeline.modules.processing.processing_stac._create_stac_item_from_raster",
+            side_effect=ValueError("boom"),
+        ),
+        pytest.raises(RuntimeError, match="Failed to create any STAC items"),
     ):
-        with pytest.raises(RuntimeError, match="Failed to create any STAC items"):
-            build_stac_items_from_cog(
-                raster_metadata_list=raster_list, source_name="Src"
-            )
+        build_stac_items_from_cog(raster_metadata_list=raster_list, source_name="Src")
 
 
-def test_build_stac_items_from_cog_partial_failure_logs_warning(mock_logger):
+def test_build_stac_items_from_cog_partial_failure_logs_warning(
+    mock_logger: Mock,
+) -> None:
     """When some items fail and some succeed, a warning is logged and successful items returned."""
     raster_list = [
         {
@@ -793,11 +818,12 @@ def test_build_stac_items_from_cog_partial_failure_logs_warning(mock_logger):
         },
     ]
 
-    with patch(
-        "gis_pipeline.modules.processing.processing_stac._create_stac_item_from_raster"
-    ) as mock_create, patch(
-        "gis_pipeline.modules.processing.processing_stac.logger"
-    ) as mock_log:
+    with (
+        patch(
+            "gis_pipeline.modules.processing.processing_stac._create_stac_item_from_raster"
+        ) as mock_create,
+        patch("gis_pipeline.modules.processing.processing_stac.logger") as mock_log,
+    ):
         # first call returns item, second raises
         mock_create.side_effect = [_make_item("good"), Exception("create failed")]
 
@@ -830,7 +856,8 @@ def test_build_stac_items_from_cog_serializes_stac_1_1_bands() -> None:
     assert "bands" not in serialized["properties"]
     assert "raster:bands" not in serialized["properties"]
     asset_bands = serialized["assets"]["data"]["bands"]
-    assert isinstance(asset_bands, list) and len(asset_bands) == 6
+    assert isinstance(asset_bands, list)
+    assert len(asset_bands) == 6
     assert all(isinstance(band, dict) for band in asset_bands)
     assert set(serialized["stac_extensions"]) == {RASTER_V2, PROJECTION_V2}
     assert serialized["assets"]["data"]["type"] == (
@@ -841,7 +868,9 @@ def test_build_stac_items_from_cog_serializes_stac_1_1_bands() -> None:
 # ------------------------------------------
 # Test cases for build_stac_collection_from_items()
 # ------------------------------------------
-def test_build_stac_collection_from_items_valid_input(sample_stac_items):
+def test_build_stac_collection_from_items_valid_input(
+    sample_stac_items: list[Item],
+) -> None:
     """Test build_stac_collection_from_items with valid items."""
     result = build_stac_collection_from_items(
         items=sample_stac_items, collection_id="test_collection"
@@ -861,13 +890,15 @@ def test_build_stac_collection_from_items_valid_input(sample_stac_items):
     assert len(result.extent.temporal.intervals[0]) == 2
 
 
-def test_build_stac_collection_from_items_empty_list():
+def test_build_stac_collection_from_items_empty_list() -> None:
     """Test build_stac_collection_from_items with empty items list."""
     with pytest.raises(ValueError, match="The list of items is empty"):
         build_stac_collection_from_items(items=[], collection_id="empty_collection")
 
 
-def test_build_stac_collection_from_items_missing_bbox(sample_stac_items_no_bbox):
+def test_build_stac_collection_from_items_missing_bbox(
+    sample_stac_items_no_bbox: list[Item],
+) -> None:
     """Test build_stac_collection_from_items with item missing bbox."""
     with pytest.raises(ValueError, match="Item .* does not have a valid bbox"):
         build_stac_collection_from_items(
@@ -875,7 +906,7 @@ def test_build_stac_collection_from_items_missing_bbox(sample_stac_items_no_bbox
         )
 
 
-def test_build_stac_collection_from_items_no_datetime():
+def test_build_stac_collection_from_items_no_datetime() -> None:
     """Test build_stac_collection_from_items with item missing datetime."""
     items = [
         SimpleNamespace(id="item1", bbox=[0.0, 0.0, 1.0, 1.0]),
@@ -888,7 +919,9 @@ def test_build_stac_collection_from_items_no_datetime():
         build_stac_collection_from_items(items=items, collection_id="test_collection")
 
 
-def test_build_stac_collection_from_items_single_item(sample_stac_items):
+def test_build_stac_collection_from_items_single_item(
+    sample_stac_items: list[Item],
+) -> None:
     """Test build_stac_collection_from_items with single item."""
     single_item = [sample_stac_items[0]]
     result = build_stac_collection_from_items(
@@ -903,7 +936,9 @@ def test_build_stac_collection_from_items_single_item(sample_stac_items):
     assert temporal_interval[0] == temporal_interval[1]
 
 
-def test_build_stac_collection_from_items_spatial_extent_calculation(sample_stac_items):
+def test_build_stac_collection_from_items_spatial_extent_calculation(
+    sample_stac_items: list[Item],
+) -> None:
     """Test that spatial extent is calculated correctly."""
     result = build_stac_collection_from_items(
         items=sample_stac_items, collection_id="spatial_test"
@@ -920,8 +955,8 @@ def test_build_stac_collection_from_items_spatial_extent_calculation(sample_stac
 
 
 def test_build_stac_collection_from_items_temporal_extent_calculation(
-    sample_stac_items,
-):
+    sample_stac_items: list[Item],
+) -> None:
     """Test that temporal extent is calculated correctly."""
     result = build_stac_collection_from_items(
         items=sample_stac_items, collection_id="temporal_test"
@@ -932,12 +967,12 @@ def test_build_stac_collection_from_items_temporal_extent_calculation(
     end_time = temporal_interval[1]
 
     # Should span from earliest to latest datetime
-    assert start_time <= datetime(2024, 1, 1, tzinfo=timezone.utc)
-    assert end_time >= datetime(2024, 1, 3, tzinfo=timezone.utc)
+    assert start_time <= datetime(2024, 1, 1, tzinfo=UTC)
+    assert end_time >= datetime(2024, 1, 3, tzinfo=UTC)
 
 
 def test_build_stac_collection_from_items_uses_a_stac_1_1_license(
-    sample_stac_items,
+    sample_stac_items: list[Item],
 ) -> None:
     """STAC 1.1 licenses are SPDX identifiers or "other"; "na" is neither."""
     collection = build_stac_collection_from_items(sample_stac_items, "c")
@@ -948,7 +983,7 @@ def test_build_stac_collection_from_items_uses_a_stac_1_1_license(
 # ------------------------------------------
 # Test cases for validate_stac()
 # ------------------------------------------
-def test_validate_stac_valid_item():
+def test_validate_stac_valid_item() -> None:
     """Test validate_stac with valid STAC item."""
     valid_item = {
         "type": "Feature",
@@ -965,7 +1000,7 @@ def test_validate_stac_valid_item():
     validate_stac(stac_obj=valid_item, stac_type="item")
 
 
-def test_validate_stac_valid_collection():
+def test_validate_stac_valid_collection() -> None:
     """Test validate_stac with valid STAC collection."""
     valid_collection = {
         "type": "Collection",
@@ -987,7 +1022,7 @@ def test_validate_stac_valid_collection():
     validate_stac(stac_obj=valid_collection, stac_type="collection")
 
 
-def test_validate_stac_invalid_item():
+def test_validate_stac_invalid_item() -> None:
     """Test validate_stac with invalid STAC item."""
     invalid_item = {
         "type": "Feature",
@@ -999,7 +1034,7 @@ def test_validate_stac_invalid_item():
         validate_stac(stac_obj=invalid_item, stac_type="item")
 
 
-def test_validate_stac_invalid_collection():
+def test_validate_stac_invalid_collection() -> None:
     """Test validate_stac with invalid STAC collection."""
     invalid_collection = {
         "type": "Collection",
@@ -1011,7 +1046,7 @@ def test_validate_stac_invalid_collection():
         validate_stac(stac_obj=invalid_collection, stac_type="collection")
 
 
-def test_validate_stac_invalid_type():
+def test_validate_stac_invalid_type() -> None:
     """Test validate_stac with invalid stac_type parameter."""
     valid_item = {
         "type": "Feature",
@@ -1029,13 +1064,13 @@ def test_validate_stac_invalid_type():
 
 
 @pytest.mark.parametrize(
-    "stac_type,object_type",
+    ("stac_type", "object_type"),
     [
         ("item", "item"),
         ("collection", "collection"),
     ],
 )
-def test_validate_stac_parametrized_types(stac_type, object_type):
+def test_validate_stac_parametrized_types(stac_type: str, object_type: str) -> None:
     """Parametrized test for different STAC types."""
     if object_type == "item":
         stac_obj = {
@@ -1072,7 +1107,7 @@ def test_validate_stac_parametrized_types(stac_type, object_type):
 # ------------------------------------------
 # Test cases for StacApiResponse Class
 # ------------------------------------------
-def test_stac_api_response_success_creation():
+def test_stac_api_response_success_creation() -> None:
     """Test creating a successful StacApiResponse."""
     response = StacApiResponse(
         success=True,
@@ -1087,7 +1122,7 @@ def test_stac_api_response_success_creation():
     assert response.data == {"result": "created"}
 
 
-def test_stac_api_response_error_creation():
+def test_stac_api_response_error_creation() -> None:
     """Test creating an error StacApiResponse."""
     response = StacApiResponse(
         success=False, status_code=404, message="Resource not found"
@@ -1099,7 +1134,7 @@ def test_stac_api_response_error_creation():
     assert response.data is None
 
 
-def test_stac_api_response_required_fields():
+def test_stac_api_response_required_fields() -> None:
     """Test that required fields are validated."""
     # Missing success field should raise ValidationError
     with pytest.raises(ValidationError):
@@ -1114,7 +1149,7 @@ def test_stac_api_response_required_fields():
         StacApiResponse(success=True, status_code=200)
 
 
-def test_stac_api_response_optional_data():
+def test_stac_api_response_optional_data() -> None:
     """Test that data field is optional."""
     response = StacApiResponse(
         success=True, status_code=200, message="Success without data"
@@ -1123,7 +1158,7 @@ def test_stac_api_response_optional_data():
     assert response.data is None
 
 
-def test_stac_api_response_various_data_types():
+def test_stac_api_response_various_data_types() -> None:
     """Test StacApiResponse with different data types."""
     test_cases = [
         {"string_data": "test"},
@@ -1140,7 +1175,7 @@ def test_stac_api_response_various_data_types():
         assert response.data == data
 
 
-def test_stac_api_response_field_descriptions():
+def test_stac_api_response_field_descriptions() -> None:
     """Test that field descriptions are accessible."""
     response = StacApiResponse(success=True, status_code=200, message="Test")
 
@@ -1150,7 +1185,7 @@ def test_stac_api_response_field_descriptions():
     assert hasattr(response, "data")
 
 
-def test_stac_api_response_json_serialization():
+def test_stac_api_response_json_serialization() -> None:
     """Test that StacApiResponse can be serialized to JSON."""
     response = StacApiResponse(
         success=True,
@@ -1167,7 +1202,7 @@ def test_stac_api_response_json_serialization():
 
 
 @pytest.mark.parametrize(
-    "success,status_code,expected_success",
+    ("success", "status_code", "expected_success"),
     [
         (True, 200, True),
         (True, 201, True),
@@ -1176,7 +1211,9 @@ def test_stac_api_response_json_serialization():
         (False, 500, False),
     ],
 )
-def test_stac_api_response_parametrized_status(success, status_code, expected_success):
+def test_stac_api_response_parametrized_status(
+    success: bool, status_code: int, expected_success: bool
+) -> None:
     """Parametrized test for different success/status combinations."""
     response = StacApiResponse(
         success=success, status_code=status_code, message="Test message"
@@ -1186,7 +1223,7 @@ def test_stac_api_response_parametrized_status(success, status_code, expected_su
     assert response.status_code == status_code
 
 
-def test_stac_api_response_immutability():
+def test_stac_api_response_immutability() -> None:
     """Test that StacApiResponse fields behave as expected."""
     response = StacApiResponse(
         success=True, status_code=200, message="Original message"
@@ -1196,7 +1233,7 @@ def test_stac_api_response_immutability():
     assert response.message == "Original message"
 
 
-def test_stac_api_response_model_validation():
+def test_stac_api_response_model_validation() -> None:
     """Test Pydantic model validation."""
     # Test with invalid types
     with pytest.raises(ValidationError):
@@ -1217,8 +1254,11 @@ def test_stac_api_response_model_validation():
 # Test cases for StacApiClient Class Initialization
 # ------------------------------------------
 def test_stac_api_client_initialization(
-    mock_logger, sample_collection, sample_items, stac_api_url_fixture
-):
+    mock_logger: Mock,
+    sample_collection: Collection,
+    sample_items: list[Item],
+    stac_api_url_fixture: str,
+) -> None:
     """Test StacApiClient initialization with all parameters."""
     client = StacApiClient(
         api_url=stac_api_url_fixture,
@@ -1239,8 +1279,11 @@ def test_stac_api_client_initialization(
 
 
 def test_stac_api_client_default_parameters(
-    mock_logger, sample_collection, sample_items, stac_api_url_fixture
-):
+    mock_logger: Mock,
+    sample_collection: Collection,
+    sample_items: list[Item],
+    stac_api_url_fixture: str,
+) -> None:
     """Test StacApiClient initialization with default parameters."""
     client = StacApiClient(
         api_url=stac_api_url_fixture,
@@ -1256,61 +1299,66 @@ def test_stac_api_client_default_parameters(
 
 
 def test_stac_api_client_session_configuration(
-    sample_collection, sample_items, mock_logger, stac_api_url_fixture
-):
+    sample_collection: Collection,
+    sample_items: list[Item],
+    mock_logger: Mock,
+    stac_api_url_fixture: str,
+) -> None:
     """Test that session is configured with retry strategy."""
     mock_session = Mock()
     mock_retry = Mock()
     mock_adapter = Mock()
 
-    with patch(
-        "gis_pipeline.modules.processing.processing_stac.Session"
-    ) as mock_session_class:
-        with patch(
+    with (
+        patch(
+            "gis_pipeline.modules.processing.processing_stac.Session"
+        ) as mock_session_class,
+        patch(
             "gis_pipeline.modules.processing.processing_stac.Retry"
-        ) as mock_retry_class:
-            with patch(
-                "gis_pipeline.modules.processing.processing_stac.HTTPAdapter"
-            ) as mock_adapter_class:
+        ) as mock_retry_class,
+        patch(
+            "gis_pipeline.modules.processing.processing_stac.HTTPAdapter"
+        ) as mock_adapter_class,
+    ):
 
-                mock_session_class.return_value = mock_session
+        mock_session_class.return_value = mock_session
 
-                mock_retry_class.return_value = mock_retry
+        mock_retry_class.return_value = mock_retry
 
-                mock_adapter_class.return_value = mock_adapter
+        mock_adapter_class.return_value = mock_adapter
 
-                client = StacApiClient(
-                    api_url=stac_api_url_fixture,
-                    collection_id="test",
-                    stac_collection=sample_collection,
-                    stac_items=sample_items,
-                    retries=3,
-                    backoff_factor=0.3,
-                    logger=mock_logger,
-                )
+        client = StacApiClient(
+            api_url=stac_api_url_fixture,
+            collection_id="test",
+            stac_collection=sample_collection,
+            stac_items=sample_items,
+            retries=3,
+            backoff_factor=0.3,
+            logger=mock_logger,
+        )
 
-                # Check retry configuration
-                mock_retry_class.assert_called_once_with(
-                    total=3,
-                    backoff_factor=0.3,
-                    status_forcelist=[500, 502, 503, 504],
-                    allowed_methods=["GET", "POST", "DELETE", "PUT"],
-                )
+        # Check retry configuration
+        mock_retry_class.assert_called_once_with(
+            total=3,
+            backoff_factor=0.3,
+            status_forcelist=[500, 502, 503, 504],
+            allowed_methods=["GET", "POST", "DELETE", "PUT"],
+        )
 
-                # Check adapter configuration
-                mock_adapter_class.assert_called_once_with(max_retries=mock_retry)
+        # Check adapter configuration
+        mock_adapter_class.assert_called_once_with(max_retries=mock_retry)
 
-                # Check session mount calls
-                assert mock_session.mount.call_count == 2
-                mock_session.mount.assert_any_call("http://", mock_adapter)
-                mock_session.mount.assert_any_call("https://", mock_adapter)
-                assert client.session == mock_session
+        # Check session mount calls
+        assert mock_session.mount.call_count == 2
+        mock_session.mount.assert_any_call("http://", mock_adapter)
+        mock_session.mount.assert_any_call("https://", mock_adapter)
+        assert client.session == mock_session
 
 
 # ------------------------------------------
 # Test cases for StacApiClient._request()
 # ------------------------------------------
-def test_stac_api_client_request_success(stac_api_client):
+def test_stac_api_client_request_success(stac_api_client: StacApiClient) -> None:
     """Test _request method with successful response."""
     mock_response = Mock()
     mock_response.ok = True
@@ -1331,7 +1379,7 @@ def test_stac_api_client_request_success(stac_api_client):
     assert result.data == {"result": "success"}
 
 
-def test_stac_api_client_request_error(stac_api_client):
+def test_stac_api_client_request_error(stac_api_client: StacApiClient) -> None:
     """Test _request method with error response."""
     mock_response = Mock()
     mock_response.ok = False
@@ -1350,7 +1398,7 @@ def test_stac_api_client_request_error(stac_api_client):
     assert result.data == {"error": "Resource not found"}
 
 
-def test_stac_api_client_request_network_error(stac_api_client):
+def test_stac_api_client_request_network_error(stac_api_client: StacApiClient) -> None:
     """Test _request method with network error."""
     with patch.object(
         stac_api_client.session,
@@ -1368,7 +1416,9 @@ def test_stac_api_client_request_network_error(stac_api_client):
     assert "Connection failed" in result.message
 
 
-def test_stac_api_client_request_invalid_json_response(stac_api_client):
+def test_stac_api_client_request_invalid_json_response(
+    stac_api_client: StacApiClient,
+) -> None:
     """Test _request method with invalid JSON response."""
     mock_response = Mock()
     mock_response.ok = True
@@ -1384,7 +1434,7 @@ def test_stac_api_client_request_invalid_json_response(stac_api_client):
     assert result.data == "Plain text response"  # Should fall back to text
 
 
-def test_stac_api_client_request_empty_content(stac_api_client):
+def test_stac_api_client_request_empty_content(stac_api_client: StacApiClient) -> None:
     """Test _request method with empty response content."""
     mock_response = Mock()
     mock_response.ok = True
@@ -1401,8 +1451,8 @@ def test_stac_api_client_request_empty_content(stac_api_client):
 
 
 def test_stac_api_client_request_url_construction(
-    stac_api_client, stac_api_url_fixture
-):
+    stac_api_client: StacApiClient, stac_api_url_fixture: str
+) -> None:
     """Test that URLs are constructed correctly."""
     mock_response = Mock()
     mock_response.ok = True
@@ -1428,7 +1478,7 @@ def test_stac_api_client_request_url_construction(
         }
 
 
-def test_stac_api_client_request_logging(stac_api_client):
+def test_stac_api_client_request_logging(stac_api_client: StacApiClient) -> None:
     """Test that _request method logs correctly."""
     mock_response = Mock()
     mock_response.ok = True
@@ -1448,7 +1498,9 @@ def test_stac_api_client_request_logging(stac_api_client):
 # ------------------------------------------
 # Test cases for StacApiClient.post_collection()
 # ------------------------------------------
-def test_stac_api_client_post_collection_success(stac_api_client):
+def test_stac_api_client_post_collection_success(
+    stac_api_client: StacApiClient,
+) -> None:
     """Test post_collection method with successful response."""
     mock_response = StacApiResponse(
         success=True, status_code=201, message="Success", data={"id": "test_collection"}
@@ -1471,7 +1523,7 @@ def test_stac_api_client_post_collection_success(stac_api_client):
     assert stac_api_client.collection_id in result.message
 
 
-def test_stac_api_client_post_collection_error(stac_api_client):
+def test_stac_api_client_post_collection_error(stac_api_client: StacApiClient) -> None:
     """Test post_collection method with error response."""
     mock_response = StacApiResponse(
         success=False,
@@ -1488,7 +1540,9 @@ def test_stac_api_client_post_collection_error(stac_api_client):
     assert result.message == "Validation error"
 
 
-def test_stac_api_client_post_collection_logging(stac_api_client):
+def test_stac_api_client_post_collection_logging(
+    stac_api_client: StacApiClient,
+) -> None:
     """Test that post_collection logs correctly."""
     mock_response = StacApiResponse(success=True, status_code=201, message="Success")
 
@@ -1497,14 +1551,16 @@ def test_stac_api_client_post_collection_logging(stac_api_client):
 
     # Check that logging was called with collection info
     stac_api_client.logger.info.assert_called_with(
-        f"Posting collection {stac_api_client.collection_id} to STAC API."
+        "stac_collection_posting", collection=stac_api_client.collection_id
     )
 
 
 # ------------------------------------------
 # Test cases for StacApiClient.upsert_items()
 # ------------------------------------------
-def test_stac_api_client_upsert_items_all_success(stac_api_client):
+def test_stac_api_client_upsert_items_all_success(
+    stac_api_client: StacApiClient,
+) -> None:
     """Test upsert_items method with all items successful."""
     success_response = StacApiResponse(success=True, status_code=200, message="Success")
 
@@ -1524,7 +1580,9 @@ def test_stac_api_client_upsert_items_all_success(stac_api_client):
     assert all(status == "success" for status in result.data["results"].values())
 
 
-def test_stac_api_client_upsert_items_post_fallback(stac_api_client):
+def test_stac_api_client_upsert_items_post_fallback(
+    stac_api_client: StacApiClient,
+) -> None:
     """Test upsert_items method falling back to POST on 404 error."""
     not_found_response = StacApiResponse(
         success=False, status_code=404, message="Item not found"
@@ -1535,7 +1593,9 @@ def test_stac_api_client_upsert_items_post_fallback(stac_api_client):
 
     call_count = 0
 
-    def mock_request_side_effect(method, endpoint, payload=None):
+    def mock_request_side_effect(
+        method: str, endpoint: str, payload: dict[str, object] | None = None
+    ) -> StacApiResponse:
         nonlocal call_count
         call_count += 1
 
@@ -1565,7 +1625,9 @@ def test_stac_api_client_upsert_items_post_fallback(stac_api_client):
     assert all("success" in str(status) for status in results.values())
 
 
-def test_stac_api_client_upsert_items_mixed_results(stac_api_client):
+def test_stac_api_client_upsert_items_mixed_results(
+    stac_api_client: StacApiClient,
+) -> None:
     """Test upsert_items method with mixed success/failure results."""
     success_response = StacApiResponse(success=True, status_code=200, message="Success")
     error_response = StacApiResponse(
@@ -1595,7 +1657,9 @@ def test_stac_api_client_upsert_items_mixed_results(stac_api_client):
     assert any("error (500)" in str(v) for v in results.values())
 
 
-def test_stac_api_client_upsert_items_exception_handling(stac_api_client):
+def test_stac_api_client_upsert_items_exception_handling(
+    stac_api_client: StacApiClient,
+) -> None:
     """Test upsert_items method with exceptions during processing."""
     success_response = StacApiResponse(success=True, status_code=200, message="Success")
 
@@ -1623,7 +1687,9 @@ def test_stac_api_client_upsert_items_exception_handling(stac_api_client):
     assert any("exception" in str(v) for v in results.values())
 
 
-def test_stac_api_client_upsert_items_empty_items_list(mock_logger, sample_collection):
+def test_stac_api_client_upsert_items_empty_items_list(
+    mock_logger: Mock, sample_collection: Collection
+) -> None:
     """Test upsert_items method with empty items list."""
     client = StacApiClient(
         api_url="http://test.com",
@@ -1642,7 +1708,9 @@ def test_stac_api_client_upsert_items_empty_items_list(mock_logger, sample_colle
     assert result.data["results"] == {}
 
 
-def test_stac_api_client_upsert_items_endpoint_construction(stac_api_client):
+def test_stac_api_client_upsert_items_endpoint_construction(
+    stac_api_client: StacApiClient,
+) -> None:
     """Test that upsert_items constructs correct endpoints."""
     success_response = StacApiResponse(success=True, status_code=200, message="Success")
 
@@ -1658,7 +1726,9 @@ def test_stac_api_client_upsert_items_endpoint_construction(stac_api_client):
     assert calls[0][1]["method"] == "POST" or calls[0][1]["method"] == "PUT"
 
 
-def test_stac_api_client_upsert_items_payload_validation(stac_api_client):
+def test_stac_api_client_upsert_items_payload_validation(
+    stac_api_client: StacApiClient,
+) -> None:
     """Test that upsert_items sends correct payloads."""
     success_response = StacApiResponse(success=True, status_code=200, message="Success")
 
@@ -1669,9 +1739,9 @@ def test_stac_api_client_upsert_items_payload_validation(stac_api_client):
 
     # Check that correct payloads were sent
     calls = mock_request.call_args_list
-    for i, call in enumerate(calls):
+    for i, sent in enumerate(calls):
         expected_payload = stac_api_client.stac_items[i].to_dict()
-        assert call[1]["payload"] == expected_payload
+        assert sent[1]["payload"] == expected_payload
 
 
 # ------------------------------------------
@@ -1680,41 +1750,29 @@ def test_stac_api_client_upsert_items_payload_validation(stac_api_client):
 
 
 @pytest.mark.unit
-def test_extract_datetime_from_filename_invalid_month_returns_none():
-    """YYYYMMDD with invalid month (month=13) causes ValueError in datetime() and returns None.
+def test_extract_datetime_from_filename_invalid_month_returns_none() -> None:
+    r"""YYYYMMDD with invalid month (month=13) causes ValueError in datetime() and returns None.
 
     Documents that except ValueError is intentional (format-parse errors only).
-    The YEAR_PATTERN negative lookahead (?!\\d) prevents "2024" from matching
+    The YEAR_PATTERN negative lookahead (?!\d) prevents "2024" from matching
     inside "20241332" because it is followed by "1332", so the year fallback
     also yields nothing and the function returns None.
     """
-    from gis_pipeline.modules.processing.processing_stac import (
-        _extract_datetime_from_filename,
-    )
-
     # "20241332" → month=13, day=32 → ValueError → caught → no standalone year match → None
     result = _extract_datetime_from_filename("satellite_20241332_data.tif")
     assert result is None
 
 
 @pytest.mark.unit
-def test_extract_datetime_from_filename_no_date_returns_none():
+def test_extract_datetime_from_filename_no_date_returns_none() -> None:
     """A filename with no recognizable date pattern returns None, not raise."""
-    from gis_pipeline.modules.processing.processing_stac import (
-        _extract_datetime_from_filename,
-    )
-
     assert _extract_datetime_from_filename("ndvi_output.tif") is None
     assert _extract_datetime_from_filename(None) is None
 
 
 @pytest.mark.unit
-def test_extract_datetime_from_filename_year_only_returns_jan_1():
+def test_extract_datetime_from_filename_year_only_returns_jan_1() -> None:
     """Year-only pattern (e.g. 2023) yields January 1st of that year."""
-    from gis_pipeline.modules.processing.processing_stac import (
-        _extract_datetime_from_filename,
-    )
-
     result = _extract_datetime_from_filename("ndvi_2023.tif")
     assert result is not None
     assert result.year == 2023
@@ -1723,12 +1781,8 @@ def test_extract_datetime_from_filename_year_only_returns_jan_1():
 
 
 @pytest.mark.unit
-def test_extract_datetime_from_filename_yyyymmddthhmmss_pattern():
+def test_extract_datetime_from_filename_yyyymmddthhmmss_pattern() -> None:
     """YYYYMMDDTHHMMSS pattern returns a full datetime."""
-    from gis_pipeline.modules.processing.processing_stac import (
-        _extract_datetime_from_filename,
-    )
-
     result = _extract_datetime_from_filename("sentinel_20240615T120000_ndvi.tif")
     assert result is not None
     assert result.year == 2024
@@ -1738,38 +1792,28 @@ def test_extract_datetime_from_filename_yyyymmddthhmmss_pattern():
 
 @pytest.mark.unit
 class TestEnsureDatetimeWithTz:
-    def test_naive_datetime_gets_utc(self) -> None:
-        from gis_pipeline.modules.processing.processing_stac import (
-            _ensure_datetime_with_tz,
-        )
+    """_ensure_datetime_with_tz on datetimes and date strings."""
 
+    def test_naive_datetime_gets_utc(self) -> None:
+        """A naive datetime is given a timezone."""
         result = _ensure_datetime_with_tz(datetime(2024, 1, 1))
         assert result is not None
         assert result.tzinfo is not None
 
     def test_tz_aware_datetime_unchanged(self) -> None:
-        from gis_pipeline.modules.processing.processing_stac import (
-            _ensure_datetime_with_tz,
-        )
-
-        aware = datetime(2024, 1, 1, tzinfo=timezone.utc)
+        """An aware datetime keeps its date."""
+        aware = datetime(2024, 1, 1, tzinfo=UTC)
         result = _ensure_datetime_with_tz(aware)
         assert result is not None
         assert result.year == 2024
 
     def test_invalid_string_returns_none(self) -> None:
-        from gis_pipeline.modules.processing.processing_stac import (
-            _ensure_datetime_with_tz,
-        )
-
+        """An unparsable string gives None."""
         result = _ensure_datetime_with_tz("not-a-date")
         assert result is None
 
     def test_valid_date_string_converted(self) -> None:
-        from gis_pipeline.modules.processing.processing_stac import (
-            _ensure_datetime_with_tz,
-        )
-
+        """A date string is parsed into a datetime."""
         result = _ensure_datetime_with_tz("2024-06-15")
         assert result is not None
         assert result.year == 2024
@@ -1778,19 +1822,25 @@ class TestEnsureDatetimeWithTz:
 
 @pytest.mark.unit
 class TestCleanMetadataEdgeCases:
+    """_clean_metadata on infinities, numpy scalars and empty input."""
+
     def test_inf_value_becomes_none(self) -> None:
+        """Infinity becomes None."""
         result = _clean_metadata({"v": float("inf")})
         assert result["v"] is None
 
     def test_neg_inf_becomes_none(self) -> None:
+        """Negative infinity becomes None."""
         result = _clean_metadata({"v": float("-inf")})
         assert result["v"] is None
 
     def test_nested_list_with_numpy_scalar(self) -> None:
+        """A numpy scalar inside a list keeps its value."""
         result = _clean_metadata([np.float32(1.5)])
         assert result == [1.5]
 
     def test_empty_dict_unchanged(self) -> None:
+        """An empty dict stays empty."""
         result = _clean_metadata({})
         assert result == {}
 
@@ -1894,3 +1944,83 @@ def test_raster_item_without_assets_still_builds() -> None:
     item = _create_stac_item_from_raster(raster_dict=raster_dict, unique_id="demo_cog")
 
     assert set(item.assets) == {"data"}
+
+
+# ------------------------------------------
+# aux.xml read errors, datetime fallbacks and the 409 upsert
+# ------------------------------------------
+@pytest.mark.mocked
+@pytest.mark.parametrize(
+    "error", [FileNotFoundError("gone"), RuntimeError("boom")], ids=["missing", "other"]
+)
+def test_parse_xml_metadata_read_errors_return_defaults(
+    tmp_path: Path, error: Exception
+) -> None:
+    """A file vanishing mid-read or any other read error yields the defaults."""
+    xml_path = tmp_path / "test.tif.aux.xml"
+    xml_path.write_text("irrelevant")
+
+    with patch(
+        "gis_pipeline.modules.processing.processing_stac.ET.parse", side_effect=error
+    ):
+        assert _parse_xml_metadata(xml_path) == DefaultMetadata.get_defaults()
+
+
+@pytest.mark.unit
+def test_extract_datetime_from_filename_invalid_time_falls_back_to_date() -> None:
+    """A timestamp with an impossible hour falls back to its YYYYMMDD part."""
+    result = _extract_datetime_from_filename("img_20240615_256100.tif")
+
+    assert result == datetime(2024, 6, 15, tzinfo=UTC)
+
+
+@pytest.mark.unit
+def test_create_stac_item_from_raster_unparseable_datetime_uses_default() -> None:
+    """A datetime value that cannot be parsed falls back to DEFAULT_DATETIME."""
+    raster_dict = {
+        "geometry": mapping(Point(0, 0).buffer(1)),
+        "bbox": [-1, -1, 1, 1],
+        "datetime": "not a date",
+        "metadata": {},
+    }
+
+    item = _create_stac_item_from_raster(raster_dict, unique_id="r1")
+
+    assert item.datetime == Config.DEFAULT_DATETIME
+
+
+@pytest.mark.mocked
+def test_stac_api_client_upsert_item_conflict_retries_with_put(
+    stac_api_client: StacApiClient,
+) -> None:
+    """A 409 on POST is retried as a PUT on the item URL with the same payload."""
+    conflict = StacApiResponse(success=False, status_code=409, message="exists")
+    updated = StacApiResponse(success=True, status_code=200, message="Success")
+    item_dict = {"id": "i1"}
+
+    with patch.object(
+        stac_api_client, "_request", side_effect=[conflict, updated]
+    ) as mock_request:
+        result = stac_api_client._upsert_single_item(item_dict, "i1")
+
+    endpoint = "/collections/test_collection/items"
+    assert mock_request.call_args_list == [
+        call(method="POST", endpoint=endpoint, payload=item_dict),
+        call(method="PUT", endpoint=f"{endpoint}/i1", payload=item_dict),
+    ]
+    assert result == (True, "success")
+
+
+@pytest.mark.mocked
+def test_stac_api_client_upsert_item_failed_put_reports_status(
+    stac_api_client: StacApiClient,
+) -> None:
+    """A failed PUT after a 409 reports the PUT status code."""
+    conflict = StacApiResponse(success=False, status_code=409, message="exists")
+    failed = StacApiResponse(success=False, status_code=500, message="Error 500")
+
+    with patch.object(stac_api_client, "_request", side_effect=[conflict, failed]):
+        assert stac_api_client._upsert_single_item({"id": "i1"}, "i1") == (
+            False,
+            "error (500)",
+        )

@@ -1,3 +1,5 @@
+"""Identifier harmonization and the run report and banner log helpers."""
+
 import hashlib
 import re
 
@@ -44,12 +46,17 @@ def harmonize_name(name: str, pattern: str, max_len: int) -> str:
     return clean_name
 
 
-def generate_processing_report(log: structlog.BoundLogger, report_data: dict) -> None:
-    """
-    Generate and log a summary report of the geoprocessing pipeline.
+def generate_processing_report(
+    log: structlog.typing.FilteringBoundLogger,
+    report_data: dict[str, dict[str, int]],
+) -> None:
+    """Log a summary report of the geoprocessing pipeline.
+
     Args:
-        report_data: Dictionary with keys 'vector_data', 'raster_data', each containing
-                            a dict with 'processed', 'errors', 'skipped' counts.
+        log: Logger that receives the report lines.
+        report_data: Dictionary with keys 'vector_data', 'raster_data', each
+            mapping counter names ('processed', 'errors', 'skipped', and
+            'non_spatial_csv' for vector_data) to counts.
     """
     log.info("-" * 60)
     log.info("PROCESSING REPORT SUMMARY")
@@ -63,17 +70,27 @@ def generate_processing_report(log: structlog.BoundLogger, report_data: dict) ->
         log.info("-" * 60)
 
 
-def add_section_to_logger(log: structlog.BoundLogger, section_title: str) -> None:
-    """
-    Add a section title to the logger output.
+def add_section_to_logger(
+    log: structlog.typing.FilteringBoundLogger, section_title: str
+) -> None:
+    """Log a section title between two separator lines.
+
+    Args:
+        log: Logger that receives the banner.
+        section_title: Title printed between the separators.
     """
     log.info("-" * 60)
     log.info(section_title)
     log.info("-" * 60)
 
 
-def add_process_to_logger(log: structlog.BoundLogger, process_title: str) -> None:
-    """
-    Add a process title to the logger output.
+def add_process_to_logger(
+    log: structlog.typing.FilteringBoundLogger, process_title: str
+) -> None:
+    """Log a ``[PROCESS]`` line naming the step that starts.
+
+    Args:
+        log: Logger that receives the line.
+        process_title: Name of the step.
     """
     log.info(f"[PROCESS]: {process_title}")

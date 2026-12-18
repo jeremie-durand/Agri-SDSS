@@ -1,5 +1,7 @@
-"""Trigger a spatial index rebuild after gis-pipeline writes a collection's
-GeoParquet file, and notify vector-api to pick it up without a restart.
+"""Rebuild a collection's spatial index after its GeoParquet write, then notify.
+
+Runs after gis-pipeline writes a collection's GeoParquet file, and tells
+vector-api to pick the new index up without a restart.
 
 Never raises: this is an optimization layer, not core data ingestion. Any
 failure here is logged and the pipeline continues -- mirrors how

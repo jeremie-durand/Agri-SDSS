@@ -1,31 +1,35 @@
 """Unit tests for gis_pipeline/core/config.py — Config class loading and defaults."""
 
 import os
-from datetime import timezone
+from datetime import UTC
 
 import pytest
+from gis_pipeline.core.config import (
+    Config,
+    public_cog_url,
+    public_preview_url,
+    public_tilejson_url,
+)
 
 
 @pytest.mark.unit
-def test_config_default_datetime_is_utc_aware():
+def test_config_default_datetime_is_utc_aware() -> None:
     """Config.DEFAULT_DATETIME must be timezone-aware (UTC)."""
-    from gis_pipeline.core.config import Config
-
     assert Config.DEFAULT_DATETIME.tzinfo is not None
-    assert Config.DEFAULT_DATETIME.tzinfo == timezone.utc
+    assert Config.DEFAULT_DATETIME.tzinfo == UTC
 
 
 @pytest.mark.unit
-def test_config_hash_suffix_length_is_consistent():
+def test_config_hash_suffix_length_is_consistent() -> None:
     """HASH_SUFFIX_LENGTH must equal HASH_HEX_LENGTH + len(HASH_SEPARATOR)."""
-    from gis_pipeline.core.config import Config
-
     expected = Config.HASH_HEX_LENGTH + len(Config.HASH_SEPARATOR)
-    assert Config.HASH_SUFFIX_LENGTH == expected
+    assert expected == Config.HASH_SUFFIX_LENGTH
 
 
 @pytest.mark.unit
-def test_config_postgres_port_default_when_env_unset(monkeypatch):
+def test_config_postgres_port_default_when_env_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """POSTGRES_PORT must default to 5432 when the env var is absent."""
     monkeypatch.delenv("POSTGRES_PORT", raising=False)
 
@@ -38,7 +42,9 @@ def test_config_postgres_port_default_when_env_unset(monkeypatch):
 
 
 @pytest.mark.unit
-def test_config_duckdb_database_default_when_env_unset(monkeypatch):
+def test_config_duckdb_database_default_when_env_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """DUCKDB_DATABASE must default to '/data/duckdb/eoapi.duckdb' when unset."""
     monkeypatch.delenv("DUCKDB_DATABASE", raising=False)
 
@@ -47,29 +53,23 @@ def test_config_duckdb_database_default_when_env_unset(monkeypatch):
 
 
 @pytest.mark.unit
-def test_config_hash_hex_length_is_six():
+def test_config_hash_hex_length_is_six() -> None:
     """HASH_HEX_LENGTH must be 6 to match the MD5 truncation in harmonize_name."""
-    from gis_pipeline.core.config import Config
-
     assert Config.HASH_HEX_LENGTH == 6
 
 
 @pytest.mark.unit
-def test_config_now_datetime_is_utc_aware():
+def test_config_now_datetime_is_utc_aware() -> None:
     """Config.NOW_DATETIME must be timezone-aware (UTC)."""
-    from gis_pipeline.core.config import Config
-
     assert Config.NOW_DATETIME.tzinfo is not None
-    assert Config.NOW_DATETIME.tzinfo == timezone.utc
+    assert Config.NOW_DATETIME.tzinfo == UTC
 
 
 @pytest.mark.unit
-def test_public_cog_url_is_absolute(monkeypatch):
+def test_public_cog_url_is_absolute(monkeypatch: pytest.MonkeyPatch) -> None:
     """A COG path becomes an absolute URL on the configured public origin."""
     monkeypatch.setenv("HOST_PROTOCOL", "https")
     monkeypatch.setenv("HOST_URL", "agri-sdss.duckdns.org")
-
-    from gis_pipeline.core.config import public_cog_url
 
     assert public_cog_url("/data/output/raster_cog/demo.tif") == (
         "https://agri-sdss.duckdns.org/cog/demo.tif"
@@ -77,23 +77,21 @@ def test_public_cog_url_is_absolute(monkeypatch):
 
 
 @pytest.mark.unit
-def test_public_cog_url_defaults_to_localhost(monkeypatch):
+def test_public_cog_url_defaults_to_localhost(monkeypatch: pytest.MonkeyPatch) -> None:
     """With no host configured the URL falls back to a local origin."""
     monkeypatch.delenv("HOST_PROTOCOL", raising=False)
     monkeypatch.delenv("HOST_URL", raising=False)
-
-    from gis_pipeline.core.config import public_cog_url
 
     assert public_cog_url("/x/demo.tif") == "http://localhost/cog/demo.tif"
 
 
 @pytest.mark.unit
-def test_public_cog_url_encodes_unsafe_characters(monkeypatch):
+def test_public_cog_url_encodes_unsafe_characters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Spaces and non-ASCII in a filename are percent-encoded."""
     monkeypatch.setenv("HOST_PROTOCOL", "https")
     monkeypatch.setenv("HOST_URL", "agri-sdss.duckdns.org")
-
-    from gis_pipeline.core.config import public_cog_url
 
     assert public_cog_url("/d/relevé été.tif") == (
         "https://agri-sdss.duckdns.org/cog/relev%C3%A9%20%C3%A9t%C3%A9.tif"
@@ -101,12 +99,12 @@ def test_public_cog_url_encodes_unsafe_characters(monkeypatch):
 
 
 @pytest.mark.unit
-def test_public_preview_url_points_at_the_raster_api(monkeypatch):
+def test_public_preview_url_points_at_the_raster_api(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The preview is rendered by TiTiler, reached through the public route."""
     monkeypatch.setenv("HOST_PROTOCOL", "https")
     monkeypatch.setenv("HOST_URL", "agri-sdss.duckdns.org")
-
-    from gis_pipeline.core.config import public_preview_url
 
     assert public_preview_url("/data/output/raster_cog/demo.tif") == (
         "https://agri-sdss.duckdns.org/raster-api/cog/preview.png?url=/data/demo.tif"
@@ -114,12 +112,10 @@ def test_public_preview_url_points_at_the_raster_api(monkeypatch):
 
 
 @pytest.mark.unit
-def test_public_preview_url_appends_rescale(monkeypatch):
+def test_public_preview_url_appends_rescale(monkeypatch: pytest.MonkeyPatch) -> None:
     """A float raster renders flat unless TiTiler is given its value range."""
     monkeypatch.setenv("HOST_PROTOCOL", "https")
     monkeypatch.setenv("HOST_URL", "agri-sdss.duckdns.org")
-
-    from gis_pipeline.core.config import public_preview_url
 
     assert public_preview_url("/d/demo.tif", rescale="0.5,9.5") == (
         "https://agri-sdss.duckdns.org/raster-api/cog/preview.png"
@@ -128,12 +124,12 @@ def test_public_preview_url_appends_rescale(monkeypatch):
 
 
 @pytest.mark.unit
-def test_public_tilejson_url_carries_the_tile_matrix_set(monkeypatch):
+def test_public_tilejson_url_carries_the_tile_matrix_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """TiTiler 2.x requires the tile grid identifier in the TileJSON path."""
     monkeypatch.setenv("HOST_PROTOCOL", "https")
     monkeypatch.setenv("HOST_URL", "agri-sdss.duckdns.org")
-
-    from gis_pipeline.core.config import public_tilejson_url
 
     assert public_tilejson_url("/d/demo.tif", rescale="0,1") == (
         "https://agri-sdss.duckdns.org/raster-api/cog/WebMercatorQuad"
@@ -142,12 +138,10 @@ def test_public_tilejson_url_carries_the_tile_matrix_set(monkeypatch):
 
 
 @pytest.mark.unit
-def test_public_preview_url_selects_a_band(monkeypatch):
+def test_public_preview_url_selects_a_band(monkeypatch: pytest.MonkeyPatch) -> None:
     """A multi-band COG is unencodable unless one band is selected."""
     monkeypatch.setenv("HOST_PROTOCOL", "https")
     monkeypatch.setenv("HOST_URL", "agri-sdss.duckdns.org")
-
-    from gis_pipeline.core.config import public_preview_url
 
     assert public_preview_url("/d/demo.tif", rescale="3,78", bidx=1) == (
         "https://agri-sdss.duckdns.org/raster-api/cog/preview.png"
@@ -156,12 +150,10 @@ def test_public_preview_url_selects_a_band(monkeypatch):
 
 
 @pytest.mark.unit
-def test_public_tilejson_url_selects_a_band(monkeypatch):
+def test_public_tilejson_url_selects_a_band(monkeypatch: pytest.MonkeyPatch) -> None:
     """Tiles must select the same band as the preview, or they differ."""
     monkeypatch.setenv("HOST_PROTOCOL", "https")
     monkeypatch.setenv("HOST_URL", "agri-sdss.duckdns.org")
-
-    from gis_pipeline.core.config import public_tilejson_url
 
     assert public_tilejson_url("/d/demo.tif", rescale="3,78", bidx=1) == (
         "https://agri-sdss.duckdns.org/raster-api/cog/WebMercatorQuad"

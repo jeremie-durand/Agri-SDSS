@@ -1,8 +1,9 @@
+"""Input discovery and reading: geodata, layers, CSVs, GeoPackage foreign keys."""
+
 import re
 import sqlite3
 from difflib import get_close_matches
 from pathlib import Path
-from typing import Dict, List
 
 import geopandas as gpd
 import pandas as pd
@@ -113,17 +114,17 @@ def apply_source_dtypes(
     return gdf
 
 
-def discover_geodata(input_path: Path) -> Dict[str, List[Path]]:
+def discover_geodata(input_path: Path) -> dict[str, list[Path]]:
     """Discover vector and raster data files in the input directory.
 
     Args:
-        input_path: Path to the directory containing input data files
+        input_path: Path to the directory containing input data files.
 
     Returns:
-        Dictionary with keys 'vector' and 'raster', each containing a list of Paths.
+        Dictionary with keys 'vectors' and 'rasters', each containing a list of Paths.
     """
-    rasters: List[Path] = []
-    vectors: List[Path] = []
+    rasters: list[Path] = []
+    vectors: list[Path] = []
 
     raster_extensions = {e.value for e in SupportedRasterFormats}
     vector_extensions = {e.value for e in SupportedVectorFormats}
@@ -142,13 +143,13 @@ def discover_geodata(input_path: Path) -> Dict[str, List[Path]]:
                 vectors.append(item)
 
     logger.info(
-        f"Discovered {len(rasters)} raster files and {len(vectors)} vector files."
+        "geodata_discovered", raster_count=len(rasters), vector_count=len(vectors)
     )
     return {"rasters": rasters, "vectors": vectors}
 
 
 def read_csv_file(
-    vector_file: Path, encodings: list[str] | None = None, **read_csv_kwargs
+    vector_file: Path, encodings: list[str] | None = None, **read_csv_kwargs: object
 ) -> pd.DataFrame:
     """Utility to centralise pd.read_csv calls with sensible defaults and encoding fallback.
 
@@ -159,37 +160,96 @@ def read_csv_file(
     Args:
         vector_file: Path to the CSV file to read.
         encodings: List of encodings to try. Defaults to ['utf-8', 'latin1'].
-        read_csv_kwargs: Additional keyword arguments to pass to pd.read_csv.
+        **read_csv_kwargs: Additional keyword arguments to pass to pd.read_csv.
 
     Returns:
         DataFrame read from the CSV file.
+
+    Raises:
+        ValueError: If ``encodings`` is empty.
+        Exception: The error of the last encoding tried, when every one fails.
     """
     if encodings is None:
         encodings = ["utf-8", "latin1"]
 
-    last_exc = None
+    last_exc: Exception | None = None
     for enc in encodings:
         try:
             # use sep=None with engine='python' to let pandas sniff delimiter
             df = pd.read_csv(
                 vector_file, encoding=enc, sep=None, engine="python", **read_csv_kwargs
             )
-            logger.debug(f"Read CSV {vector_file} with encoding={enc}")
+            logger.debug("csv_read", path=str(vector_file), encoding=enc)
             return df
         except Exception as e:
-            logger.debug(f"Failed to read {vector_file} with encoding={enc}: {e}")
+            logger.debug(
+                "csv_read_encoding_failed",
+                path=str(vector_file),
+                encoding=enc,
+                error=str(e),
+            )
             last_exc = e
 
-    logger.error(f"All attempts to read CSV {vector_file} failed.")
+    logger.error("csv_read_failed", path=str(vector_file), encodings=encodings)
     if last_exc is None:
         raise ValueError(f"No encodings provided to read CSV {vector_file}")
     raise last_exc
 
 
+def _harmonize_pg_name(name: str) -> str:
+    """Return ``name`` harmonized the way ingestion names tables and columns."""
+    return harmonize_name(
+        name, NamingPatterns.PATTERN_GDF_NAME.value, Config.POSTGRES_MAX_NAME_LENGTH
+    )
+
+
+def _append_layer_fk_defs(
+    cursor: sqlite3.Cursor,
+    sqlite_table: str,
+    layer_name_map: dict[str, str],
+    gpkg_path: Path,
+    fk_defs: list[dict[str, str]],
+) -> None:
+    """Append the foreign keys one GeoPackage layer declares to ``fk_defs``.
+
+    Appends in place so a layer that fails part-way keeps the definitions it
+    already produced; returning a new list would lose them.
+
+    Args:
+        cursor: Cursor on the open GeoPackage.
+        sqlite_table: Layer whose ``PRAGMA foreign_key_list`` is read.
+        layer_name_map: {SQLite layer name → harmonized PostgreSQL table name}.
+        gpkg_path: Path of the GeoPackage, for the log events.
+        fk_defs: List the pg-safe definitions are appended to.
+    """
+    pg_table = layer_name_map[sqlite_table]
+    cursor.execute("SELECT * FROM pragma_foreign_key_list(?)", (sqlite_table,))
+    for row in cursor.fetchall():
+        # Columns: id, seq, table, from, to, on_update, on_delete, match
+        _, _, ref_table, from_col, to_col = row[:5]
+        pg_ref = layer_name_map.get(ref_table)
+        if pg_ref is None:
+            logger.warning(
+                "gpkg_fk_unknown_ref_table",
+                from_table=sqlite_table,
+                ref_table=ref_table,
+                path=str(gpkg_path),
+            )
+            continue
+        fk_defs.append(
+            {
+                "from_table": pg_table,
+                "from_col": _harmonize_pg_name(from_col),
+                "to_table": pg_ref,
+                "to_col": _harmonize_pg_name(to_col),
+            }
+        )
+
+
 def extract_gpkg_fk_schema(
     gpkg_path: Path,
     layer_name_map: dict[str, str],
-) -> list[dict]:
+) -> list[dict[str, str]]:
     """Extract foreign key relationships from a GeoPackage file.
 
     Reads SQLite PRAGMA foreign_key_list for each layer in layer_name_map,
@@ -202,47 +262,21 @@ def extract_gpkg_fk_schema(
             Built by the caller using the same harmonization applied during ingestion.
 
     Returns:
-        List of dicts with keys {from_table, from_col, to_table, to_col}, all pg-safe.
-        Never raises. A layer that cannot be read is skipped and logged as
-        gpkg_fk_layer_failed, so the result may be partial — gpkg_fk_partial_extraction
-        then reports which layers were lost. A file that cannot be opened at all
-        yields an empty list, logged as gpkg_fk_extraction_failed.
+        List of dicts with keys {from_table, from_col, to_table, to_col}, all
+        pg-safe. Never raises: an unreadable layer is skipped (gpkg_fk_layer_failed,
+        then gpkg_fk_partial_extraction lists the lost layers), and a file that
+        cannot be opened yields [] (gpkg_fk_extraction_failed).
     """
-
-    def _h(name: str) -> str:
-        return harmonize_name(
-            name, NamingPatterns.PATTERN_GDF_NAME.value, Config.POSTGRES_MAX_NAME_LENGTH
-        )
-
-    fk_defs: list[dict] = []
+    fk_defs: list[dict[str, str]] = []
     failed_layers: list[str] = []
     try:
         with sqlite3.connect(str(gpkg_path)) as conn:
             cursor = conn.cursor()
-            for sqlite_table, pg_table in layer_name_map.items():
+            for sqlite_table in layer_name_map:
                 try:
-                    cursor.execute(f'PRAGMA foreign_key_list("{sqlite_table}")')
-                    for row in cursor.fetchall():
-                        # PRAGMA columns: id, seq, table, from, to, on_update,
-                        # on_delete, match
-                        _, _, ref_table, from_col, to_col = row[:5]
-                        pg_ref = layer_name_map.get(ref_table)
-                        if pg_ref is None:
-                            logger.warning(
-                                "gpkg_fk_unknown_ref_table",
-                                from_table=sqlite_table,
-                                ref_table=ref_table,
-                                path=str(gpkg_path),
-                            )
-                            continue
-                        fk_defs.append(
-                            {
-                                "from_table": pg_table,
-                                "from_col": _h(from_col),
-                                "to_table": pg_ref,
-                                "to_col": _h(to_col),
-                            }
-                        )
+                    _append_layer_fk_defs(
+                        cursor, sqlite_table, layer_name_map, gpkg_path, fk_defs
+                    )
                 except Exception as exc:
                     failed_layers.append(sqlite_table)
                     logger.warning(
@@ -252,11 +286,7 @@ def extract_gpkg_fk_schema(
                         error=str(exc),
                     )
     except Exception as exc:
-        logger.warning(
-            "gpkg_fk_extraction_failed",
-            path=str(gpkg_path),
-            error=str(exc),
-        )
+        logger.warning("gpkg_fk_extraction_failed", path=str(gpkg_path), error=str(exc))
 
     if failed_layers:
         logger.warning(
@@ -279,7 +309,7 @@ def detect_non_spatial_csv(csv_files: list[Path]) -> list[Path]:
     """
     known_csv_stems = {e.value[0].lower() for e in CSVDataRegistryForSourceCRS}
 
-    non_spatial_files = []
+    non_spatial_files: list[Path] = []
 
     for csv_file in csv_files:
         stem = csv_file.stem.lower()

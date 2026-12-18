@@ -1,5 +1,7 @@
 """Unit tests for gis_pipeline.modules.db.materialize_trigger."""
 
+from pathlib import Path
+
 import geopandas as gpd
 import pytest
 import responses
@@ -8,7 +10,8 @@ from shapely.geometry import Point
 
 
 @pytest.fixture(autouse=True)
-def patch_config(tmp_path, monkeypatch):
+def patch_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Point DUCKDB_DATA_DIR at tmp_path and set the vector-api URL."""
     monkeypatch.setattr(
         "gis_pipeline.modules.db.materialize_trigger.Config.DUCKDB_DATA_DIR",
         str(tmp_path),
@@ -20,7 +23,7 @@ def patch_config(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def written_parquet(tmp_path):
+def written_parquet(tmp_path: Path) -> Path:
     """Simulates save_gdf_to_geoparquet() having already written this file."""
     data = {
         "gid": [1, 2],
@@ -33,7 +36,10 @@ def written_parquet(tmp_path):
 
 
 @responses.activate
-def test_trigger_builds_index_and_notifies_vector_api(tmp_path, written_parquet):
+def test_trigger_builds_index_and_notifies_vector_api(
+    tmp_path: Path, written_parquet: Path
+) -> None:
+    """The trigger builds the .duckdb, renames it in place and POSTs /invalidate."""
     responses.add(
         responses.POST,
         "http://vector-api:8083/parquet/collections/test_table/invalidate",
@@ -49,7 +55,10 @@ def test_trigger_builds_index_and_notifies_vector_api(tmp_path, written_parquet)
 
 
 @responses.activate
-def test_trigger_is_non_fatal_when_vector_api_unreachable(tmp_path, written_parquet):
+def test_trigger_is_non_fatal_when_vector_api_unreachable(
+    tmp_path: Path, written_parquet: Path
+) -> None:
+    """A failed /invalidate POST keeps the built .duckdb and does not raise."""
     responses.add(
         responses.POST,
         "http://vector-api:8083/parquet/collections/test_table/invalidate",
@@ -61,12 +70,16 @@ def test_trigger_is_non_fatal_when_vector_api_unreachable(tmp_path, written_parq
     assert (tmp_path / "test_table.duckdb").exists()
 
 
-def test_trigger_is_non_fatal_when_parquet_missing(tmp_path):
+def test_trigger_is_non_fatal_when_parquet_missing(tmp_path: Path) -> None:
+    """A missing Parquet file builds nothing and does not raise."""
     trigger_materialize_and_notify("does_not_exist")  # must not raise
     assert not (tmp_path / "does_not_exist.duckdb").exists()
 
 
-def test_trigger_is_non_fatal_when_materialize_raises(tmp_path, monkeypatch):
+def test_trigger_is_non_fatal_when_materialize_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A corrupt Parquet file builds nothing and does not raise."""
     (tmp_path / "broken_table.parquet").write_text("not a real parquet file")
 
     trigger_materialize_and_notify("broken_table")  # must not raise
@@ -75,8 +88,9 @@ def test_trigger_is_non_fatal_when_materialize_raises(tmp_path, monkeypatch):
 
 
 def test_trigger_skips_when_vector_api_url_not_configured(
-    tmp_path, written_parquet, monkeypatch
-):
+    tmp_path: Path, written_parquet: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With VECTOR_API_URL unset the trigger builds nothing."""
     monkeypatch.setattr(
         "gis_pipeline.modules.db.materialize_trigger.Config.VECTOR_API_URL", None
     )
@@ -87,7 +101,10 @@ def test_trigger_skips_when_vector_api_url_not_configured(
 
 
 @responses.activate
-def test_trigger_recovers_from_stale_new_file_on_next_call(tmp_path, written_parquet):
+def test_trigger_recovers_from_stale_new_file_on_next_call(
+    tmp_path: Path, written_parquet: Path
+) -> None:
+    """A leftover .duckdb.new from a crashed run is replaced."""
     (tmp_path / "test_table.duckdb.new").write_text("stale leftover from a crashed run")
     responses.add(
         responses.POST,

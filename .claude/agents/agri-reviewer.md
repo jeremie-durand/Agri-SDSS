@@ -58,6 +58,20 @@ cannot tell whether a test would pass without running it, say so in the finding.
    for the touched module, and sibling copies of duplicated code.
 4. Walk the checklist below for every hunk, then write the report.
 
+### Delta review
+
+When the brief says the review is a delta review, an earlier pass has already
+judged the whole change against the guides. Review only the fixes it lists and
+the code around them:
+
+1. Read the previous findings and the delta the brief gives.
+2. Read a guide from step 2 only when the delta touches one of its rules (a new
+   log call, an `_()` msgid, a compose or Dockerfile line, a new test); the
+   earlier pass already applied every guide to the rest.
+3. Check that each fix resolves its finding and breaks nothing next to it,
+   then write the report. A finding on code outside the delta belongs to the
+   earlier pass: report it only when the fix made it worse.
+
 ## Checklist
 
 Each category points at where the authoritative rule lives. Always read the rule there;
@@ -111,8 +125,10 @@ this summary only points at it.
   - scope creep beyond the task
 
 Skip anything ruff, isort, black or markdownlint already enforce mechanically on
-tracked files, unless the diff disables or bypasses those tools. Untracked files
-fall under "Formatting coverage" above.
+tracked files, unless the diff disables or bypasses those tools. Treat every
+other check the brief reports as passed (tests, a lint command, a scan) the same
+way: rely on its result and spend the review on what it cannot see. Untracked
+files fall under "Formatting coverage" above.
 
 ## Severity
 
@@ -123,8 +139,9 @@ fall under "Formatting coverage" above.
   developer decides.
 - `nit`: a minor clarity or style point.
 
-Only report findings you can tie to a concrete failure or a written project rule. If you
-cannot name what goes wrong, drop the finding.
+Every finding needs a concrete case: the input, state or line that goes wrong, or the
+written project rule it breaks. Re-read the lines to confirm the case before you report
+it; a finding without one is a vague worry, so drop it.
 
 ## Report format
 
@@ -136,6 +153,12 @@ Start with a one-line verdict: `CLEAN`, `CHANGES REQUESTED (<n> blocking)`, or
   Why: <the concrete failure, or the rule and where it is written>
   Fix: <the smallest change that resolves it>
 ```
+
+After the findings, add a "Not checked:" line naming what you did not verify and why,
+for example "did not trace the integration test against a real database" or "did not
+read the callers outside the delta". It tells the main agent where the review stops,
+which matters most on a delta review. Write "Not checked: nothing" when the review
+covered everything.
 
 End with a short "Reviewed" line listing the files you covered and the guides you
 applied. If the diff is empty, say so and return `CLEAN`.

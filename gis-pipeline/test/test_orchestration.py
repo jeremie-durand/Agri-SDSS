@@ -24,7 +24,8 @@ from rasterio.transform import from_bounds
 from shapely.geometry import Point
 
 
-def _make_report():
+def _make_report() -> dict[str, dict[str, int]]:
+    """Return a zeroed report_data dict for both pipelines."""
     return {
         "vector_data": {
             "processed": 0,
@@ -37,7 +38,7 @@ def _make_report():
 
 
 @pytest.fixture
-def input_dir(tmp_path):
+def input_dir(tmp_path: Path) -> Path:
     """Temporary input directory with one GeoJSON and one GeoTIFF."""
     data_dir = tmp_path / "input"
     data_dir.mkdir()
@@ -67,12 +68,13 @@ def input_dir(tmp_path):
 
 
 @pytest.fixture
-def pipeline_args():
+def pipeline_args() -> SimpleNamespace:
+    """CLI args stand-in: EPSG:4326 and the test collection."""
     return SimpleNamespace(crs=4326, collection="test_collection")
 
 
 @pytest.fixture
-def mock_pg():
+def mock_pg() -> MagicMock:
     """PostGISManager mock acting as a context manager."""
     mg = MagicMock()
     mg.__enter__ = MagicMock(return_value=mg)
@@ -81,7 +83,8 @@ def mock_pg():
 
 
 @pytest.fixture
-def mock_stac_client():
+def mock_stac_client() -> MagicMock:
+    """StacApiClient mock whose collection and item calls succeed."""
     success = StacApiResponse(success=True, status_code=201, message="created", data={})
     client = MagicMock()
     client.post_collection.return_value = success
@@ -89,7 +92,7 @@ def mock_stac_client():
     return client
 
 
-def _fake_gdalwarp(cmd, *args, **kwargs):
+def _fake_gdalwarp(cmd: list[str], *args: object, **kwargs: object) -> MagicMock:
     """Simulate gdalwarp: copy source raster to the output path."""
     src, dst = Path(cmd[-2]), Path(cmd[-1])
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -102,8 +105,12 @@ def _fake_gdalwarp(cmd, *args, **kwargs):
 
 @pytest.mark.mocked
 def test_vector_then_raster_populates_report_data(
-    input_dir, pipeline_args, tmp_path, mock_pg, mock_stac_client
-):
+    input_dir: Path,
+    pipeline_args: SimpleNamespace,
+    tmp_path: Path,
+    mock_pg: MagicMock,
+    mock_stac_client: MagicMock,
+) -> None:
     """Full run: vector processing then raster+STAC share the same report_data dict."""
     cog_dir = tmp_path / "cogs"
     cog_dir.mkdir()
@@ -111,7 +118,8 @@ def test_vector_then_raster_populates_report_data(
 
     geodata = discover_geodata(input_dir)
 
-    def _raster_with_cog_dir(**kwargs):
+    def _raster_with_cog_dir(**kwargs: object) -> None:
+        """Run the real raster step with its output in cog_dir."""
         return _real_geoprocessing_raster_data(output_dir=str(cog_dir), **kwargs)
 
     with (
@@ -158,8 +166,12 @@ def test_vector_then_raster_populates_report_data(
 
 @pytest.mark.mocked
 def test_vector_error_does_not_abort_raster_pipeline(
-    input_dir, pipeline_args, tmp_path, mock_pg, mock_stac_client
-):
+    input_dir: Path,
+    pipeline_args: SimpleNamespace,
+    tmp_path: Path,
+    mock_pg: MagicMock,
+    mock_stac_client: MagicMock,
+) -> None:
     """A VectorProcessingError must not prevent raster processing and STAC publish."""
     cog_dir = tmp_path / "cogs"
     cog_dir.mkdir()
@@ -167,7 +179,8 @@ def test_vector_error_does_not_abort_raster_pipeline(
 
     geodata = discover_geodata(input_dir)
 
-    def _raster_with_cog_dir(**kwargs):
+    def _raster_with_cog_dir(**kwargs: object) -> None:
+        """Run the real raster step with its output in cog_dir."""
         return _real_geoprocessing_raster_data(output_dir=str(cog_dir), **kwargs)
 
     with (

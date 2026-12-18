@@ -1,23 +1,31 @@
+"""Unit tests for GeoprocessingRaster: opening, gdalwarp/gdal_translate, COGs, STAC metadata."""
+
 import subprocess
 import time
+from collections.abc import Mapping
 from datetime import datetime as dt
 from pathlib import Path
-from typing import Any, Mapping
 from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
 import rasterio
-from gis_pipeline.core.config import Config
+from gis_pipeline.core.config import (
+    Config,
+    public_cog_url,
+    public_preview_url,
+    public_tilejson_url,
+)
 from gis_pipeline.modules.processing.geoprocessing import GeoprocessingRaster
 from rasterio.crs import CRS
 from rasterio.transform import from_origin
+from rasterio.warp import transform_bounds
 
 
 # ------------------------------------------
 # Utility functions for tests
 # ------------------------------------------
-def _to_mapping(model_or_mapping: Any) -> Mapping:
+def _to_mapping(model_or_mapping: object) -> Mapping[str, object]:
     """Return a mapping representation for model or mapping-like object."""
     # pydantic v2
     if hasattr(model_or_mapping, "model_dump"):
@@ -38,7 +46,7 @@ def _to_mapping(model_or_mapping: Any) -> Mapping:
         return {}
 
 
-def _get_field(obj: Any, key: str):
+def _get_field(obj: object, key: str) -> object:
     """Access field either as attribute or mapping key."""
     # attribute access (model)
     if hasattr(obj, key):
@@ -55,10 +63,8 @@ def _get_field(obj: Any, key: str):
 # ------------------------------------------
 # Test cases for GeoprocessingRaster._open_rasters()
 # ------------------------------------------
-def test_open_rasters_success(tmp_raster_valid_fixture: Path):
-    """
-    Test if the raster data opens successfully for a valid raster file.
-    """
+def test_open_rasters_success(tmp_raster_valid_fixture: Path) -> None:
+    """Test if the raster data opens successfully for a valid raster file."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -66,18 +72,14 @@ def test_open_rasters_success(tmp_raster_valid_fixture: Path):
     assert tmp_raster_valid_fixture in processing_raster.rasters
 
 
-def test_open_rasters_no_files():
-    """
-    Test if the raster data validation fails when no raster files are provided.
-    """
+def test_open_rasters_no_files() -> None:
+    """Test if the raster data validation fails when no raster files are provided."""
     with pytest.raises(ValueError, match="No raster files provided."):
         GeoprocessingRaster(config=Config(), raster_paths=[])  # Empty list
 
 
-def test_open_rasters_no_crs(tmp_path: Path):
-    """
-    A raster with no CRS is skipped; when it is the only raster, raises RuntimeError.
-    """
+def test_open_rasters_no_crs(tmp_path: Path) -> None:
+    """A raster with no CRS is skipped; when it is the only raster, raises RuntimeError."""
     raster_path = tmp_path / "no_crs.tif"
     raster_path.touch()
 
@@ -88,15 +90,15 @@ def test_open_rasters_no_crs(tmp_path: Path):
     mock_open = MagicMock()
     mock_open.__enter__.return_value = mock_src
 
-    with patch("rasterio.open", return_value=mock_open):
-        with pytest.raises(RuntimeError, match="No rasters could be opened"):
-            GeoprocessingRaster(config=Config(), raster_paths=[raster_path])
+    with (
+        patch("rasterio.open", return_value=mock_open),
+        pytest.raises(RuntimeError, match="No rasters could be opened"),
+    ):
+        GeoprocessingRaster(config=Config(), raster_paths=[raster_path])
 
 
-def test_open_rasters_invalid_band(tmp_path: Path):
-    """
-    A raster with invalid band count is skipped; when it is the only raster, raises RuntimeError.
-    """
+def test_open_rasters_invalid_band(tmp_path: Path) -> None:
+    """A raster with invalid band count is skipped; when it is the only raster, raises RuntimeError."""
     raster_path = tmp_path / "invalid_bands.tif"
     raster_path.touch()
 
@@ -107,27 +109,27 @@ def test_open_rasters_invalid_band(tmp_path: Path):
     mock_open = MagicMock()
     mock_open.__enter__.return_value = mock_src
 
-    with patch("rasterio.open", return_value=mock_open):
-        with pytest.raises(RuntimeError, match="No rasters could be opened"):
-            GeoprocessingRaster(config=Config(), raster_paths=[raster_path])
+    with (
+        patch("rasterio.open", return_value=mock_open),
+        pytest.raises(RuntimeError, match="No rasters could be opened"),
+    ):
+        GeoprocessingRaster(config=Config(), raster_paths=[raster_path])
 
 
 def test_open_rasters_skips_corrupted_continues_with_valid(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    A corrupted raster is skipped and processing continues with the valid one.
-    """
+) -> None:
+    """A corrupted raster is skipped and processing continues with the valid one."""
     bad_raster = tmp_path / "corrupted.tif"
     bad_raster.touch()
 
-    import rasterio as _rasterio
+    original_open = rasterio.open
 
-    original_open = _rasterio.open
-
-    def selective_open(path, *args, **kwargs):
+    def selective_open(
+        path: str | Path, *args: object, **kwargs: object
+    ) -> rasterio.io.DatasetReader:
         if Path(path) == bad_raster:
-            raise _rasterio.errors.RasterioIOError("TIFFReadDirectory failed")
+            raise rasterio.errors.RasterioIOError("TIFFReadDirectory failed")
         return original_open(path, *args, **kwargs)
 
     with patch("rasterio.open", side_effect=selective_open):
@@ -142,10 +144,8 @@ def test_open_rasters_skips_corrupted_continues_with_valid(
 # ------------------------------------------
 # Test cases for GeoprocessingRaster._analyze_and_store_metadata()
 # ------------------------------------------
-def test_analyze_and_store_metadata_success(tmp_raster_valid_fixture: Path):
-    """
-    Test if metadata is successfully analyzed and stored for a valid raster.
-    """
+def test_analyze_and_store_metadata_success(tmp_raster_valid_fixture: Path) -> None:
+    """Test if metadata is successfully analyzed and stored for a valid raster."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -167,10 +167,8 @@ def test_analyze_and_store_metadata_success(tmp_raster_valid_fixture: Path):
     assert isinstance(metadata["tags"], dict)
 
 
-def test_analyze_and_store_metadata_multiple_rasters(tmp_path: Path):
-    """
-    Test if metadata is correctly stored for multiple rasters.
-    """
+def test_analyze_and_store_metadata_multiple_rasters(tmp_path: Path) -> None:
+    """Test if metadata is correctly stored for multiple rasters."""
     # Create two test rasters
     raster1 = tmp_path / "test1.tif"
     raster2 = tmp_path / "test2.tif"
@@ -206,10 +204,10 @@ def test_analyze_and_store_metadata_multiple_rasters(tmp_path: Path):
         assert metadata["bands"] == 1
 
 
-def test_analyze_and_store_metadata_geometry_structure(tmp_raster_valid_fixture: Path):
-    """
-    Test if the geometry structure is correctly created from raster bounds.
-    """
+def test_analyze_and_store_metadata_geometry_structure(
+    tmp_raster_valid_fixture: Path,
+) -> None:
+    """Test if the geometry structure is correctly created from raster bounds."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -226,10 +224,8 @@ def test_analyze_and_store_metadata_geometry_structure(tmp_raster_valid_fixture:
     assert coordinates[0] == coordinates[-1]
 
 
-def test_analyze_and_store_metadata_bbox_format(tmp_raster_valid_fixture: Path):
-    """
-    Test if bbox is correctly formatted as [left, bottom, right, top].
-    """
+def test_analyze_and_store_metadata_bbox_format(tmp_raster_valid_fixture: Path) -> None:
+    """Test if bbox is correctly formatted as [left, bottom, right, top]."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -241,10 +237,8 @@ def test_analyze_and_store_metadata_bbox_format(tmp_raster_valid_fixture: Path):
     assert bbox[1] <= bbox[3]  # bottom <= top
 
 
-def test_analyze_and_store_metadata_with_tags(tmp_path: Path):
-    """
-    Test if TIFF tags are correctly extracted and stored.
-    """
+def test_analyze_and_store_metadata_with_tags(tmp_path: Path) -> None:
+    """Test if TIFF tags are correctly extracted and stored."""
     raster_path = tmp_path / "test_with_tags.tif"
     data = np.ones((1, 10, 10), dtype=np.uint8)
     valid_transform = from_origin(0, 10, 1, 1)
@@ -271,10 +265,8 @@ def test_analyze_and_store_metadata_with_tags(tmp_path: Path):
     assert isinstance(metadata["tags"], dict)
 
 
-def test_analyze_and_store_metadata_no_tags(tmp_raster_valid_fixture: Path):
-    """
-    Test metadata extraction for raster without tags.
-    """
+def test_analyze_and_store_metadata_no_tags(tmp_raster_valid_fixture: Path) -> None:
+    """Test metadata extraction for raster without tags."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -285,10 +277,8 @@ def test_analyze_and_store_metadata_no_tags(tmp_raster_valid_fixture: Path):
     assert metadata["datetime"] == Config.DEFAULT_DATETIME
 
 
-def test_analyze_and_store_metadata_multiband_raster(tmp_path: Path):
-    """
-    Test metadata extraction for multiband raster.
-    """
+def test_analyze_and_store_metadata_multiband_raster(tmp_path: Path) -> None:
+    """Test metadata extraction for multiband raster."""
     raster_path = tmp_path / "multiband.tif"
     data = np.ones((3, 10, 10), dtype=np.uint8)  # 3 bands
     valid_transform = from_origin(0, 10, 1, 1)
@@ -313,10 +303,8 @@ def test_analyze_and_store_metadata_multiband_raster(tmp_path: Path):
     assert metadata["dtype"] == "uint8"
 
 
-def test_analyze_and_store_metadata_no_crs(tmp_path: Path):
-    """
-    Test metadata extraction for raster without CRS (should not reach this point due to validation).
-    """
+def test_analyze_and_store_metadata_no_crs(tmp_path: Path) -> None:
+    """Test metadata extraction for raster without CRS (should not reach this point due to validation)."""
     raster_path = tmp_path / "no_crs.tif"
     data = np.ones((1, 10, 10), dtype=np.uint8)
     valid_transform = from_origin(0, 10, 1, 1)
@@ -358,10 +346,8 @@ def test_analyze_and_store_metadata_no_crs(tmp_path: Path):
         assert metadata["crs"] is None
 
 
-def test_analyze_and_store_metadata_with_nodata(tmp_path: Path):
-    """
-    Test metadata extraction for raster with nodata value.
-    """
+def test_analyze_and_store_metadata_with_nodata(tmp_path: Path) -> None:
+    """Test metadata extraction for raster with nodata value."""
     raster_path = tmp_path / "with_nodata.tif"
     data = np.ones((1, 10, 10), dtype=np.uint8)
     valid_transform = from_origin(0, 10, 1, 1)
@@ -386,10 +372,8 @@ def test_analyze_and_store_metadata_with_nodata(tmp_path: Path):
     assert metadata["nodata"] == 255
 
 
-def test_analyze_and_store_metadata_different_dtypes(tmp_path: Path):
-    """
-    Test metadata extraction for rasters with different data types.
-    """
+def test_analyze_and_store_metadata_different_dtypes(tmp_path: Path) -> None:
+    """Test metadata extraction for rasters with different data types."""
     dtypes = [np.uint8, np.uint16, np.float32, np.int16]
 
     for i, dtype in enumerate(dtypes):
@@ -418,10 +402,8 @@ def test_analyze_and_store_metadata_different_dtypes(tmp_path: Path):
         assert metadata["dtype"] == str(dtype.__name__)
 
 
-def test_analyze_and_store_metadata_large_raster_dimensions(tmp_path: Path):
-    """
-    Test metadata extraction for raster with large dimensions.
-    """
+def test_analyze_and_store_metadata_large_raster_dimensions(tmp_path: Path) -> None:
+    """Test metadata extraction for raster with large dimensions."""
     raster_path = tmp_path / "large.tif"
     width, height = 1000, 2000
     data = np.ones((1, height, width), dtype=np.uint8)
@@ -447,10 +429,8 @@ def test_analyze_and_store_metadata_large_raster_dimensions(tmp_path: Path):
     assert metadata["height"] == height
 
 
-def test_analyze_and_store_metadata_id_generation(tmp_path: Path):
-    """
-    Test that raster ID is correctly generated from file stem.
-    """
+def test_analyze_and_store_metadata_id_generation(tmp_path: Path) -> None:
+    """Test that raster ID is correctly generated from file stem."""
     test_names = [
         "simple.tif",
         "with-dashes.tif",
@@ -488,10 +468,8 @@ def test_analyze_and_store_metadata_id_generation(tmp_path: Path):
 # ------------------------------------------
 # Test cases for GeoprocessingRaster._get_cog_creation_profile()
 # ------------------------------------------
-def test_get_cog_creation_profile_default(tmp_raster_valid_fixture: Path):
-    """
-    Test that default profile returns correct COG creation options.
-    """
+def test_get_cog_creation_profile_default(tmp_raster_valid_fixture: Path) -> None:
+    """Test that default profile returns correct COG creation options."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -510,10 +488,8 @@ def test_get_cog_creation_profile_default(tmp_raster_valid_fixture: Path):
     assert profile == expected_profile
 
 
-def test_get_cog_creation_profile_fast(tmp_raster_valid_fixture: Path):
-    """
-    Test that fast profile returns correct COG creation options.
-    """
+def test_get_cog_creation_profile_fast(tmp_raster_valid_fixture: Path) -> None:
+    """Test that fast profile returns correct COG creation options."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -532,10 +508,8 @@ def test_get_cog_creation_profile_fast(tmp_raster_valid_fixture: Path):
     assert profile == expected_profile
 
 
-def test_get_cog_creation_profile_high_quality(tmp_raster_valid_fixture: Path):
-    """
-    Test that high_quality profile returns correct COG creation options.
-    """
+def test_get_cog_creation_profile_high_quality(tmp_raster_valid_fixture: Path) -> None:
+    """Test that high_quality profile returns correct COG creation options."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -556,10 +530,8 @@ def test_get_cog_creation_profile_high_quality(tmp_raster_valid_fixture: Path):
 
 def test_get_cog_creation_profile_invalid_returns_default(
     tmp_raster_valid_fixture: Path,
-):
-    """
-    Test that invalid profile name returns default profile.
-    """
+) -> None:
+    """Test that invalid profile name returns default profile."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -578,10 +550,10 @@ def test_get_cog_creation_profile_invalid_returns_default(
     assert profile == expected_default_profile
 
 
-def test_get_cog_creation_profile_none_returns_default(tmp_raster_valid_fixture: Path):
-    """
-    Test that None profile parameter returns default profile.
-    """
+def test_get_cog_creation_profile_none_returns_default(
+    tmp_raster_valid_fixture: Path,
+) -> None:
+    """Test that None profile parameter returns default profile."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -602,10 +574,8 @@ def test_get_cog_creation_profile_none_returns_default(tmp_raster_valid_fixture:
 
 def test_get_cog_creation_profile_empty_string_returns_default(
     tmp_raster_valid_fixture: Path,
-):
-    """
-    Test that empty string profile parameter returns default profile.
-    """
+) -> None:
+    """Test that empty string profile parameter returns default profile."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -624,10 +594,10 @@ def test_get_cog_creation_profile_empty_string_returns_default(
     assert profile == expected_default_profile
 
 
-def test_get_cog_creation_profile_case_sensitivity(tmp_raster_valid_fixture: Path):
-    """
-    Test that profile names are case sensitive.
-    """
+def test_get_cog_creation_profile_case_sensitivity(
+    tmp_raster_valid_fixture: Path,
+) -> None:
+    """Test that profile names are case sensitive."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -652,10 +622,8 @@ def test_get_cog_creation_profile_case_sensitivity(tmp_raster_valid_fixture: Pat
     assert profile_lower == expected_default_profile
 
 
-def test_get_cog_creation_profile_return_types(tmp_raster_valid_fixture: Path):
-    """
-    Test that all profile values have correct data types.
-    """
+def test_get_cog_creation_profile_return_types(tmp_raster_valid_fixture: Path) -> None:
+    """Test that all profile values have correct data types."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -691,10 +659,8 @@ def test_get_cog_creation_profile_return_types(tmp_raster_valid_fixture: Path):
         assert profile["predictor"] is None or isinstance(profile["predictor"], str)
 
 
-def test_get_cog_creation_profile_immutability(tmp_raster_valid_fixture: Path):
-    """
-    Test that modifying returned profile doesn't affect subsequent calls.
-    """
+def test_get_cog_creation_profile_immutability(tmp_raster_valid_fixture: Path) -> None:
+    """Test that modifying returned profile doesn't affect subsequent calls."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -712,7 +678,7 @@ def test_get_cog_creation_profile_immutability(tmp_raster_valid_fixture: Path):
 
 
 @pytest.mark.parametrize(
-    "profile_name,expected_compress,expected_blocksize",
+    ("profile_name", "expected_compress", "expected_blocksize"),
     [
         ("default", "DEFLATE", None),
         ("fast", "LZW", "1024"),
@@ -724,10 +690,8 @@ def test_get_cog_creation_profile_parametrized(
     profile_name: str,
     expected_compress: str,
     expected_blocksize: str,
-):
-    """
-    Test different profiles using parametrized testing.
-    """
+) -> None:
+    """Test different profiles using parametrized testing."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -738,10 +702,10 @@ def test_get_cog_creation_profile_parametrized(
     assert profile["blocksize"] == expected_blocksize
 
 
-def test_get_cog_creation_profile_all_keys_present(tmp_raster_valid_fixture: Path):
-    """
-    Test that all profiles contain all required keys.
-    """
+def test_get_cog_creation_profile_all_keys_present(
+    tmp_raster_valid_fixture: Path,
+) -> None:
+    """Test that all profiles contain all required keys."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -772,10 +736,8 @@ def test_get_cog_creation_profile_all_keys_present(tmp_raster_valid_fixture: Pat
 # ------------------------------------------
 # Test cases for GeoprocessingRaster._build_gdalwarp_command()
 # ------------------------------------------
-def test_build_gdalwarp_command_basic(tmp_raster_valid_fixture: Path):
-    """
-    Test basic gdalwarp command construction with minimal parameters.
-    """
+def test_build_gdalwarp_command_basic(tmp_raster_valid_fixture: Path) -> None:
+    """Test basic gdalwarp command construction with minimal parameters."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -802,10 +764,8 @@ def test_build_gdalwarp_command_basic(tmp_raster_valid_fixture: Path):
     assert str(output_path) in command
 
 
-def test_build_gdalwarp_command_with_target_crs(tmp_raster_valid_fixture: Path):
-    """
-    Test gdalwarp command with different CRS values.
-    """
+def test_build_gdalwarp_command_with_target_crs(tmp_raster_valid_fixture: Path) -> None:
+    """Test gdalwarp command with different CRS values."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -828,10 +788,8 @@ def test_build_gdalwarp_command_with_target_crs(tmp_raster_valid_fixture: Path):
         assert command[srs_index + 1] == f"EPSG:{crs}"
 
 
-def test_build_gdalwarp_command_with_nodata(tmp_raster_valid_fixture: Path):
-    """
-    Test gdalwarp command with nodata value specified.
-    """
+def test_build_gdalwarp_command_with_nodata(tmp_raster_valid_fixture: Path) -> None:
+    """Test gdalwarp command with nodata value specified."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -854,10 +812,8 @@ def test_build_gdalwarp_command_with_nodata(tmp_raster_valid_fixture: Path):
     assert command[nodata_index + 1] == str(reference_nodata)
 
 
-def test_build_gdalwarp_command_without_nodata(tmp_raster_valid_fixture: Path):
-    """
-    Test gdalwarp command without nodata value.
-    """
+def test_build_gdalwarp_command_without_nodata(tmp_raster_valid_fixture: Path) -> None:
+    """Test gdalwarp command without nodata value."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -877,10 +833,8 @@ def test_build_gdalwarp_command_without_nodata(tmp_raster_valid_fixture: Path):
     assert "-dstnodata" not in command
 
 
-def test_build_gdalwarp_command_overwrite_false(tmp_raster_valid_fixture: Path):
-    """
-    Test gdalwarp command with overwrite disabled.
-    """
+def test_build_gdalwarp_command_overwrite_false(tmp_raster_valid_fixture: Path) -> None:
+    """Test gdalwarp command with overwrite disabled."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -900,10 +854,8 @@ def test_build_gdalwarp_command_overwrite_false(tmp_raster_valid_fixture: Path):
     assert "-overwrite" not in command
 
 
-def test_build_gdalwarp_command_default_profile(tmp_raster_valid_fixture: Path):
-    """
-    Test gdalwarp command with default COG profile.
-    """
+def test_build_gdalwarp_command_default_profile(tmp_raster_valid_fixture: Path) -> None:
+    """Test gdalwarp command with default COG profile."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -927,10 +879,8 @@ def test_build_gdalwarp_command_default_profile(tmp_raster_valid_fixture: Path):
     assert "OVERVIEWS=AUTO" in command
 
 
-def test_build_gdalwarp_command_fast_profile(tmp_raster_valid_fixture: Path):
-    """
-    Test gdalwarp command with fast COG profile.
-    """
+def test_build_gdalwarp_command_fast_profile(tmp_raster_valid_fixture: Path) -> None:
+    """Test gdalwarp command with fast COG profile."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -953,10 +903,10 @@ def test_build_gdalwarp_command_fast_profile(tmp_raster_valid_fixture: Path):
     assert "BLOCKSIZE=1024" in command
 
 
-def test_build_gdalwarp_command_high_quality_profile(tmp_raster_valid_fixture: Path):
-    """
-    Test gdalwarp command with high_quality COG profile.
-    """
+def test_build_gdalwarp_command_high_quality_profile(
+    tmp_raster_valid_fixture: Path,
+) -> None:
+    """Test gdalwarp command with high_quality COG profile."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -978,10 +928,10 @@ def test_build_gdalwarp_command_high_quality_profile(tmp_raster_valid_fixture: P
     assert "PREDICTOR=2" in command
 
 
-def test_build_gdalwarp_command_with_additional_options(tmp_raster_valid_fixture: Path):
-    """
-    Test gdalwarp command with additional custom options.
-    """
+def test_build_gdalwarp_command_with_additional_options(
+    tmp_raster_valid_fixture: Path,
+) -> None:
+    """Test gdalwarp command with additional custom options."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1006,10 +956,8 @@ def test_build_gdalwarp_command_with_additional_options(tmp_raster_valid_fixture
 
 def test_build_gdalwarp_command_without_additional_options(
     tmp_raster_valid_fixture: Path,
-):
-    """
-    Test gdalwarp command without additional options.
-    """
+) -> None:
+    """Test gdalwarp command without additional options."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1035,10 +983,8 @@ def test_build_gdalwarp_command_without_additional_options(
 @pytest.mark.parametrize("nodata_value", [0, -9999, 255, 32767, -32768, 0.0, -9999.5])
 def test_build_gdalwarp_command_various_nodata_values(
     tmp_raster_valid_fixture: Path, nodata_value: float
-):
-    """
-    Test gdalwarp command with various nodata values.
-    """
+) -> None:
+    """Test gdalwarp command with various nodata values."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1060,10 +1006,8 @@ def test_build_gdalwarp_command_various_nodata_values(
     assert command[nodata_index + 1] == str(nodata_value)
 
 
-def test_build_gdalwarp_command_path_types(tmp_raster_valid_fixture: Path):
-    """
-    Test gdalwarp command with different path types.
-    """
+def test_build_gdalwarp_command_path_types(tmp_raster_valid_fixture: Path) -> None:
+    """Test gdalwarp command with different path types."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1086,10 +1030,8 @@ def test_build_gdalwarp_command_path_types(tmp_raster_valid_fixture: Path):
 
 def test_build_gdalwarp_command_complex_additional_options(
     tmp_raster_valid_fixture: Path,
-):
-    """
-    Test gdalwarp command with complex additional options.
-    """
+) -> None:
+    """Test gdalwarp command with complex additional options."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1127,10 +1069,10 @@ def test_build_gdalwarp_command_complex_additional_options(
 
 def test_build_gdalwarp_command_default_resampling_is_bilinear(
     tmp_raster_valid_fixture: Path,
-):
-    """
-    Test that gdalwarp defaults to bilinear resampling (suited to continuous data)
-    instead of relying on GDAL's implicit nearest-neighbor default.
+) -> None:
+    """The gdalwarp command defaults to bilinear resampling, for continuous data.
+
+    It does not rely on GDAL's implicit nearest-neighbour default.
     """
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
@@ -1150,10 +1092,10 @@ def test_build_gdalwarp_command_default_resampling_is_bilinear(
 
 def test_build_gdalwarp_command_custom_resampling_method(
     tmp_raster_valid_fixture: Path,
-):
-    """
-    Test that an explicit resampling method (e.g. 'near' for categorical rasters)
-    overrides the bilinear default.
+) -> None:
+    """An explicit resampling method overrides the bilinear default.
+
+    For example 'near', for categorical rasters.
     """
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
@@ -1174,10 +1116,8 @@ def test_build_gdalwarp_command_custom_resampling_method(
 # ------------------------------------------
 # Test cases for GeoprocessingRaster._build_gdaltranslate_cog_command()
 # ------------------------------------------
-def test_build_gdaltranslate_cog_command_basic(tmp_raster_valid_fixture: Path):
-    """
-    Test basic gdal_translate command construction: no reprojection flags at all.
-    """
+def test_build_gdaltranslate_cog_command_basic(tmp_raster_valid_fixture: Path) -> None:
+    """Test basic gdal_translate command construction: no reprojection flags at all."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1200,10 +1140,10 @@ def test_build_gdaltranslate_cog_command_basic(tmp_raster_valid_fixture: Path):
     assert str(output_path) in command
 
 
-def test_build_gdaltranslate_cog_command_with_nodata(tmp_raster_valid_fixture: Path):
-    """
-    Test gdal_translate command with nodata value specified.
-    """
+def test_build_gdaltranslate_cog_command_with_nodata(
+    tmp_raster_valid_fixture: Path,
+) -> None:
+    """Test gdal_translate command with nodata value specified."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1222,10 +1162,8 @@ def test_build_gdaltranslate_cog_command_with_nodata(tmp_raster_valid_fixture: P
 
 def test_build_gdaltranslate_cog_command_without_nodata(
     tmp_raster_valid_fixture: Path,
-):
-    """
-    Test gdal_translate command without a nodata value.
-    """
+) -> None:
+    """Test gdal_translate command without a nodata value."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1242,11 +1180,8 @@ def test_build_gdaltranslate_cog_command_without_nodata(
 
 def test_build_gdaltranslate_cog_command_default_profile(
     tmp_raster_valid_fixture: Path,
-):
-    """
-    Test gdal_translate command carries the same COG creation profile options
-    as gdalwarp.
-    """
+) -> None:
+    """The gdal_translate command carries the COG profile options of gdalwarp."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1266,10 +1201,8 @@ def test_build_gdaltranslate_cog_command_default_profile(
 
 def test_build_gdaltranslate_cog_command_with_additional_options(
     tmp_raster_valid_fixture: Path,
-):
-    """
-    Test gdal_translate command with additional custom options.
-    """
+) -> None:
+    """Test gdal_translate command with additional custom options."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1291,11 +1224,8 @@ def test_build_gdaltranslate_cog_command_with_additional_options(
 # ------------------------------------------
 def test_resolve_target_crs_no_override_returns_default(
     tmp_raster_valid_fixture: Path,
-):
-    """
-    Test that a raster with no matching per-dataset override falls back to the
-    batch's global target CRS.
-    """
+) -> None:
+    """A raster with no per-dataset override uses the batch's global target CRS."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1307,11 +1237,8 @@ def test_resolve_target_crs_no_override_returns_default(
     assert result == 4326
 
 
-def test_resolve_target_crs_siigsol_override(tmp_raster_valid_fixture: Path):
-    """
-    Test that a SIIGSOL raster resolves to its native CRS (EPSG:32198) instead
-    of the global target CRS.
-    """
+def test_resolve_target_crs_siigsol_override(tmp_raster_valid_fixture: Path) -> None:
+    """A SIIGSOL raster resolves to its native CRS (EPSG:32198), not the global one."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1325,10 +1252,8 @@ def test_resolve_target_crs_siigsol_override(tmp_raster_valid_fixture: Path):
 
 def test_resolve_target_crs_override_is_case_insensitive(
     tmp_raster_valid_fixture: Path,
-):
-    """
-    Test that the per-dataset override keyword match ignores filename case.
-    """
+) -> None:
+    """Test that the per-dataset override keyword match ignores filename case."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1343,10 +1268,10 @@ def test_resolve_target_crs_override_is_case_insensitive(
 # ------------------------------------------
 # Test cases for GeoprocessingRaster._restore_backup_file()
 # ------------------------------------------
-def test_restore_backup_file_success(tmp_raster_valid_fixture: Path, tmp_path: Path):
-    """
-    Test successful restoration of backup file.
-    """
+def test_restore_backup_file_success(
+    tmp_raster_valid_fixture: Path, tmp_path: Path
+) -> None:
+    """Test successful restoration of backup file."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1371,10 +1296,8 @@ def test_restore_backup_file_success(tmp_raster_valid_fixture: Path, tmp_path: P
 
 def test_restore_backup_file_no_output_file(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test restoration when output file doesn't exist.
-    """
+) -> None:
+    """Test restoration when output file doesn't exist."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1400,10 +1323,8 @@ def test_restore_backup_file_no_output_file(
 
 def test_restore_backup_file_no_backup_file(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test restoration when backup file doesn't exist.
-    """
+) -> None:
+    """Test restoration when backup file doesn't exist."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1429,10 +1350,8 @@ def test_restore_backup_file_no_backup_file(
 
 def test_restore_backup_file_none_backup(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test restoration when backup file parameter is None.
-    """
+) -> None:
+    """Test restoration when backup file parameter is None."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1452,10 +1371,8 @@ def test_restore_backup_file_none_backup(
 
 def test_restore_backup_file_permission_error(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test restoration when there's a permission error.
-    """
+) -> None:
+    """Test restoration when there's a permission error."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1469,24 +1386,26 @@ def test_restore_backup_file_permission_error(
     output_path.write_text("original content")
 
     # Mock rename to raise PermissionError
-    with patch.object(
-        Path, "rename", side_effect=PermissionError("Permission error restoring backup")
+    with (
+        patch.object(
+            Path,
+            "rename",
+            side_effect=PermissionError("Permission error restoring backup"),
+        ),
+        patch.object(Path, "unlink") as mock_unlink,
     ):
-        with patch.object(Path, "unlink") as mock_unlink:
-            processing_raster._restore_backup_file(
-                backup_file=backup_file, restore_path=output_path
-            )
+        processing_raster._restore_backup_file(
+            backup_file=backup_file, restore_path=output_path
+        )
 
-            # Verify unlink was called (output file deletion attempted)
-            mock_unlink.assert_called_once()
+        # Verify unlink was called (output file deletion attempted)
+        mock_unlink.assert_called_once()
 
 
 def test_restore_backup_file_unlink_error(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test restoration when output file deletion fails.
-    """
+) -> None:
+    """Test restoration when output file deletion fails."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1512,10 +1431,8 @@ def test_restore_backup_file_unlink_error(
 
 def test_restore_backup_file_with_readonly_output(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test restoration when output file is read-only.
-    """
+) -> None:
+    """Test restoration when output file is read-only."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1546,10 +1463,8 @@ def test_restore_backup_file_with_readonly_output(
 
 def test_restore_backup_file_preserves_file_content(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test that backup file content is preserved during restoration.
-    """
+) -> None:
+    """Test that backup file content is preserved during restoration."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1574,10 +1489,8 @@ def test_restore_backup_file_preserves_file_content(
 
 def test_restore_backup_file_cross_filesystem(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test restoration across different filesystems (simulated).
-    """
+) -> None:
+    """Test restoration across different filesystems (simulated)."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1603,7 +1516,7 @@ def test_restore_backup_file_cross_filesystem(
 
 
 @pytest.mark.parametrize(
-    "backup_exists,output_exists",
+    ("backup_exists", "output_exists"),
     [
         (True, True),  # Both files exist
         (True, False),  # Only backup exists
@@ -1616,10 +1529,8 @@ def test_restore_backup_file_file_combinations(
     tmp_path: Path,
     backup_exists: bool,
     output_exists: bool,
-):
-    """
-    Test restoration with different file existence combinations.
-    """
+) -> None:
+    """Test restoration with different file existence combinations."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1656,10 +1567,8 @@ def test_restore_backup_file_file_combinations(
 # ------------------------------------------
 # Test cases for GeoprocessingRaster._wrap_raster()
 # ------------------------------------------
-def test_wrap_raster_success(tmp_raster_valid_fixture: Path):
-    """
-    Test successful raster warping with valid parameters.
-    """
+def test_wrap_raster_success(tmp_raster_valid_fixture: Path) -> None:
+    """Test successful raster warping with valid parameters."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1687,10 +1596,10 @@ def test_wrap_raster_success(tmp_raster_valid_fixture: Path):
         mock_run.assert_called_once_with(warp_cmd, check=True, capture_output=True)
 
 
-def test_warp_raster_unregistered_path(tmp_raster_valid_fixture: Path, tmp_path: Path):
-    """
-    Test warping with unregistered raster path raises ValueError.
-    """
+def test_warp_raster_unregistered_path(
+    tmp_raster_valid_fixture: Path, tmp_path: Path
+) -> None:
+    """Test warping with unregistered raster path raises ValueError."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1714,10 +1623,8 @@ def test_warp_raster_unregistered_path(tmp_raster_valid_fixture: Path, tmp_path:
         )
 
 
-def test_warp_raster_subprocess_error(tmp_raster_valid_fixture: Path):
-    """
-    Test warping when subprocess.run raises CalledProcessError.
-    """
+def test_warp_raster_subprocess_error(tmp_raster_valid_fixture: Path) -> None:
+    """Test warping when subprocess.run raises CalledProcessError."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1748,10 +1655,8 @@ def test_warp_raster_subprocess_error(tmp_raster_valid_fixture: Path):
         mock_run.assert_called_once_with(warp_cmd, check=True, capture_output=True)
 
 
-def test_warp_raster_with_empty_command(tmp_raster_valid_fixture: Path):
-    """
-    Test warping with empty command list.
-    """
+def test_warp_raster_with_empty_command(tmp_raster_valid_fixture: Path) -> None:
+    """Test warping with empty command list."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1775,10 +1680,8 @@ def test_warp_raster_with_empty_command(tmp_raster_valid_fixture: Path):
         mock_run.assert_called_once_with(warp_cmd, check=True, capture_output=True)
 
 
-def test_warp_raster_with_complex_command(tmp_raster_valid_fixture: Path):
-    """
-    Test warping with complex gdalwarp command.
-    """
+def test_warp_raster_with_complex_command(tmp_raster_valid_fixture: Path) -> None:
+    """Test warping with complex gdalwarp command."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1816,10 +1719,8 @@ def test_warp_raster_with_complex_command(tmp_raster_valid_fixture: Path):
         mock_run.assert_called_once_with(warp_cmd, check=True, capture_output=True)
 
 
-def test_warp_raster_with_special_characters_in_paths(tmp_path: Path):
-    """
-    Test warping with paths containing special characters.
-    """
+def test_warp_raster_with_special_characters_in_paths(tmp_path: Path) -> None:
+    """Test warping with paths containing special characters."""
     # Create raster with special characters in name
     special_raster = tmp_path / "raster with spaces & symbols.tif"
     data = np.ones((1, 10, 10), dtype=np.uint8)
@@ -1862,10 +1763,8 @@ def test_warp_raster_with_special_characters_in_paths(tmp_path: Path):
         mock_run.assert_called_once_with(warp_cmd, check=True, capture_output=True)
 
 
-def test_warp_raster_stderr_empty(tmp_raster_valid_fixture: Path):
-    """
-    Test warping when subprocess fails but stderr is empty.
-    """
+def test_warp_raster_stderr_empty(tmp_raster_valid_fixture: Path) -> None:
+    """Test warping when subprocess fails but stderr is empty."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1897,14 +1796,12 @@ def test_warp_raster_stderr_empty(tmp_raster_valid_fixture: Path):
                 )
 
             mock_logger.exception.assert_called_once()
-            logged_msg = mock_logger.exception.call_args[0][0]
+            logged_msg = mock_logger.exception.call_args.kwargs["message"]
             assert "STDERR:" in logged_msg
 
 
-def test_warp_raster_stderr_unicode(tmp_raster_valid_fixture: Path):
-    """
-    Test warping when stderr contains unicode characters.
-    """
+def test_warp_raster_stderr_unicode(tmp_raster_valid_fixture: Path) -> None:
+    """Test warping when stderr contains unicode characters."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -1918,7 +1815,7 @@ def test_warp_raster_stderr_unicode(tmp_raster_valid_fixture: Path):
         str(output_path),
     ]
 
-    unicode_error = "Erreur: caractères spéciaux éàç".encode("utf-8")
+    unicode_error = "Erreur: caractères spéciaux éàç".encode()
 
     with patch("subprocess.run") as mock_run:
         mock_run.side_effect = subprocess.CalledProcessError(
@@ -1939,14 +1836,12 @@ def test_warp_raster_stderr_unicode(tmp_raster_valid_fixture: Path):
 
             # Verify unicode stderr is properly decoded and logged
             mock_logger.exception.assert_called_once()
-            logged_message = mock_logger.exception.call_args[0][0]
+            logged_message = mock_logger.exception.call_args.kwargs["message"]
             assert "caractères spéciaux éàç" in logged_message
 
 
-def test_warp_raster_multiple_registered_rasters(tmp_path: Path):
-    """
-    Test warping when multiple rasters are registered.
-    """
+def test_warp_raster_multiple_registered_rasters(tmp_path: Path) -> None:
+    """Test warping when multiple rasters are registered."""
     # Create multiple rasters
     raster1 = tmp_path / "raster1.tif"
     raster2 = tmp_path / "raster2.tif"
@@ -1996,10 +1891,8 @@ def test_warp_raster_multiple_registered_rasters(tmp_path: Path):
 @pytest.mark.parametrize("return_code", [1, 2, 127, 255])
 def test_warp_raster_various_error_codes(
     tmp_raster_valid_fixture: Path, return_code: int
-):
-    """
-    Test warping with various subprocess return codes.
-    """
+) -> None:
+    """Test warping with various subprocess return codes."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -2033,7 +1926,7 @@ def test_warp_raster_various_error_codes(
                 )
 
             mock_logger.exception.assert_called_once()
-            logged_msg = mock_logger.exception.call_args[0][0]
+            logged_msg = mock_logger.exception.call_args.kwargs["message"]
             assert f"exit code {return_code}" in logged_msg
 
 
@@ -2042,10 +1935,8 @@ def test_warp_raster_various_error_codes(
 # ------------------------------------------
 def test_prepare_cog_metadata_for_stac_success(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test successful metadata preparation for STAC from a COG file.
-    """
+) -> None:
+    """Test successful metadata preparation for STAC from a COG file."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -2080,10 +1971,8 @@ def test_prepare_cog_metadata_for_stac_success(
 
 def test_prepare_cog_metadata_for_stac_geometry_structure(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test that geometry is correctly structured from COG bounds.
-    """
+) -> None:
+    """Test that geometry is correctly structured from COG bounds."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -2120,10 +2009,8 @@ def test_prepare_cog_metadata_for_stac_geometry_structure(
 
 def test_prepare_cog_metadata_for_stac_bbox_format(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test that bbox is correctly formatted as [left, bottom, right, top].
-    """
+) -> None:
+    """Test that bbox is correctly formatted as [left, bottom, right, top]."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -2166,10 +2053,8 @@ def test_prepare_cog_metadata_for_stac_bbox_format(
 
 def test_prepare_cog_metadata_for_stac_properties(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test that properties section contains all required fields.
-    """
+) -> None:
+    """Test that properties section contains all required fields."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -2214,10 +2099,8 @@ def test_prepare_cog_metadata_for_stac_properties(
 
 def test_prepare_cog_metadata_for_stac_raster_bands(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test that raster bands information is correctly extracted.
-    """
+) -> None:
+    """Test that raster bands information is correctly extracted."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -2259,10 +2142,8 @@ def test_prepare_cog_metadata_for_stac_raster_bands(
 
 def test_prepare_cog_metadata_for_stac_assets_section(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test that assets section is correctly structured.
-    """
+) -> None:
+    """Test that assets section is correctly structured."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -2301,10 +2182,8 @@ def test_prepare_cog_metadata_for_stac_assets_section(
 
 def test_prepare_cog_metadata_for_stac_stac_extensions(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test that STAC extensions are correctly specified.
-    """
+) -> None:
+    """Test that STAC extensions are correctly specified."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -2345,10 +2224,8 @@ def test_prepare_cog_metadata_for_stac_stac_extensions(
 
 def test_prepare_cog_metadata_for_stac_no_stored_metadata(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test error when no stored metadata exists for original raster.
-    """
+) -> None:
+    """Test error when no stored metadata exists for original raster."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -2382,10 +2259,8 @@ def test_prepare_cog_metadata_for_stac_no_stored_metadata(
 
 def test_prepare_cog_metadata_for_stac_cog_file_not_exists(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test error when COG file doesn't exist.
-    """
+) -> None:
+    """Test error when COG file doesn't exist."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -2401,10 +2276,8 @@ def test_prepare_cog_metadata_for_stac_cog_file_not_exists(
 
 def test_prepare_cog_metadata_for_stac_no_crs(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test metadata preparation when COG has no CRS.
-    """
+) -> None:
+    """Test metadata preparation when COG has no CRS."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -2439,10 +2312,8 @@ def test_prepare_cog_metadata_for_stac_no_crs(
 
 def test_prepare_cog_metadata_for_stac_no_nodata(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test metadata preparation when COG has no nodata value.
-    """
+) -> None:
+    """Test metadata preparation when COG has no nodata value."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -2477,10 +2348,8 @@ def test_prepare_cog_metadata_for_stac_no_nodata(
 
 def test_prepare_cog_metadata_for_stac_multiband_different_nodata(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test metadata preparation with multiband COG having different nodata values per band.
-    """
+) -> None:
+    """Test metadata preparation with multiband COG having different nodata values per band."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -2521,10 +2390,10 @@ def test_prepare_cog_metadata_for_stac_multiband_different_nodata(
         assert band["raster:spatial_resolution"] == 1.0
 
 
-def test_prepare_cog_metadata_for_stac_datetime_from_stored_metadata(tmp_path: Path):
-    """
-    Test that datetime is correctly retrieved from stored metadata.
-    """
+def test_prepare_cog_metadata_for_stac_datetime_from_stored_metadata(
+    tmp_path: Path,
+) -> None:
+    """Test that datetime is correctly retrieved from stored metadata."""
     # Create raster with custom datetime in metadata
     raster_path = tmp_path / "test_with_datetime.tif"
     data = np.ones((1, 10, 10), dtype=np.uint8)
@@ -2576,10 +2445,8 @@ def test_prepare_cog_metadata_for_stac_datetime_from_stored_metadata(tmp_path: P
 
 def test_prepare_cog_metadata_for_stac_default_datetime(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test that DEFAULT_DATETIME is used when no datetime in stored metadata.
-    """
+) -> None:
+    """Test that DEFAULT_DATETIME is used when no datetime in stored metadata."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -2622,10 +2489,8 @@ def test_prepare_cog_metadata_for_stac_default_datetime(
 
 def test_prepare_cog_metadata_for_stac_transform_precision(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test that transform values are properly converted to float.
-    """
+) -> None:
+    """Test that transform values are properly converted to float."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -2662,10 +2527,8 @@ def test_prepare_cog_metadata_for_stac_transform_precision(
 
 def test_prepare_cog_metadata_for_stac_file_url_format(
     tmp_raster_valid_fixture: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    """
-    Test that file_url stays a local path and href carries the public URL.
-    """
+) -> None:
+    """Test that file_url stays a local path and href carries the public URL."""
     monkeypatch.setenv("HOST_PROTOCOL", "https")
     monkeypatch.setenv("HOST_URL", "agri-sdss.duckdns.org")
 
@@ -2707,10 +2570,8 @@ def test_prepare_cog_metadata_for_stac_file_url_format(
 
 def test_prepare_cog_metadata_for_stac_complex_crs(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test metadata preparation with a projected CRS that has an EPSG code.
-    """
+) -> None:
+    """Test metadata preparation with a projected CRS that has an EPSG code."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -2744,7 +2605,7 @@ def test_prepare_cog_metadata_for_stac_complex_crs(
 
 def test_prepare_cog_metadata_for_stac_non_epsg_crs_publishes_wkt2(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
+) -> None:
     """A CRS with no EPSG code keeps its definition through proj:wkt2."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
@@ -2780,10 +2641,10 @@ def test_prepare_cog_metadata_for_stac_non_epsg_crs_publishes_wkt2(
 
 def test_prepare_cog_metadata_for_stac_bbox_reprojected_to_wgs84(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test that bbox/geometry are always WGS84 lon/lat, even when the COG stays
-    in its native projected CRS (e.g. EPSG:32198 for SIIGSOL). STAC's core
+) -> None:
+    """The bbox and geometry are WGS84 lon/lat even when the COG stays projected.
+
+    The COG keeps its native projected CRS (e.g. EPSG:32198 for SIIGSOL). STAC's core
     bbox/geometry fields are spec-required to be WGS84 regardless of the
     asset's own CRS; proj:code carries the true native CRS separately.
     """
@@ -2836,10 +2697,8 @@ def test_prepare_cog_metadata_for_stac_bbox_reprojected_to_wgs84(
 )
 def test_prepare_cog_metadata_for_stac_various_dtypes(
     tmp_raster_valid_fixture: Path, tmp_path: Path, dtype: np.dtype
-):
-    """
-    Test metadata preparation with various data types.
-    """
+) -> None:
+    """Test metadata preparation with various data types."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -2872,10 +2731,8 @@ def test_prepare_cog_metadata_for_stac_various_dtypes(
 
 def test_prepare_cog_metadata_for_stac_large_dimensions(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test metadata preparation with large raster dimensions.
-    """
+) -> None:
+    """Test metadata preparation with large raster dimensions."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -2910,10 +2767,8 @@ def test_prepare_cog_metadata_for_stac_large_dimensions(
 
 def test_prepare_cog_metadata_for_stac_special_characters_in_filename(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test metadata preparation with special characters in COG filename.
-    """
+) -> None:
+    """Test metadata preparation with special characters in COG filename."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -2967,7 +2822,7 @@ def _write_tif(path: Path, count: int, dtype: str, nodata: float | None) -> Path
     return path
 
 
-def test_build_stac_bands_one_object_per_band(tmp_path: Path):
+def test_build_stac_bands_one_object_per_band(tmp_path: Path) -> None:
     """STAC 1.1 `bands` is an array of band objects, never a count (#221)."""
     tif = _write_tif(tmp_path / "six.tif", count=6, dtype="float32", nodata=-9999)
 
@@ -2984,7 +2839,8 @@ def test_build_stac_bands_one_object_per_band(tmp_path: Path):
         assert "spatial_resolution" not in band
 
 
-def test_build_stac_bands_uses_band_description_as_name(tmp_path: Path):
+def test_build_stac_bands_uses_band_description_as_name(tmp_path: Path) -> None:
+    """A band description becomes its STAC band name; others stay b<n>."""
     tif = _write_tif(tmp_path / "named.tif", count=2, dtype="uint8", nodata=None)
     with rasterio.open(tif, "r+") as dst:
         dst.set_band_description(1, "clay")
@@ -2995,7 +2851,7 @@ def test_build_stac_bands_uses_band_description_as_name(tmp_path: Path):
     assert [b["name"] for b in bands] == ["clay", "b2"]
 
 
-def test_build_stac_bands_omits_unset_nodata(tmp_path: Path):
+def test_build_stac_bands_omits_unset_nodata(tmp_path: Path) -> None:
     """STAC forbids `nodata: null`, so an unset nodata is left out."""
     tif = _write_tif(tmp_path / "plain.tif", count=1, dtype="uint8", nodata=None)
 
@@ -3005,7 +2861,7 @@ def test_build_stac_bands_omits_unset_nodata(tmp_path: Path):
     assert "nodata" not in bands[0]
 
 
-def test_build_stac_bands_writes_nan_nodata_as_string(tmp_path: Path):
+def test_build_stac_bands_writes_nan_nodata_as_string(tmp_path: Path) -> None:
     """A NaN nodata must be the string "nan"; a float NaN is cleaned to null."""
     tif = _write_tif(tmp_path / "nan.tif", count=1, dtype="float32", nodata=np.nan)
 
@@ -3018,10 +2874,10 @@ def test_build_stac_bands_writes_nan_nodata_as_string(tmp_path: Path):
 # ------------------------------------------
 # Test cases for GeoprocessingRaster.process_raster_to_cog()
 # ------------------------------------------
-def test_process_raster_to_cog_success(tmp_raster_valid_fixture: Path, tmp_path: Path):
-    """
-    Test successful processing of a single raster to COG.
-    """
+def test_process_raster_to_cog_success(
+    tmp_raster_valid_fixture: Path, tmp_path: Path
+) -> None:
+    """Test successful processing of a single raster to COG."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -3030,37 +2886,38 @@ def test_process_raster_to_cog_success(tmp_raster_valid_fixture: Path, tmp_path:
     output_path.mkdir()
 
     # Mock the entire chain to avoid internal complexity
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        return_value="test_raster",
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            return_value="test_raster",
+        ),
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_build,
+        patch.object(processing_raster, "_warp_raster") as mock_warp,
     ):
-        with patch.object(processing_raster, "_build_gdalwarp_command") as mock_build:
-            with patch.object(processing_raster, "_warp_raster") as mock_warp:
+        expected_cog = output_path / "test_raster_cog.tif"
 
-                expected_cog = output_path / "test_raster_cog.tif"
+        # Mock warp to create the file
+        def create_file(
+            warp_cmd: list[str], raster_path: Path, output_path: Path
+        ) -> None:
+            output_path.touch()
 
-                # Mock warp to create the file
-                def create_file(warp_cmd, raster_path, output_path):
-                    output_path.touch()
+        mock_warp.side_effect = create_file
+        mock_build.return_value = ["gdalwarp", "test"]
 
-                mock_warp.side_effect = create_file
-                mock_build.return_value = ["gdalwarp", "test"]
+        result = processing_raster.process_raster_to_cog(
+            output_path=output_path, target_crs=4326
+        )
 
-                result = processing_raster.process_raster_to_cog(
-                    output_path=output_path, target_crs=4326
-                )
-
-                # Verify
-                assert len(result) == 1
-                assert result[0][0] == tmp_raster_valid_fixture
-                assert result[0][1] == expected_cog
-                assert expected_cog.exists()
+        # Verify
+        assert len(result) == 1
+        assert result[0][0] == tmp_raster_valid_fixture
+        assert result[0][1] == expected_cog
+        assert expected_cog.exists()
 
 
-def test_process_raster_to_cog_multiple_rasters(tmp_path: Path):
-    """
-    Test processing multiple rasters to COG.
-    """
+def test_process_raster_to_cog_multiple_rasters(tmp_path: Path) -> None:
+    """Test processing multiple rasters to COG."""
     # Create multiple test rasters
     raster1 = tmp_path / "raster1.tif"
     raster2 = tmp_path / "raster2.tif"
@@ -3090,50 +2947,51 @@ def test_process_raster_to_cog_multiple_rasters(tmp_path: Path):
     output_path.mkdir()
 
     # Mock the entire chain like the success test
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        side_effect=["raster1", "raster2"],
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            side_effect=["raster1", "raster2"],
+        ),
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_build,
+        patch.object(processing_raster, "_warp_raster") as mock_warp,
     ):
-        with patch.object(processing_raster, "_build_gdalwarp_command") as mock_build:
-            with patch.object(processing_raster, "_warp_raster") as mock_warp:
+        mock_build.return_value = ["gdalwarp", "test"]
 
-                mock_build.return_value = ["gdalwarp", "test"]
+        # Track calls and create files for each raster
+        call_count = 0
 
-                # Track calls and create files for each raster
-                call_count = 0
+        def mock_warp_side_effect(
+            warp_cmd: list[str], raster_path: Path, output_path: Path
+        ) -> None:
+            nonlocal call_count
+            # Create the file that the function expects
+            output_path.touch()
+            call_count += 1
 
-                def mock_warp_side_effect(warp_cmd, raster_path, output_path):
-                    nonlocal call_count
-                    # Create the file that the function expects
-                    output_path.touch()
-                    call_count += 1
+        mock_warp.side_effect = mock_warp_side_effect
 
-                mock_warp.side_effect = mock_warp_side_effect
+        result = processing_raster.process_raster_to_cog(
+            output_path=output_path, target_crs=4326
+        )
 
-                result = processing_raster.process_raster_to_cog(
-                    output_path=output_path, target_crs=4326
-                )
+        # Verify both rasters were processed
+        assert len(result) == 2
+        assert mock_warp.call_count == 2
 
-                # Verify both rasters were processed
-                assert len(result) == 2
-                assert mock_warp.call_count == 2
+        # Verify all COG files were created
+        for _, cog_path in result:
+            assert cog_path.exists()
 
-                # Verify all COG files were created
-                for _, cog_path in result:
-                    assert cog_path.exists()
-
-                # Verify correct raster paths in result
-                result_raster_paths = [r[0] for r in result]
-                assert raster1 in result_raster_paths
-                assert raster2 in result_raster_paths
+        # Verify correct raster paths in result
+        result_raster_paths = [r[0] for r in result]
+        assert raster1 in result_raster_paths
+        assert raster2 in result_raster_paths
 
 
 def test_process_raster_to_cog_with_nodata(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test processing with custom nodata value.
-    """
+) -> None:
+    """Test processing with custom nodata value."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -3143,40 +3001,40 @@ def test_process_raster_to_cog_with_nodata(
     reference_nodata = -9999.0
 
     # Mock the entire chain like the success test
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        return_value="test_raster",
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            return_value="test_raster",
+        ),
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_build_cmd,
+        patch.object(processing_raster, "_warp_raster") as mock_warp,
     ):
-        with patch.object(
-            processing_raster, "_build_gdalwarp_command"
-        ) as mock_build_cmd:
-            with patch.object(processing_raster, "_warp_raster") as mock_warp:
 
-                # Mock warp to create the file
-                def create_file(warp_cmd, raster_path, output_path):
-                    output_path.touch()
+        # Mock warp to create the file
+        def create_file(
+            warp_cmd: list[str], raster_path: Path, output_path: Path
+        ) -> None:
+            output_path.touch()
 
-                mock_warp.side_effect = create_file
-                mock_build_cmd.return_value = ["gdalwarp", "test"]
+        mock_warp.side_effect = create_file
+        mock_build_cmd.return_value = ["gdalwarp", "test"]
 
-                processing_raster.process_raster_to_cog(
-                    output_path=output_path,
-                    target_crs=3857,  # differs from fixture's EPSG:4326 to force gdalwarp
-                    reference_nodata=reference_nodata,
-                )
+        processing_raster.process_raster_to_cog(
+            output_path=output_path,
+            target_crs=3857,  # differs from fixture's EPSG:4326 to force gdalwarp
+            reference_nodata=reference_nodata,
+        )
 
-                # Verify nodata was passed to command builder
-                mock_build_cmd.assert_called_once()
-                args, kwargs = mock_build_cmd.call_args
-                assert kwargs["reference_nodata"] == reference_nodata
+        # Verify nodata was passed to command builder
+        mock_build_cmd.assert_called_once()
+        args, kwargs = mock_build_cmd.call_args
+        assert kwargs["reference_nodata"] == reference_nodata
 
 
 def test_process_raster_to_cog_overwrite_false(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test processing with overwrite disabled creates backup.
-    """
+) -> None:
+    """Test processing with overwrite disabled creates backup."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -3189,40 +3047,41 @@ def test_process_raster_to_cog_overwrite_false(
     existing_cog.write_text("existing content")
 
     # Mock the entire chain like the success test
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        return_value="test_raster",
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            return_value="test_raster",
+        ),
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_build,
+        patch.object(processing_raster, "_warp_raster") as mock_warp,
+        patch("time.time", return_value=1234567890),
     ):
-        with patch.object(processing_raster, "_build_gdalwarp_command") as mock_build:
-            with patch.object(processing_raster, "_warp_raster") as mock_warp:
-                with patch("time.time", return_value=1234567890):
+        expected_cog = output_path / "test_raster_cog.tif"
 
-                    expected_cog = output_path / "test_raster_cog.tif"
+        # Mock warp to create the file
+        def create_file(
+            warp_cmd: list[str], raster_path: Path, output_path: Path
+        ) -> None:
+            output_path.touch()
 
-                    # Mock warp to create the file
-                    def create_file(warp_cmd, raster_path, output_path):
-                        output_path.touch()
+        mock_warp.side_effect = create_file
+        mock_build.return_value = ["gdalwarp", "test"]
 
-                    mock_warp.side_effect = create_file
-                    mock_build.return_value = ["gdalwarp", "test"]
+        result = processing_raster.process_raster_to_cog(
+            output_path=output_path,
+            target_crs=4326,
+            overwrite_existing=False,
+        )
 
-                    result = processing_raster.process_raster_to_cog(
-                        output_path=output_path,
-                        target_crs=4326,
-                        overwrite_existing=False,
-                    )
-
-                    # Verify result
-                    assert len(result) == 1
-                    assert expected_cog.exists()
+        # Verify result
+        assert len(result) == 1
+        assert expected_cog.exists()
 
 
 def test_process_raster_to_cog_overwrite_true(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test processing with overwrite enabled.
-    """
+) -> None:
+    """Test processing with overwrite enabled."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -3235,37 +3094,38 @@ def test_process_raster_to_cog_overwrite_true(
     existing_cog.write_text("existing content")
 
     # Mock the entire chain like the success test
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        return_value="test_raster",
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            return_value="test_raster",
+        ),
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_build,
+        patch.object(processing_raster, "_warp_raster") as mock_warp,
     ):
-        with patch.object(processing_raster, "_build_gdalwarp_command") as mock_build:
-            with patch.object(processing_raster, "_warp_raster") as mock_warp:
+        expected_cog = output_path / "test_raster_cog.tif"
 
-                expected_cog = output_path / "test_raster_cog.tif"
+        # Mock warp to create the file
+        def create_file(
+            warp_cmd: list[str], raster_path: Path, output_path: Path
+        ) -> None:
+            output_path.touch()
 
-                # Mock warp to create the file
-                def create_file(warp_cmd, raster_path, output_path):
-                    output_path.touch()
+        mock_warp.side_effect = create_file
+        mock_build.return_value = ["gdalwarp", "test"]
 
-                mock_warp.side_effect = create_file
-                mock_build.return_value = ["gdalwarp", "test"]
+        result = processing_raster.process_raster_to_cog(
+            output_path=output_path, target_crs=4326, overwrite_existing=True
+        )
 
-                result = processing_raster.process_raster_to_cog(
-                    output_path=output_path, target_crs=4326, overwrite_existing=True
-                )
-
-                # Verify processing succeeded
-                assert len(result) == 1
-                assert expected_cog.exists()
+        # Verify processing succeeded
+        assert len(result) == 1
+        assert expected_cog.exists()
 
 
 def test_process_raster_to_cog_subprocess_error(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test handling of subprocess.CalledProcessError during processing.
-    """
+) -> None:
+    """Test handling of subprocess.CalledProcessError during processing."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -3274,29 +3134,28 @@ def test_process_raster_to_cog_subprocess_error(
     output_path.mkdir()
 
     # Mock the entire chain like the success test
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        return_value="test_raster",
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            return_value="test_raster",
+        ),
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_build,
+        patch.object(processing_raster, "_warp_raster") as mock_warp,
     ):
-        with patch.object(processing_raster, "_build_gdalwarp_command") as mock_build:
-            with patch.object(processing_raster, "_warp_raster") as mock_warp:
+        mock_warp.side_effect = subprocess.CalledProcessError(
+            returncode=1, cmd=["gdalwarp"], stderr=b"GDAL error"
+        )
+        mock_build.return_value = ["gdalwarp", "test"]
 
-                mock_warp.side_effect = subprocess.CalledProcessError(
-                    returncode=1, cmd=["gdalwarp"], stderr=b"GDAL error"
-                )
-                mock_build.return_value = ["gdalwarp", "test"]
-
-                # Should raise RuntimeError when all processing fails
-                with pytest.raises(RuntimeError, match="All raster processing failed"):
-                    processing_raster.process_raster_to_cog(
-                        output_path=output_path, target_crs=4326
-                    )
+        # Should raise RuntimeError when all processing fails
+        with pytest.raises(RuntimeError, match="All raster processing failed"):
+            processing_raster.process_raster_to_cog(
+                output_path=output_path, target_crs=4326
+            )
 
 
-def test_process_raster_to_cog_partial_failure(tmp_path: Path):
-    """
-    Test processing when some rasters fail but others succeed.
-    """
+def test_process_raster_to_cog_partial_failure(tmp_path: Path) -> None:
+    """Test processing when some rasters fail but others succeed."""
     # Create multiple test rasters
     raster1 = tmp_path / "raster1.tif"
     raster2 = tmp_path / "raster2.tif"
@@ -3325,7 +3184,9 @@ def test_process_raster_to_cog_partial_failure(tmp_path: Path):
     output_path = tmp_path / "output"
     output_path.mkdir()
 
-    def mock_warp_side_effect(warp_cmd, raster_path, output_path):
+    def mock_warp_side_effect(
+        warp_cmd: list[str], raster_path: Path, output_path: Path
+    ) -> None:
         if raster_path == raster1:
             # First raster fails
             raise subprocess.CalledProcessError(1, ["gdalwarp"], stderr=b"Error")
@@ -3334,37 +3195,34 @@ def test_process_raster_to_cog_partial_failure(tmp_path: Path):
             output_path.touch()
 
     # Mock the entire chain like the success test
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        side_effect=["raster1", "raster2"],
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            side_effect=["raster1", "raster2"],
+        ),
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_build,
+        patch.object(
+            processing_raster, "_warp_raster", side_effect=mock_warp_side_effect
+        ),
+        patch("gis_pipeline.modules.processing.geoprocessing.logger") as mock_logger,
     ):
-        with patch.object(processing_raster, "_build_gdalwarp_command") as mock_build:
-            with patch.object(
-                processing_raster, "_warp_raster", side_effect=mock_warp_side_effect
-            ):
-                with patch(
-                    "gis_pipeline.modules.processing.geoprocessing.logger"
-                ) as mock_logger:
+        mock_build.return_value = ["gdalwarp", "test"]
 
-                    mock_build.return_value = ["gdalwarp", "test"]
+        result = processing_raster.process_raster_to_cog(
+            output_path=output_path, target_crs=4326
+        )
 
-                    result = processing_raster.process_raster_to_cog(
-                        output_path=output_path, target_crs=4326
-                    )
+        # Should return only successful raster
+        assert len(result) == 1
+        assert result[0][0] == raster2
 
-                    # Should return only successful raster
-                    assert len(result) == 1
-                    assert result[0][0] == raster2
-
-                    mock_logger.warning.assert_called_once()
+        mock_logger.warning.assert_called_once()
 
 
 def test_process_raster_to_cog_unexpected_error(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test handling of unexpected exceptions during processing.
-    """
+) -> None:
+    """Test handling of unexpected exceptions during processing."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -3373,29 +3231,28 @@ def test_process_raster_to_cog_unexpected_error(
     output_path.mkdir()
 
     # Mock the entire chain like the success test
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        return_value="test_raster",
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            return_value="test_raster",
+        ),
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_build,
+        patch.object(processing_raster, "_warp_raster") as mock_warp,
     ):
-        with patch.object(processing_raster, "_build_gdalwarp_command") as mock_build:
-            with patch.object(processing_raster, "_warp_raster") as mock_warp:
+        mock_warp.side_effect = RuntimeError("Unexpected error")
+        mock_build.return_value = ["gdalwarp", "test"]
 
-                mock_warp.side_effect = RuntimeError("Unexpected error")
-                mock_build.return_value = ["gdalwarp", "test"]
-
-                # Should raise RuntimeError when all processing fails
-                with pytest.raises(RuntimeError, match="All raster processing failed"):
-                    processing_raster.process_raster_to_cog(
-                        output_path=output_path, target_crs=4326
-                    )
+        # Should raise RuntimeError when all processing fails
+        with pytest.raises(RuntimeError, match="All raster processing failed"):
+            processing_raster.process_raster_to_cog(
+                output_path=output_path, target_crs=4326
+            )
 
 
 def test_process_raster_to_cog_cog_not_created(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test error when COG file is not created after processing.
-    """
+) -> None:
+    """Test error when COG file is not created after processing."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -3404,28 +3261,28 @@ def test_process_raster_to_cog_cog_not_created(
     output_path.mkdir()
 
     # Mock the entire chain like the success test
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        return_value="test_raster",
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            return_value="test_raster",
+        ),
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_build,
+        patch.object(processing_raster, "_warp_raster"),
     ):
-        with patch.object(processing_raster, "_build_gdalwarp_command") as mock_build:
-            with patch.object(processing_raster, "_warp_raster"):
 
-                # _warp_raster succeeds but doesn't create the file (no side_effect)
-                mock_build.return_value = ["gdalwarp", "test"]
+        # _warp_raster succeeds but doesn't create the file (no side_effect)
+        mock_build.return_value = ["gdalwarp", "test"]
 
-                with pytest.raises(RuntimeError, match="All raster processing failed"):
-                    processing_raster.process_raster_to_cog(
-                        output_path=output_path, target_crs=4326
-                    )
+        with pytest.raises(RuntimeError, match="All raster processing failed"):
+            processing_raster.process_raster_to_cog(
+                output_path=output_path, target_crs=4326
+            )
 
 
 def test_process_raster_to_cog_backup_cleanup(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test that backup files are cleaned up after successful processing.
-    """
+) -> None:
+    """Test that backup files are cleaned up after successful processing."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -3438,38 +3295,40 @@ def test_process_raster_to_cog_backup_cleanup(
     existing_cog.write_text("existing content")
 
     # Mock the entire chain like the success test
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        return_value="test_raster",
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            return_value="test_raster",
+        ),
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_build,
+        patch.object(processing_raster, "_warp_raster") as mock_warp,
+        patch("time.time", return_value=1234567890),
     ):
-        with patch.object(processing_raster, "_build_gdalwarp_command") as mock_build:
-            with patch.object(processing_raster, "_warp_raster") as mock_warp:
-                with patch("time.time", return_value=1234567890):
 
-                    # Mock warp to create the file
-                    def create_file(warp_cmd, raster_path, output_path):
-                        output_path.touch()
+        # Mock warp to create the file
+        def create_file(
+            warp_cmd: list[str], raster_path: Path, output_path: Path
+        ) -> None:
+            output_path.touch()
 
-                    mock_warp.side_effect = create_file
-                    mock_build.return_value = ["gdalwarp", "test"]
+        mock_warp.side_effect = create_file
+        mock_build.return_value = ["gdalwarp", "test"]
 
-                    processing_raster.process_raster_to_cog(
-                        output_path=output_path,
-                        target_crs=4326,
-                        overwrite_existing=False,
-                    )
+        processing_raster.process_raster_to_cog(
+            output_path=output_path,
+            target_crs=4326,
+            overwrite_existing=False,
+        )
 
-                    # Verify no backup files remain
-                    backup_files = list(output_path.glob("*_old_*"))
-                    assert len(backup_files) == 0
+        # Verify no backup files remain
+        backup_files = list(output_path.glob("*_old_*"))
+        assert len(backup_files) == 0
 
 
 def test_process_raster_to_cog_backup_restore_on_error(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test that backup is restored when processing fails.
-    """
+) -> None:
+    """Test that backup is restored when processing fails."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -3483,42 +3342,39 @@ def test_process_raster_to_cog_backup_restore_on_error(
     existing_cog.write_text(existing_content)
 
     # Mock the entire chain like the success test
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        return_value="test_raster",
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            return_value="test_raster",
+        ),
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_build,
+        patch.object(processing_raster, "_warp_raster") as mock_warp,
+        patch.object(processing_raster, "_restore_backup_file") as mock_restore,
     ):
-        with patch.object(processing_raster, "_build_gdalwarp_command") as mock_build:
-            with patch.object(processing_raster, "_warp_raster") as mock_warp:
-                with patch.object(
-                    processing_raster, "_restore_backup_file"
-                ) as mock_restore:
+        mock_warp.side_effect = RuntimeError("Processing failed")
+        mock_build.return_value = ["gdalwarp", "test"]
 
-                    mock_warp.side_effect = RuntimeError("Processing failed")
-                    mock_build.return_value = ["gdalwarp", "test"]
+        with pytest.raises(RuntimeError):
+            processing_raster.process_raster_to_cog(
+                output_path=output_path,
+                target_crs=4326,
+                overwrite_existing=False,
+            )
 
-                    with pytest.raises(RuntimeError):
-                        processing_raster.process_raster_to_cog(
-                            output_path=output_path,
-                            target_crs=4326,
-                            overwrite_existing=False,
-                        )
-
-                    # Verify restore was called with the COG file itself, not the
-                    # output directory -- unlink() on a directory raises
-                    # IsADirectoryError, which _restore_backup_file swallows, so
-                    # the backup would never actually be restored.
-                    mock_restore.assert_called_once()
-                    restore_target = mock_restore.call_args.args[1]
-                    assert restore_target == existing_cog
-                    assert restore_target.suffix == ".tif"
+        # Verify restore was called with the COG file itself, not the
+        # output directory -- unlink() on a directory raises
+        # IsADirectoryError, which _restore_backup_file swallows, so
+        # the backup would never actually be restored.
+        mock_restore.assert_called_once()
+        restore_target = mock_restore.call_args.args[1]
+        assert restore_target == existing_cog
+        assert restore_target.suffix == ".tif"
 
 
 def test_process_raster_to_cog_name_harmonization(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test that raster names are harmonized for COG output.
-    """
+) -> None:
+    """Test that raster names are harmonized for COG output."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -3527,35 +3383,37 @@ def test_process_raster_to_cog_name_harmonization(
     output_path.mkdir()
 
     # Mock the entire chain like the success test
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        return_value="harmonized_name",
-    ) as mock_harmonize:
-        with patch.object(processing_raster, "_build_gdalwarp_command") as mock_build:
-            with patch.object(processing_raster, "_warp_raster") as mock_warp:
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            return_value="harmonized_name",
+        ) as mock_harmonize,
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_build,
+        patch.object(processing_raster, "_warp_raster") as mock_warp,
+    ):
 
-                # Mock warp to create the file
-                def create_file(warp_cmd, raster_path, output_path):
-                    output_path.touch()
+        # Mock warp to create the file
+        def create_file(
+            warp_cmd: list[str], raster_path: Path, output_path: Path
+        ) -> None:
+            output_path.touch()
 
-                mock_warp.side_effect = create_file
-                mock_build.return_value = ["gdalwarp", "test"]
+        mock_warp.side_effect = create_file
+        mock_build.return_value = ["gdalwarp", "test"]
 
-                result = processing_raster.process_raster_to_cog(
-                    output_path=output_path, target_crs=4326
-                )
+        result = processing_raster.process_raster_to_cog(
+            output_path=output_path, target_crs=4326
+        )
 
-                # Verify harmonize_name was called with the raster stem
-                mock_harmonize.assert_called_once()
-                assert result[0][1].name == "harmonized_name_cog.tif"
+        # Verify harmonize_name was called with the raster stem
+        mock_harmonize.assert_called_once()
+        assert result[0][1].name == "harmonized_name_cog.tif"
 
 
 def test_process_raster_to_cog_default_crs(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test that default CRS is used when target_crs is None.
-    """
+) -> None:
+    """Test that default CRS is used when target_crs is None."""
     config = Config()
     config.GLOBAL_CRS = 3857  # Set default CRS
 
@@ -3567,37 +3425,39 @@ def test_process_raster_to_cog_default_crs(
     output_path.mkdir()
 
     # Mock the entire chain like the success test
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        return_value="test_raster",
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            return_value="test_raster",
+        ),
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_build_cmd,
+        patch.object(processing_raster, "_warp_raster") as mock_warp,
     ):
-        with patch.object(
-            processing_raster, "_build_gdalwarp_command"
-        ) as mock_build_cmd:
-            with patch.object(processing_raster, "_warp_raster") as mock_warp:
 
-                # Mock warp to create the file
-                def create_file(warp_cmd, raster_path, output_path):
-                    output_path.touch()
+        # Mock warp to create the file
+        def create_file(
+            warp_cmd: list[str], raster_path: Path, output_path: Path
+        ) -> None:
+            output_path.touch()
 
-                mock_warp.side_effect = create_file
-                mock_build_cmd.return_value = ["gdalwarp", "test"]
+        mock_warp.side_effect = create_file
+        mock_build_cmd.return_value = ["gdalwarp", "test"]
 
-                processing_raster.process_raster_to_cog(
-                    output_path=output_path,
-                    target_crs=None,  # Should use config.GLOBAL_CRS
-                )
+        processing_raster.process_raster_to_cog(
+            output_path=output_path,
+            target_crs=None,  # Should use config.GLOBAL_CRS
+        )
 
-                # Verify default CRS was used
-                mock_build_cmd.assert_called_once()
-                args, kwargs = mock_build_cmd.call_args
-                assert kwargs["target_crs"] == 3857
+        # Verify default CRS was used
+        mock_build_cmd.assert_called_once()
+        args, kwargs = mock_build_cmd.call_args
+        assert kwargs["target_crs"] == 3857
 
 
-def test_process_raster_to_cog_logging(tmp_raster_valid_fixture: Path, tmp_path: Path):
-    """
-    Test that appropriate log messages are generated.
-    """
+def test_process_raster_to_cog_logging(
+    tmp_raster_valid_fixture: Path, tmp_path: Path
+) -> None:
+    """Test that appropriate log messages are generated."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -3606,41 +3466,39 @@ def test_process_raster_to_cog_logging(tmp_raster_valid_fixture: Path, tmp_path:
     output_path.mkdir()
 
     # Mock the entire chain like the success test
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        return_value="test_raster",
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            return_value="test_raster",
+        ),
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_build,
+        patch.object(processing_raster, "_warp_raster") as mock_warp,
+        patch("gis_pipeline.modules.processing.geoprocessing.logger") as mock_logger,
     ):
-        with patch.object(processing_raster, "_build_gdalwarp_command") as mock_build:
-            with patch.object(processing_raster, "_warp_raster") as mock_warp:
-                with patch(
-                    "gis_pipeline.modules.processing.geoprocessing.logger"
-                ) as mock_logger:
 
-                    # Mock warp to create the file
-                    def create_file(warp_cmd, raster_path, output_path):
-                        output_path.touch()
+        # Mock warp to create the file
+        def create_file(
+            warp_cmd: list[str], raster_path: Path, output_path: Path
+        ) -> None:
+            output_path.touch()
 
-                    mock_warp.side_effect = create_file
-                    mock_build.return_value = ["gdalwarp", "test"]
+        mock_warp.side_effect = create_file
+        mock_build.return_value = ["gdalwarp", "test"]
 
-                    processing_raster.process_raster_to_cog(
-                        output_path=output_path, target_crs=4326
-                    )
+        processing_raster.process_raster_to_cog(
+            output_path=output_path, target_crs=4326
+        )
 
-                    # Verify success was logged
-                    mock_logger.info.assert_called()
-                    log_calls = [
-                        call.args[0] for call in mock_logger.info.call_args_list
-                    ]
-                    assert any("Harmonized raster saved" in msg for msg in log_calls)
+        # Verify success was logged
+        mock_logger.info.assert_called()
+        log_calls = [call.args[0] for call in mock_logger.info.call_args_list]
+        assert "cog_saved" in log_calls
 
 
 def test_process_raster_to_cog_output_directory_structure(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test that COG files are created in the correct output directory.
-    """
+) -> None:
+    """Test that COG files are created in the correct output directory."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -3649,33 +3507,35 @@ def test_process_raster_to_cog_output_directory_structure(
     output_path.mkdir(parents=True)
 
     # Mock the entire chain like the success test
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        return_value="test_raster",
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            return_value="test_raster",
+        ),
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_build,
+        patch.object(processing_raster, "_warp_raster") as mock_warp,
     ):
-        with patch.object(processing_raster, "_build_gdalwarp_command") as mock_build:
-            with patch.object(processing_raster, "_warp_raster") as mock_warp:
 
-                # Mock warp to create the file
-                def create_file(warp_cmd, raster_path, output_path):
-                    output_path.touch()
+        # Mock warp to create the file
+        def create_file(
+            warp_cmd: list[str], raster_path: Path, output_path: Path
+        ) -> None:
+            output_path.touch()
 
-                mock_warp.side_effect = create_file
-                mock_build.return_value = ["gdalwarp", "test"]
+        mock_warp.side_effect = create_file
+        mock_build.return_value = ["gdalwarp", "test"]
 
-                result = processing_raster.process_raster_to_cog(
-                    output_path=output_path, target_crs=4326
-                )
+        result = processing_raster.process_raster_to_cog(
+            output_path=output_path, target_crs=4326
+        )
 
-                # Verify COG was created in correct location
-                assert result[0][1].parent == output_path
-                assert result[0][1].exists()
+        # Verify COG was created in correct location
+        assert result[0][1].parent == output_path
+        assert result[0][1].exists()
 
 
-def test_process_raster_to_cog_special_characters_in_path(tmp_path: Path):
-    """
-    Test processing raster with special characters in path.
-    """
+def test_process_raster_to_cog_special_characters_in_path(tmp_path: Path) -> None:
+    """Test processing raster with special characters in path."""
     # Create raster with special characters in name
     special_raster = tmp_path / "raster with spaces & symbols.tif"
     data = np.ones((1, 10, 10), dtype=np.uint8)
@@ -3702,36 +3562,40 @@ def test_process_raster_to_cog_special_characters_in_path(tmp_path: Path):
     output_path.mkdir()
 
     # Mock the entire chain like the success test
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        return_value="raster_with_spaces_symbols",
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            return_value="raster_with_spaces_symbols",
+        ),
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_build,
+        patch.object(processing_raster, "_warp_raster") as mock_warp,
     ):
-        with patch.object(processing_raster, "_build_gdalwarp_command") as mock_build:
-            with patch.object(processing_raster, "_warp_raster") as mock_warp:
 
-                # Mock warp to create the file
-                def create_file(warp_cmd, raster_path, output_path):
-                    output_path.touch()
+        # Mock warp to create the file
+        def create_file(
+            warp_cmd: list[str], raster_path: Path, output_path: Path
+        ) -> None:
+            output_path.touch()
 
-                mock_warp.side_effect = create_file
-                mock_build.return_value = ["gdalwarp", "test"]
+        mock_warp.side_effect = create_file
+        mock_build.return_value = ["gdalwarp", "test"]
 
-                result = processing_raster.process_raster_to_cog(
-                    output_path=output_path, target_crs=4326
-                )
+        result = processing_raster.process_raster_to_cog(
+            output_path=output_path, target_crs=4326
+        )
 
-                # Verify processing succeeded
-                assert len(result) == 1
-                assert result[0][0] == special_raster
+        # Verify processing succeeded
+        assert len(result) == 1
+        assert result[0][0] == special_raster
 
 
 @pytest.mark.parametrize("target_crs", [3857, 2154, 31370, 2955])
 def test_process_raster_to_cog_various_crs(
     tmp_raster_valid_fixture: Path, tmp_path: Path, target_crs: int
-):
-    """
-    Test processing with various CRS values that differ from the fixture's
-    source CRS (EPSG:4326), so gdalwarp is always exercised. The same-CRS
+) -> None:
+    """Target CRS values that differ from the source CRS all go through gdalwarp.
+
+    The fixture's source CRS is EPSG:4326, so gdalwarp is always exercised. The same-CRS
     (no-op) case is covered separately by
     test_process_raster_to_cog_same_crs_uses_gdal_translate.
     """
@@ -3743,38 +3607,38 @@ def test_process_raster_to_cog_various_crs(
     output_path.mkdir()
 
     # Mock the entire chain like the success test
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        return_value="test_raster",
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            return_value="test_raster",
+        ),
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_build_cmd,
+        patch.object(processing_raster, "_warp_raster") as mock_warp,
     ):
-        with patch.object(
-            processing_raster, "_build_gdalwarp_command"
-        ) as mock_build_cmd:
-            with patch.object(processing_raster, "_warp_raster") as mock_warp:
 
-                # Mock warp to create the file
-                def create_file(warp_cmd, raster_path, output_path):
-                    output_path.touch()
+        # Mock warp to create the file
+        def create_file(
+            warp_cmd: list[str], raster_path: Path, output_path: Path
+        ) -> None:
+            output_path.touch()
 
-                mock_warp.side_effect = create_file
-                mock_build_cmd.return_value = ["gdalwarp", "test"]
+        mock_warp.side_effect = create_file
+        mock_build_cmd.return_value = ["gdalwarp", "test"]
 
-                processing_raster.process_raster_to_cog(
-                    output_path=output_path, target_crs=target_crs
-                )
+        processing_raster.process_raster_to_cog(
+            output_path=output_path, target_crs=target_crs
+        )
 
-                # Verify CRS was passed correctly
-                mock_build_cmd.assert_called_once()
-                args, kwargs = mock_build_cmd.call_args
-                assert kwargs["target_crs"] == target_crs
+        # Verify CRS was passed correctly
+        mock_build_cmd.assert_called_once()
+        args, kwargs = mock_build_cmd.call_args
+        assert kwargs["target_crs"] == target_crs
 
 
 def test_process_raster_to_cog_return_format(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test that return value has correct format.
-    """
+) -> None:
+    """Test that return value has correct format."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -3783,37 +3647,39 @@ def test_process_raster_to_cog_return_format(
     output_path.mkdir()
 
     # Mock the entire chain like the success test
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        return_value="test_raster",
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            return_value="test_raster",
+        ),
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_build,
+        patch.object(processing_raster, "_warp_raster") as mock_warp,
     ):
-        with patch.object(processing_raster, "_build_gdalwarp_command") as mock_build:
-            with patch.object(processing_raster, "_warp_raster") as mock_warp:
 
-                # Mock warp to create the file
-                def create_file(warp_cmd, raster_path, output_path):
-                    output_path.touch()
+        # Mock warp to create the file
+        def create_file(
+            warp_cmd: list[str], raster_path: Path, output_path: Path
+        ) -> None:
+            output_path.touch()
 
-                mock_warp.side_effect = create_file
-                mock_build.return_value = ["gdalwarp", "test"]
+        mock_warp.side_effect = create_file
+        mock_build.return_value = ["gdalwarp", "test"]
 
-                result = processing_raster.process_raster_to_cog(
-                    output_path=output_path, target_crs=4326
-                )
+        result = processing_raster.process_raster_to_cog(
+            output_path=output_path, target_crs=4326
+        )
 
-                # Verify return format
-                assert isinstance(result, list)
-                assert len(result) == 1
-                assert isinstance(result[0], tuple)
-                assert len(result[0]) == 2
-                assert isinstance(result[0][0], Path)  # Original raster path
-                assert isinstance(result[0][1], Path)  # COG file path
+        # Verify return format
+        assert isinstance(result, list)
+        assert len(result) == 1
+        assert isinstance(result[0], tuple)
+        assert len(result[0]) == 2
+        assert isinstance(result[0][0], Path)  # Original raster path
+        assert isinstance(result[0][1], Path)  # COG file path
 
 
-def test_process_raster_to_cog_large_raster(tmp_path: Path):
-    """
-    Test processing with large raster dimensions.
-    """
+def test_process_raster_to_cog_large_raster(tmp_path: Path) -> None:
+    """Test processing with large raster dimensions."""
     # Create large raster
     large_raster = tmp_path / "large.tif"
     width, height = 1000, 1000
@@ -3841,35 +3707,39 @@ def test_process_raster_to_cog_large_raster(tmp_path: Path):
     output_path.mkdir()
 
     # Mock the entire chain like the success test
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        return_value="large",
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            return_value="large",
+        ),
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_build,
+        patch.object(processing_raster, "_warp_raster") as mock_warp,
     ):
-        with patch.object(processing_raster, "_build_gdalwarp_command") as mock_build:
-            with patch.object(processing_raster, "_warp_raster") as mock_warp:
 
-                # Mock warp to create the file
-                def create_file(warp_cmd, raster_path, output_path):
-                    output_path.touch()
+        # Mock warp to create the file
+        def create_file(
+            warp_cmd: list[str], raster_path: Path, output_path: Path
+        ) -> None:
+            output_path.touch()
 
-                mock_warp.side_effect = create_file
-                mock_build.return_value = ["gdalwarp", "test"]
+        mock_warp.side_effect = create_file
+        mock_build.return_value = ["gdalwarp", "test"]
 
-                result = processing_raster.process_raster_to_cog(
-                    output_path=output_path, target_crs=4326
-                )
+        result = processing_raster.process_raster_to_cog(
+            output_path=output_path, target_crs=4326
+        )
 
-                # Verify large raster was processed
-                assert len(result) == 1
-                assert result[0][0] == large_raster
+        # Verify large raster was processed
+        assert len(result) == 1
+        assert result[0][0] == large_raster
 
 
 def test_process_raster_to_cog_same_crs_uses_gdal_translate(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test that a raster already in the target CRS is processed with gdal_translate
-    (no resampling) instead of gdalwarp.
+) -> None:
+    """A raster already in the target CRS goes through gdal_translate, not gdalwarp.
+
+    gdal_translate does no resampling pass.
     """
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
@@ -3878,42 +3748,41 @@ def test_process_raster_to_cog_same_crs_uses_gdal_translate(
     output_path = tmp_path / "output"
     output_path.mkdir()
 
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        return_value="test_raster",
-    ):
-        with patch.object(
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            return_value="test_raster",
+        ),
+        patch.object(
             processing_raster, "_build_gdaltranslate_cog_command"
-        ) as mock_translate:
-            with patch.object(
-                processing_raster, "_build_gdalwarp_command"
-            ) as mock_warp_cmd:
-                with patch.object(processing_raster, "_warp_raster") as mock_warp:
+        ) as mock_translate,
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_warp_cmd,
+        patch.object(processing_raster, "_warp_raster") as mock_warp,
+    ):
 
-                    def create_file(warp_cmd, raster_path, output_path):
-                        output_path.touch()
+        def create_file(
+            warp_cmd: list[str], raster_path: Path, output_path: Path
+        ) -> None:
+            output_path.touch()
 
-                    mock_warp.side_effect = create_file
-                    mock_translate.return_value = ["gdal_translate", "test"]
+        mock_warp.side_effect = create_file
+        mock_translate.return_value = ["gdal_translate", "test"]
 
-                    # Fixture raster is EPSG:4326; requesting the same target CRS
-                    # must skip reprojection entirely.
-                    result = processing_raster.process_raster_to_cog(
-                        output_path=output_path, target_crs=4326
-                    )
+        # Fixture raster is EPSG:4326; requesting the same target CRS
+        # must skip reprojection entirely.
+        result = processing_raster.process_raster_to_cog(
+            output_path=output_path, target_crs=4326
+        )
 
-                    mock_translate.assert_called_once()
-                    mock_warp_cmd.assert_not_called()
-                    assert len(result) == 1
+        mock_translate.assert_called_once()
+        mock_warp_cmd.assert_not_called()
+        assert len(result) == 1
 
 
 def test_process_raster_to_cog_different_crs_uses_gdalwarp(
     tmp_raster_valid_fixture: Path, tmp_path: Path
-):
-    """
-    Test that a raster whose CRS differs from the target CRS is still
-    reprojected with gdalwarp, not gdal_translate.
-    """
+) -> None:
+    """A raster whose CRS differs from the target is reprojected with gdalwarp."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -3921,40 +3790,44 @@ def test_process_raster_to_cog_different_crs_uses_gdalwarp(
     output_path = tmp_path / "output"
     output_path.mkdir()
 
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        return_value="test_raster",
-    ):
-        with patch.object(
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            return_value="test_raster",
+        ),
+        patch.object(
             processing_raster, "_build_gdaltranslate_cog_command"
-        ) as mock_translate:
-            with patch.object(
-                processing_raster, "_build_gdalwarp_command"
-            ) as mock_warp_cmd:
-                with patch.object(processing_raster, "_warp_raster") as mock_warp:
+        ) as mock_translate,
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_warp_cmd,
+        patch.object(processing_raster, "_warp_raster") as mock_warp,
+    ):
 
-                    def create_file(warp_cmd, raster_path, output_path):
-                        output_path.touch()
+        def create_file(
+            warp_cmd: list[str], raster_path: Path, output_path: Path
+        ) -> None:
+            output_path.touch()
 
-                    mock_warp.side_effect = create_file
-                    mock_warp_cmd.return_value = ["gdalwarp", "test"]
+        mock_warp.side_effect = create_file
+        mock_warp_cmd.return_value = ["gdalwarp", "test"]
 
-                    # Fixture raster is EPSG:4326; requesting a different target
-                    # CRS must still go through gdalwarp.
-                    result = processing_raster.process_raster_to_cog(
-                        output_path=output_path, target_crs=3857
-                    )
+        # Fixture raster is EPSG:4326; requesting a different target
+        # CRS must still go through gdalwarp.
+        result = processing_raster.process_raster_to_cog(
+            output_path=output_path, target_crs=3857
+        )
 
-                    mock_warp_cmd.assert_called_once()
-                    mock_translate.assert_not_called()
-                    assert len(result) == 1
+        mock_warp_cmd.assert_called_once()
+        mock_translate.assert_not_called()
+        assert len(result) == 1
 
 
-def test_process_raster_to_cog_siigsol_override_skips_reprojection(tmp_path: Path):
-    """
-    Test that a SIIGSOL raster already in its native CRS (EPSG:32198) uses
-    gdal_translate even though the batch's global target CRS is 4326, because
-    its per-dataset override resolves to a target that matches its source CRS.
+def test_process_raster_to_cog_siigsol_override_skips_reprojection(
+    tmp_path: Path,
+) -> None:
+    """A SIIGSOL raster already in EPSG:32198 uses gdal_translate.
+
+    The batch's global target CRS is 4326, but its per-dataset override resolves
+    to a target that matches its source CRS.
     """
     raster_path = tmp_path / "ph_fr_siigsol.tif"
     data = np.ones((1, 10, 10), dtype=np.float32)
@@ -3977,39 +3850,39 @@ def test_process_raster_to_cog_siigsol_override_skips_reprojection(tmp_path: Pat
     output_path = tmp_path / "output"
     output_path.mkdir()
 
-    with patch(
-        "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
-        return_value="ph_fr_siigsol",
-    ):
-        with patch.object(
+    with (
+        patch(
+            "gis_pipeline.modules.processing.geoprocessing.harmonize_name",
+            return_value="ph_fr_siigsol",
+        ),
+        patch.object(
             processing_raster, "_build_gdaltranslate_cog_command"
-        ) as mock_translate:
-            with patch.object(
-                processing_raster, "_build_gdalwarp_command"
-            ) as mock_warp_cmd:
-                with patch.object(processing_raster, "_warp_raster") as mock_warp:
+        ) as mock_translate,
+        patch.object(processing_raster, "_build_gdalwarp_command") as mock_warp_cmd,
+        patch.object(processing_raster, "_warp_raster") as mock_warp,
+    ):
 
-                    def create_file(warp_cmd, raster_path, output_path):
-                        output_path.touch()
+        def create_file(
+            warp_cmd: list[str], raster_path: Path, output_path: Path
+        ) -> None:
+            output_path.touch()
 
-                    mock_warp.side_effect = create_file
-                    mock_translate.return_value = ["gdal_translate", "test"]
+        mock_warp.side_effect = create_file
+        mock_translate.return_value = ["gdal_translate", "test"]
 
-                    processing_raster.process_raster_to_cog(
-                        output_path=output_path, target_crs=4326
-                    )
+        processing_raster.process_raster_to_cog(
+            output_path=output_path, target_crs=4326
+        )
 
-                    mock_translate.assert_called_once()
-                    mock_warp_cmd.assert_not_called()
+        mock_translate.assert_called_once()
+        mock_warp_cmd.assert_not_called()
 
 
 # ------------------------------------------
 # Test cases for GeoprocessingRaster.close_all_rasters()
 # ------------------------------------------
-def test_close_all_rasters_single_file(tmp_raster_valid_fixture: Path):
-    """
-    Test closing a single opened raster file.
-    """
+def test_close_all_rasters_single_file(tmp_raster_valid_fixture: Path) -> None:
+    """Test closing a single opened raster file."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -4020,25 +3893,23 @@ def test_close_all_rasters_single_file(tmp_raster_valid_fixture: Path):
 
     # Mock the raster's close method to track calls
     mock_raster = processing_raster.rasters[tmp_raster_valid_fixture]
-    with patch.object(mock_raster, "close") as mock_close:
-        with patch(
-            "gis_pipeline.modules.processing.geoprocessing.logger"
-        ) as mock_logger:
+    with (
+        patch.object(mock_raster, "close") as mock_close,
+        patch("gis_pipeline.modules.processing.geoprocessing.logger") as mock_logger,
+    ):
 
-            processing_raster.close_all_rasters()
+        processing_raster.close_all_rasters()
 
-            # Verify close was called once
-            mock_close.assert_called_once()
+        # Verify close was called once
+        mock_close.assert_called_once()
 
-            # Verify appropriate logging
-            mock_logger.debug.assert_called()
-            mock_logger.info.assert_called_with("All raster files have been closed.")
+        # Verify appropriate logging
+        mock_logger.debug.assert_called()
+        mock_logger.info.assert_called_with("rasters_closed")
 
 
-def test_close_all_rasters_multiple_files(tmp_path: Path):
-    """
-    Test closing multiple opened raster files.
-    """
+def test_close_all_rasters_multiple_files(tmp_path: Path) -> None:
+    """Test closing multiple opened raster files."""
     # Create multiple test rasters
     raster1 = tmp_path / "raster1.tif"
     raster2 = tmp_path / "raster2.tif"
@@ -4089,7 +3960,7 @@ def test_close_all_rasters_multiple_files(tmp_path: Path):
             assert mock_logger.debug.call_count == 3
 
             # Verify final info log
-            mock_logger.info.assert_called_with("All raster files have been closed.")
+            mock_logger.info.assert_called_with("rasters_closed")
 
         finally:
             # Stop all mocks
@@ -4097,10 +3968,10 @@ def test_close_all_rasters_multiple_files(tmp_path: Path):
                 mock.stop()
 
 
-def test_close_all_rasters_with_exception_handling(tmp_raster_valid_fixture: Path):
-    """
-    Test close_all_rasters handles exceptions gracefully when closing fails.
-    """
+def test_close_all_rasters_with_exception_handling(
+    tmp_raster_valid_fixture: Path,
+) -> None:
+    """Test close_all_rasters handles exceptions gracefully when closing fails."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -4108,52 +3979,50 @@ def test_close_all_rasters_with_exception_handling(tmp_raster_valid_fixture: Pat
     # Mock the raster's close method to raise an exception
     mock_raster = processing_raster.rasters[tmp_raster_valid_fixture]
 
-    with patch.object(mock_raster, "close", side_effect=Exception("Close failed")):
-        with patch(
-            "gis_pipeline.modules.processing.geoprocessing.logger"
-        ) as mock_logger:
+    with (
+        patch.object(mock_raster, "close", side_effect=Exception("Close failed")),
+        patch("gis_pipeline.modules.processing.geoprocessing.logger") as mock_logger,
+    ):
 
-            # Should not raise exception, but handle it gracefully
-            try:
-                processing_raster.close_all_rasters()
-                # If we reach here, exception was handled (which is expected behavior)
-            except Exception:
-                # If an exception is raised, the method should be improved to handle it
-                pytest.fail("close_all_rasters should handle exceptions gracefully")
+        # Should not raise exception, but handle it gracefully
+        try:
+            processing_raster.close_all_rasters()
+            # If we reach here, exception was handled (which is expected behavior)
+        except Exception:
+            # If an exception is raised, the method should be improved to handle it
+            pytest.fail("close_all_rasters should handle exceptions gracefully")
 
-            # Even with exception, final message should be logged
-            mock_logger.info.assert_called_with("All raster files have been closed.")
+        # Even with exception, final message should be logged
+        mock_logger.info.assert_called_with("rasters_closed")
 
 
-def test_close_all_rasters_idempotent_behavior(tmp_raster_valid_fixture: Path):
-    """
-    Test that calling close_all_rasters multiple times doesn't cause issues.
-    """
+def test_close_all_rasters_idempotent_behavior(tmp_raster_valid_fixture: Path) -> None:
+    """Test that calling close_all_rasters multiple times doesn't cause issues."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
 
     # Mock the raster's close method
     mock_raster = processing_raster.rasters[tmp_raster_valid_fixture]
-    with patch.object(mock_raster, "close") as mock_close:
-        with patch("gis_pipeline.modules.processing.geoprocessing.logger"):
+    with (
+        patch.object(mock_raster, "close") as mock_close,
+        patch("gis_pipeline.modules.processing.geoprocessing.logger"),
+    ):
 
-            # Call close_all_rasters multiple times
-            processing_raster.close_all_rasters()
-            processing_raster.close_all_rasters()
-            processing_raster.close_all_rasters()
+        # Call close_all_rasters multiple times
+        processing_raster.close_all_rasters()
+        processing_raster.close_all_rasters()
+        processing_raster.close_all_rasters()
 
-            # Close should be called multiple times (not idempotent currently)
-            # This test documents current behavior - might want to make it idempotent
-            assert mock_close.call_count == 3
+        # Close should be called multiple times (not idempotent currently)
+        # This test documents current behavior - might want to make it idempotent
+        assert mock_close.call_count == 3
 
 
 def test_close_all_rasters_integration_with_context_manager(
     tmp_raster_valid_fixture: Path,
-):
-    """
-    Test close_all_rasters works correctly when used as cleanup in context-like scenarios.
-    """
+) -> None:
+    """Test close_all_rasters works correctly when used as cleanup in context-like scenarios."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -4163,7 +4032,7 @@ def test_close_all_rasters_integration_with_context_manager(
         assert len(processing_raster.rasters) == 1
 
         # Verify rasters are accessible
-        for raster_path, raster in processing_raster.rasters.items():
+        for raster in processing_raster.rasters.values():
             assert raster.closed is False
             assert raster.count > 0
 
@@ -4176,10 +4045,8 @@ def test_close_all_rasters_integration_with_context_manager(
 @pytest.mark.parametrize("num_rasters", [1, 2, 5, 10])
 def test_close_all_rasters_performance_with_multiple_files(
     tmp_path: Path, num_rasters: int
-):
-    """
-    Test close_all_rasters performance with different numbers of raster files.
-    """
+) -> None:
+    """Test close_all_rasters performance with different numbers of raster files."""
     # Create multiple rasters
     raster_paths = []
     data = np.ones((1, 10, 10), dtype=np.uint8)
@@ -4239,10 +4106,10 @@ def test_close_all_rasters_performance_with_multiple_files(
                 mock.stop()
 
 
-def test_close_all_rasters_memory_cleanup_verification(tmp_raster_valid_fixture: Path):
-    """
-    Test that close_all_rasters properly releases memory resources.
-    """
+def test_close_all_rasters_memory_cleanup_verification(
+    tmp_raster_valid_fixture: Path,
+) -> None:
+    """Test that close_all_rasters properly releases memory resources."""
     processing_raster = GeoprocessingRaster(
         config=Config(), raster_paths=[tmp_raster_valid_fixture]
     )
@@ -4278,7 +4145,7 @@ def _write_cog_fixture(path: Path, values: np.ndarray) -> None:
 
 def test_prepare_cog_metadata_publishes_render_assets(
     tmp_raster_valid_fixture: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     """The COG must be viewable through raster-api, not only downloadable."""
     monkeypatch.setenv("HOST_PROTOCOL", "https")
     monkeypatch.setenv("HOST_URL", "agri-sdss.duckdns.org")
@@ -4312,7 +4179,7 @@ def test_prepare_cog_metadata_publishes_render_assets(
 
 def test_prepare_cog_metadata_skips_rescale_on_a_flat_raster(
     tmp_raster_valid_fixture: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     """A constant band has no usable range; rio-tiler would divide by zero."""
     monkeypatch.setenv("HOST_URL", "agri-sdss.duckdns.org")
 
@@ -4355,7 +4222,7 @@ def _write_multiband_cog(path: Path, band_count: int, dtype: str) -> None:
 
 def test_prepare_cog_metadata_selects_a_band_on_a_multiband_cog(
     tmp_raster_valid_fixture: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     """TiTiler answers 500 on a 6-band COG unless one band is selected."""
     monkeypatch.setenv("HOST_URL", "agri-sdss.duckdns.org")
 
@@ -4379,7 +4246,7 @@ def test_prepare_cog_metadata_selects_a_band_on_a_multiband_cog(
 
 def test_prepare_cog_metadata_leaves_an_rgb_composite_alone(
     tmp_raster_valid_fixture: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     """A 3-band uint8 raster is already an RGB image TiTiler renders as-is."""
     monkeypatch.setenv("HOST_URL", "agri-sdss.duckdns.org")
 
@@ -4402,7 +4269,7 @@ def test_prepare_cog_metadata_leaves_an_rgb_composite_alone(
 
 def test_prepare_cog_metadata_rescale_ignores_unmasked_nan(
     tmp_raster_valid_fixture: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     """The soil COGs carry NaN outside their nodata value; ignore it."""
     monkeypatch.setenv("HOST_URL", "agri-sdss.duckdns.org")
 
@@ -4422,3 +4289,216 @@ def test_prepare_cog_metadata_rescale_ignores_unmasked_nan(
     )
 
     assert "&rescale=2.0,8.0" in metadata["assets"]["preview"]["href"]
+
+
+# ------------------------------------------
+# Pins of the raster-side steps split into helpers
+# ------------------------------------------
+
+
+@pytest.mark.unit
+def test_build_gdalwarp_command_exact_arguments(tmp_raster_valid_fixture: Path) -> None:
+    """The full gdalwarp argument list, in order, for the default profile."""
+    processing_raster = GeoprocessingRaster(
+        config=Config(), raster_paths=[tmp_raster_valid_fixture]
+    )
+
+    command = processing_raster._build_gdalwarp_command(
+        input_raster_path=Path("/in.tif"),
+        output_path=Path("/out.tif"),
+        target_crs=32198,
+        cog_profile="default",
+        reference_nodata=0,
+        additional_options=["-wm", "512"],
+    )
+
+    assert command == [
+        "gdalwarp",
+        "-t_srs",
+        "EPSG:32198",
+        "-r",
+        "bilinear",
+        "-of",
+        "COG",
+        "-overwrite",
+        "-co",
+        "COMPRESS=DEFLATE",
+        "-co",
+        "NUM_THREADS=ALL_CPUS",
+        "-co",
+        "BIGTIFF=YES",
+        "-co",
+        "OVERVIEWS=AUTO",
+        "-multi",
+        "-dstnodata",
+        "0",
+        "-wm",
+        "512",
+        "/in.tif",
+        "/out.tif",
+    ]
+
+
+@pytest.mark.unit
+def test_build_gdaltranslate_cog_command_exact_arguments(
+    tmp_raster_valid_fixture: Path,
+) -> None:
+    """The full gdal_translate argument list, in order, for the high_quality profile."""
+    processing_raster = GeoprocessingRaster(
+        config=Config(), raster_paths=[tmp_raster_valid_fixture]
+    )
+
+    command = processing_raster._build_gdaltranslate_cog_command(
+        input_raster_path=Path("/in.tif"),
+        output_path=Path("/out.tif"),
+        cog_profile="high_quality",
+        reference_nodata=-9999.0,
+    )
+
+    assert command == [
+        "gdal_translate",
+        "-of",
+        "COG",
+        "-co",
+        "COMPRESS=DEFLATE",
+        "-co",
+        "NUM_THREADS=ALL_CPUS",
+        "-co",
+        "BIGTIFF=YES",
+        "-co",
+        "OVERVIEWS=AUTO",
+        "-co",
+        "BLOCKSIZE=512",
+        "-co",
+        "PREDICTOR=2",
+        "-a_nodata",
+        "-9999.0",
+        "/in.tif",
+        "/out.tif",
+    ]
+
+
+def _write_projected_cog(cog_file: Path) -> None:
+    """Write a constant 10x10 float32 raster in EPSG:32198."""
+    with rasterio.open(
+        cog_file,
+        "w",
+        driver="GTiff",
+        height=10,
+        width=10,
+        count=1,
+        dtype="float32",
+        crs="EPSG:32198",
+        transform=from_origin(-200000, 300000, 10000, 10000),
+        nodata=-9999.0,
+    ) as dst:
+        dst.write(np.ones((1, 10, 10), dtype=np.float32))
+
+
+@pytest.mark.unit
+def test_prepare_cog_metadata_for_stac_whole_dict(
+    tmp_raster_valid_fixture: Path, tmp_path: Path
+) -> None:
+    """The whole metadata dict of a projected COG, built from its own parts."""
+    processing_raster = GeoprocessingRaster(
+        config=Config(), raster_paths=[tmp_raster_valid_fixture]
+    )
+    cog_file = tmp_path / "zz_pin_cog.tif"
+    _write_projected_cog(cog_file)
+    left, bottom, right, top = transform_bounds(
+        "EPSG:32198", "EPSG:4326", -200000, 200000, -100000, 300000
+    )
+    dt_val = processing_raster.raster_metadata[tmp_raster_valid_fixture]["datetime"]
+    dt_val = dt_val.isoformat() if hasattr(dt_val, "isoformat") else dt_val
+
+    metadata = processing_raster.prepare_cog_metadata_for_stac(
+        original_raster_path=tmp_raster_valid_fixture, cog_file_path=cog_file
+    )
+
+    assert metadata == {
+        "id": "zz_pin_cog",
+        "geometry": {
+            "type": "Polygon",
+            "coordinates": [
+                [
+                    [left, bottom],
+                    [right, bottom],
+                    [right, top],
+                    [left, top],
+                    [left, bottom],
+                ]
+            ],
+        },
+        "bbox": [left, bottom, right, top],
+        "datetime": dt_val,
+        "properties": {
+            "datetime": dt_val,
+            "proj:code": "EPSG:32198",
+            "proj:shape": [10, 10],
+            "proj:transform": [-200000.0, 10000.0, 0.0, 300000.0, 0.0, -10000.0],
+            "source": "cog_processing",
+        },
+        "assets": {
+            "cog": {
+                "href": public_cog_url(cog_file),
+                "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+                "roles": ["data"],
+                "title": "zz_pin_cog.tif",
+                "bands": [
+                    {
+                        "name": "b1",
+                        "data_type": "float32",
+                        "raster:spatial_resolution": 10000.0,
+                        "nodata": -9999.0,
+                    }
+                ],
+            },
+            "preview": {
+                "href": public_preview_url(cog_file, rescale=None, bidx=None),
+                "type": "image/png",
+                "roles": ["overview"],
+                "title": "PNG preview",
+            },
+            "tilejson": {
+                "href": public_tilejson_url(cog_file, rescale=None, bidx=None),
+                "type": "application/json",
+                "roles": ["tiles"],
+                "title": "TileJSON (XYZ tiles)",
+            },
+        },
+        "stac_extensions": [
+            "https://stac-extensions.github.io/raster/v2.0.0/schema.json",
+            "https://stac-extensions.github.io/projection/v2.0.0/schema.json",
+        ],
+        "file_url": str(cog_file.absolute()),
+        "href": public_cog_url(cog_file),
+    }
+
+
+@pytest.mark.mocked
+def test_prepare_cog_metadata_for_stac_transform_falls_back_to_affine(
+    tmp_raster_valid_fixture: Path, tmp_path: Path
+) -> None:
+    """When to_gdal() fails, proj:transform is the affine's own coefficients."""
+    processing_raster = GeoprocessingRaster(
+        config=Config(), raster_paths=[tmp_raster_valid_fixture]
+    )
+    cog_file = tmp_path / "zz_pin_cog.tif"
+    _write_projected_cog(cog_file)
+
+    with patch("affine.Affine.to_gdal", side_effect=RuntimeError("no gdal order")):
+        metadata = processing_raster.prepare_cog_metadata_for_stac(
+            original_raster_path=tmp_raster_valid_fixture, cog_file_path=cog_file
+        )
+
+    assert metadata["properties"]["proj:transform"] == [
+        10000.0,
+        0.0,
+        -200000.0,
+        0.0,
+        -10000.0,
+        300000.0,
+        0.0,
+        0.0,
+        1.0,
+    ]

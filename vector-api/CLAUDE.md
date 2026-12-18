@@ -35,6 +35,9 @@ make test-vector-api      # Rebuilds the image, runs mypy on src/, then the suit
 
 # Single test — test/ is bind-mounted, so no rebuild needed for test edits
 docker compose run --rm vector-api pytest vector_api/test/test_parquet_endpoints.py -v
+# Same, without the entrypoint's 120 s database wait, for tests that need no database
+docker compose run --rm --no-deps --entrypoint "" vector-api \
+  pytest vector_api/test/test_parquet_endpoints.py -v
 
 # Apply a src/ change to the running stack (src/ is baked into the image)
 docker compose up -d --build vector-api
@@ -277,6 +280,9 @@ The `materialize.py` copy and the `/invalidate` route are
   error. Fix a type error by narrowing (a `None` check, an annotation); add a `#
   type: ignore[<code>]` only for a wrong third-party stub. `test/` is not
   type-checked.
+- Run a live `/parquet` response capture in its own container on
+  `eoapi-network` (for example `python:3.13-slim`), instead of inside
+  vector-api: it would share the service's 1 GiB cgroup and OOM-kill it.
 - New utility endpoints need tests for the normal result, the empty result, a
   missing geometry (422) and a database error (500). Follow
   `test_pedo_properties_router.py`.
