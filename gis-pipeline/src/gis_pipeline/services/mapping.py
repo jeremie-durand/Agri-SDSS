@@ -209,7 +209,7 @@ class SqlAlchemyTypeConfig:
         for key, value in kwargs.items():
             setattr(self, key, value)
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, object]:
         """Convert to dictionary representation."""
         return {
             "postgres_type": self.postgres_type,
