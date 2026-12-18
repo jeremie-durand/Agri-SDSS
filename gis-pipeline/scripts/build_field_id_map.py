@@ -81,12 +81,16 @@ def _match_key(
     return list(zip(df[n], df[m].round(6), df[sd].round(6), df.types))
 
 
-def match_field_ids(gee: pd.DataFrame, stats: pd.DataFrame) -> pd.DataFrame:
-    """Pair each GEE FIELD_ID with one gid.
+def _match_candidates(gee: pd.DataFrame, stats: pd.DataFrame) -> pd.DataFrame:
+    """Return every (FIELD_ID, gid) pair whose match keys are equal.
 
-    Unique key matches come first. An ambiguous FIELD_ID takes the candidate
-    whose offset equals a neighbouring block offset, otherwise the only
-    candidate still free. Repeats until every FIELD_ID is resolved.
+    Args:
+        gee: GEE export rows (FIELD_ID, sampleCount, mean_SOM, stdDev_SOM,
+            soilTypes).
+        stats: Replayed per-gid statistics (gid, n, m, sd, types).
+
+    Returns:
+        One row per (FIELD_ID, gid) candidate pair, with the shared key.
     """
     gee = gee.copy()
     gee["types"] = (
@@ -99,45 +103,105 @@ def match_field_ids(gee: pd.DataFrame, stats: pd.DataFrame) -> pd.DataFrame:
     gee["key"] = _match_key(gee, "sampleCount", "mean_SOM", "stdDev_SOM")
     candidates = gee[["FIELD_ID", "key"]].merge(stats[["gid", "key"]], on="key")
     assert candidates.FIELD_ID.nunique() == EXPECTED_FIELDS
+    return candidates
 
+
+def _split_unique_matches(
+    candidates: pd.DataFrame,
+) -> tuple[pd.DataFrame, dict[int, list[int]]]:
+    """Split candidates into unique matches and ambiguous FIELD_ID -> gids.
+
+    Args:
+        candidates: The (FIELD_ID, gid) pairs from `_match_candidates`.
+
+    Returns:
+        The unique matches (FIELD_ID, gid, method="unique"), and each
+        ambiguous FIELD_ID mapped to its candidate gids.
+    """
     counts = candidates.groupby("FIELD_ID").gid.transform("size")
     mapping = candidates[counts == 1][["FIELD_ID", "gid"]].assign(method="unique")
-    unique = mapping.set_index("FIELD_ID").gid
-    offsets = (unique.index - unique).sort_index()
-
     ambiguous = {
         fid: list(group.gid)
         for fid, group in candidates[counts > 1].groupby("FIELD_ID")
     }
+    return mapping, ambiguous
+
+
+def _pick_gid(
+    fid: int, gids: list[int], offsets: pd.Series, used: set[int]
+) -> tuple[int, str] | None:
+    """Return the gid and method resolving one ambiguous FIELD_ID, if any.
+
+    Args:
+        fid: The ambiguous FIELD_ID.
+        gids: Its candidate gids.
+        offsets: FIELD_ID - gid of every unique match, indexed by FIELD_ID.
+        used: Gids already taken by a resolved FIELD_ID.
+
+    Returns:
+        The gid with "block_offset" or "elimination", or None when this pass
+        cannot resolve it yet.
+    """
+    free = [g for g in gids if g not in used]
+    lower = offsets[offsets.index < fid]
+    upper = offsets[offsets.index > fid]
+    near = {
+        lower.iloc[-1] if len(lower) else None,
+        upper.iloc[0] if len(upper) else None,
+    }
+    pick = [g for g in free if fid - g in near]
+    if len(pick) == 1:
+        return pick[0], "block_offset"
+    if len(free) == 1:
+        return free[0], "elimination"
+    return None
+
+
+def _resolve_ambiguous(
+    ambiguous: dict[int, list[int]], unique: pd.Series
+) -> list[tuple[int, int, str]]:
+    """Resolve ambiguous FIELD_IDs in passes until none is left.
+
+    Args:
+        ambiguous: Each ambiguous FIELD_ID mapped to its candidate gids.
+        unique: The gid of every unique match, indexed by FIELD_ID.
+
+    Returns:
+        One (FIELD_ID, gid, method) row per resolved FIELD_ID.
+    """
+    offsets = (unique.index - unique).sort_index()
     used = set(unique)
+    ambiguous = dict(ambiguous)
     rows: list[tuple[int, int, str]] = []
     while ambiguous:
         progress = False
         for fid, gids in list(ambiguous.items()):
-            free = [g for g in gids if g not in used]
-            lower = offsets[offsets.index < fid]
-            upper = offsets[offsets.index > fid]
-            near = {
-                lower.iloc[-1] if len(lower) else None,
-                upper.iloc[0] if len(upper) else None,
-            }
-            pick = [g for g in free if fid - g in near]
-            if len(pick) == 1:
-                rows.append((fid, pick[0], "block_offset"))
-            elif len(free) == 1:
-                rows.append((fid, free[0], "elimination"))
-            else:
+            picked = _pick_gid(fid, gids, offsets, used)
+            if picked is None:
                 continue
-            used.add(rows[-1][1])
+            rows.append((fid, *picked))
+            used.add(picked[0])
             del ambiguous[fid]
             progress = True
         assert progress, ambiguous
+    return rows
 
+
+def match_field_ids(gee: pd.DataFrame, stats: pd.DataFrame) -> pd.DataFrame:
+    """Pair each GEE FIELD_ID with one gid.
+
+    Unique key matches come first. An ambiguous FIELD_ID takes the candidate
+    whose offset equals a neighbouring block offset, otherwise the only
+    candidate still free. Repeats until every FIELD_ID is resolved.
+    """
+    mapping, ambiguous = _split_unique_matches(_match_candidates(gee, stats))
+    rows = _resolve_ambiguous(ambiguous, mapping.set_index("FIELD_ID").gid)
     mapping = pd.concat(
         [mapping, pd.DataFrame(rows, columns=["FIELD_ID", "gid", "method"])]
     )
     mapping["FIELD_ID"] = mapping.FIELD_ID.astype(int)
-    assert mapping.FIELD_ID.is_unique and mapping.gid.is_unique
+    assert mapping.FIELD_ID.is_unique
+    assert mapping.gid.is_unique
     assert len(mapping) == EXPECTED_FIELDS
     return (
         mapping.merge(stats[["gid", "n"]], on="gid")
