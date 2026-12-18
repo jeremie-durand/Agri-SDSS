@@ -11,7 +11,13 @@ import pandas as pd
 import pytest
 import structlog
 from gis_pipeline import main as main_module
-from gis_pipeline.main import process_vector_pipeline
+from gis_pipeline.core.config import Config
+from gis_pipeline.core.exceptions import RasterProcessingError
+from gis_pipeline.main import (
+    parse_args,
+    process_raster_pipeline,
+    process_vector_pipeline,
+)
 from gis_pipeline.modules.processing.geoprocessing import GeoprocessingVector
 from shapely.geometry import Point
 from structlog.testing import capture_logs
@@ -24,20 +30,15 @@ ROOT_LEVEL_AT_IMPORT: int = logging.getLogger().level
 
 
 @pytest.mark.unit
-def test_parse_args_return_parser_true_gives_argumentparser():
+def test_parse_args_return_parser_true_gives_argumentparser() -> None:
     """parse_args(return_parser=True) must return an ArgumentParser, not a Namespace."""
-    from gis_pipeline.main import parse_args
-
     result = parse_args(return_parser=True)
     assert isinstance(result, argparse.ArgumentParser)
 
 
 @pytest.mark.unit
-def test_parse_args_defaults_match_config():
+def test_parse_args_defaults_match_config() -> None:
     """Default argument values must match Config class constants."""
-    from gis_pipeline.core.config import Config
-    from gis_pipeline.main import parse_args
-
     parser = parse_args(return_parser=True)
     args = parser.parse_args([])
 
@@ -47,10 +48,8 @@ def test_parse_args_defaults_match_config():
 
 
 @pytest.mark.unit
-def test_parse_args_custom_crs():
+def test_parse_args_custom_crs() -> None:
     """--crs flag must override the default CRS value."""
-    from gis_pipeline.main import parse_args
-
     parser = parse_args(return_parser=True)
     args = parser.parse_args(["--crs", "32198"])
 
@@ -58,10 +57,8 @@ def test_parse_args_custom_crs():
 
 
 @pytest.mark.unit
-def test_parse_args_custom_collection():
+def test_parse_args_custom_collection() -> None:
     """--collection flag must set the collection ID."""
-    from gis_pipeline.main import parse_args
-
     parser = parse_args(return_parser=True)
     args = parser.parse_args(["--collection", "my-dataset-2024"])
 
@@ -73,7 +70,8 @@ def test_parse_args_custom_collection():
 # ------------------------------------------
 
 
-def _make_report():
+def _make_report() -> dict[str, dict[str, int]]:
+    """Return a zeroed report_data dict for both pipelines."""
     return {
         "vector_data": {
             "processed": 0,
@@ -85,15 +83,14 @@ def _make_report():
     }
 
 
-def _make_args(crs=4326, collection="test-collection"):
+def _make_args(crs: int = 4326, collection: str = "test-collection") -> SimpleNamespace:
+    """Return a CLI args stand-in with crs and collection."""
     return SimpleNamespace(crs=crs, collection=collection)
 
 
 @pytest.mark.unit
-def test_process_vector_pipeline_empty_list_increments_skipped():
+def test_process_vector_pipeline_empty_list_increments_skipped() -> None:
     """An empty vector file list must increment the skipped counter and return early."""
-    from gis_pipeline.main import process_vector_pipeline
-
     report_data = _make_report()
     with capture_logs() as logs:
         process_vector_pipeline([], _make_args(), report_data)
@@ -106,10 +103,8 @@ def test_process_vector_pipeline_empty_list_increments_skipped():
 
 
 @pytest.mark.unit
-def test_process_vector_pipeline_empty_list_does_not_call_geoprocessing():
+def test_process_vector_pipeline_empty_list_does_not_call_geoprocessing() -> None:
     """An empty vector file list must not invoke geoprocessing functions."""
-    from gis_pipeline.main import process_vector_pipeline
-
     report_data = _make_report()
     with patch(
         "gis_pipeline.modules.processing.geoprocessing.geoprocessing_vector_data"
@@ -119,12 +114,8 @@ def test_process_vector_pipeline_empty_list_does_not_call_geoprocessing():
 
 
 @pytest.mark.unit
-def test_process_vector_pipeline_calls_geoprocessing_vector_data():
+def test_process_vector_pipeline_calls_geoprocessing_vector_data() -> None:
     """With spatial vector files, geoprocessing_vector_data must be called."""
-    import geopandas as gpd
-    from gis_pipeline.main import process_vector_pipeline
-    from shapely.geometry import Point
-
     report_data = _make_report()
     fake_files = [Path("/data/input/parcels.geojson")]
     minimal_gdf = gpd.GeoDataFrame(
@@ -160,7 +151,7 @@ def test_process_vector_pipeline_calls_geoprocessing_vector_data():
 
 
 @pytest.mark.unit
-def test_process_vector_pipeline_skips_esri_network_tables():
+def test_process_vector_pipeline_skips_esri_network_tables() -> None:
     """Geometric-network tables of a .gdb are neither ingested nor counted."""
     report_data = _make_report()
     gdb_file = Path("/data/input/GRHQ_03AJ.gdb")
@@ -206,10 +197,8 @@ def test_process_vector_pipeline_skips_esri_network_tables():
 
 
 @pytest.mark.unit
-def test_process_vector_pipeline_gis_error_increments_errors():
+def test_process_vector_pipeline_gis_error_increments_errors() -> None:
     """An error during vector layer reading must increment errors, not raise."""
-    from gis_pipeline.main import process_vector_pipeline
-
     report_data = _make_report()
     fake_files = [Path("/data/input/bad.geojson")]
 
@@ -239,11 +228,8 @@ def test_process_vector_pipeline_gis_error_increments_errors():
 
 
 @pytest.mark.unit
-def test_process_vector_pipeline_non_spatial_csv_increments_counter():
+def test_process_vector_pipeline_non_spatial_csv_increments_counter() -> None:
     """When detect_non_spatial_csv returns files, non_spatial_csv counter increments."""
-    import pandas as pd
-    from gis_pipeline.main import process_vector_pipeline
-
     report_data = _make_report()
     fake_csv = [Path("/data/input/nonspatial.csv")]
 
@@ -277,10 +263,8 @@ def test_process_vector_pipeline_non_spatial_csv_increments_counter():
 
 
 @pytest.mark.unit
-def test_process_raster_pipeline_empty_list_increments_skipped():
+def test_process_raster_pipeline_empty_list_increments_skipped() -> None:
     """An empty raster file list must increment the skipped counter."""
-    from gis_pipeline.main import process_raster_pipeline
-
     report_data = _make_report()
     with capture_logs() as logs:
         process_raster_pipeline([], _make_args(), report_data)
@@ -293,10 +277,8 @@ def test_process_raster_pipeline_empty_list_increments_skipped():
 
 
 @pytest.mark.unit
-def test_process_raster_pipeline_calls_geoprocessing_raster_data():
+def test_process_raster_pipeline_calls_geoprocessing_raster_data() -> None:
     """With raster files, geoprocessing_raster_data must be called."""
-    from gis_pipeline.main import process_raster_pipeline
-
     report_data = _make_report()
     fake_files = [Path("/data/input/dem.tif"), Path("/data/input/ndvi.tif")]
 
@@ -310,11 +292,8 @@ def test_process_raster_pipeline_calls_geoprocessing_raster_data():
 
 
 @pytest.mark.unit
-def test_process_raster_pipeline_gis_error_increments_errors():
+def test_process_raster_pipeline_gis_error_increments_errors() -> None:
     """RasterProcessingError during raster processing must increment errors, not raise."""
-    from gis_pipeline.core.exceptions import RasterProcessingError
-    from gis_pipeline.main import process_raster_pipeline
-
     report_data = _make_report()
     fake_files = [Path("/data/input/bad.tif")]
 
@@ -344,9 +323,11 @@ def test_process_raster_pipeline_gis_error_increments_errors():
 def test_main_exits_non_zero_when_a_pipeline_reports_errors(
     pipeline: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """main() exits with code 1 when either pipeline counts an error."""
     monkeypatch.setattr(main_module, "logger", main_module.logger)
 
-    def add_error(*, report_data, **_):
+    def add_error(*, report_data: dict[str, dict[str, int]], **_: object) -> None:
+        """Count one error for the parametrized pipeline."""
         report_data[pipeline]["errors"] += 1
 
     with (
@@ -367,6 +348,7 @@ def test_main_exits_non_zero_when_a_pipeline_reports_errors(
 @pytest.mark.unit
 @pytest.mark.usefixtures("restore_logging_state")
 def test_main_returns_normally_without_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    """main() returns without SystemExit when no pipeline counts an error."""
     monkeypatch.setattr(main_module, "logger", main_module.logger)
 
     with (
