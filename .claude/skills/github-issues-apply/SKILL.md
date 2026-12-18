@@ -96,16 +96,20 @@ Every other group is implemented in this conversation.
 Run the `agri-reviewer` subagent on the uncommitted changes with
 `model: "opus"` and `effort: "high"`. Tell it which task group the diff
 implements and give it the paths of `proposal.md` and `tasks.md`, which are
-gitignored and so absent from the diff. Before the first review, save the
-reviewed diff with `git diff HEAD > <scratchpad>/review-<group>.diff`.
+gitignored and so absent from the diff. List the checks 2.2 ran and their
+results (the tests with their counts, `pre-commit`, and every lint or scan
+the group names), so the reviewer spends its pass on what those tools cannot
+see instead of repeating them. Before the first review, save the reviewed diff
+with `git diff HEAD > <scratchpad>/review-<group>.diff`.
 
 - Fix every `blocking` finding, and every `should-fix` finding about the code of
   this group. After fixing a `blocking` or `should-fix` finding, repeat 2.2
   and run the reviewer again.
-- Every review after the first covers the delta only: brief the reviewer with the
-  previous review's findings and the diff of what changed since that review
+- Every review after the first is a delta review: say so in the brief, give
+  the previous review's findings and the diff of what changed since that review
   (compare the saved diff with the current `git diff HEAD`), and ask it to check
-  each fix and the code around it instead of the whole group. Save the new diff
+  each fix and the code around it instead of the whole group. The reviewer then
+  reads a guide only when the delta touches one of its rules. Save the new diff
   for the next review.
 - The group passes when a review has no `blocking` finding and, after it, you
   changed only Markdown documentation or fixed only `nit` findings.
