@@ -93,6 +93,9 @@ overrides/backend/           Copied to /app (upstream container-app/ root)
   tools/                     Pure helpers (region bbox, land-use, SOM wrapper)
 overrides/frontend/nginx.conf  Replaces upstream nginx.conf
 test/                        Copied to /app/chatbot/test in the test image
+constraints-chatbot.txt      opentelemetry 1.45.3 pins against the fastapi telemetry
+                             TypeError on 1.46; drop it in the CHATBOT_VERSION bump
+                             whose upstream tag pins it itself
 ```
 
 ## Backend Behaviour
