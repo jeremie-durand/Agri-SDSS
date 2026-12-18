@@ -1,7 +1,11 @@
+"""Unit tests for modules/io_tools/input_data.py: discovery, CSV reads, GPKG FKs."""
+
 import sqlite3
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from typing import Self
+from unittest.mock import MagicMock, patch
 
 import geopandas as gpd
 import pandas as pd
@@ -23,7 +27,7 @@ from structlog.testing import capture_logs
 # Fixtures
 # ------------------------------------------
 @pytest.fixture
-def temp_directory_structure(tmp_path):
+def temp_directory_structure(tmp_path: Path) -> Path:
     """Create a temporary directory structure with test files."""
     # Create subdirectories
     raster_dir = tmp_path / "rasters"
@@ -64,7 +68,7 @@ def temp_directory_structure(tmp_path):
 # ------------------------------------------
 # Test cases for discover_geodata()
 # ------------------------------------------
-def test_discover_geodata_empty_directory(tmp_path):
+def test_discover_geodata_empty_directory(tmp_path: Path) -> None:
     """Test discover_geodata with empty directory."""
     empty_dir = tmp_path / "empty"
     empty_dir.mkdir()
@@ -96,7 +100,7 @@ def test_discover_geodata_logs_counts(tmp_path: Path) -> None:
     ]
 
 
-def test_discover_geodata_only_raster_files(tmp_path):
+def test_discover_geodata_only_raster_files(tmp_path: Path) -> None:
     """Test discover_geodata with only raster files."""
     raster_dir = tmp_path / "rasters"
     raster_dir.mkdir()
@@ -112,7 +116,7 @@ def test_discover_geodata_only_raster_files(tmp_path):
     assert raster1 in result["rasters"]
 
 
-def test_discover_geodata_only_vector_files(tmp_path):
+def test_discover_geodata_only_vector_files(tmp_path: Path) -> None:
     """Test discover_geodata with only vector files."""
     vector_dir = tmp_path / "vectors"
     vector_dir.mkdir()
@@ -134,7 +138,7 @@ def test_discover_geodata_only_vector_files(tmp_path):
     assert vector3 in result["vectors"]
 
 
-def test_discover_geodata_mixed_files(tmp_path):
+def test_discover_geodata_mixed_files(tmp_path: Path) -> None:
     """Test discover_geodata with mixed raster and vector files."""
     mixed_dir = tmp_path / "mixed"
     mixed_dir.mkdir()
@@ -158,7 +162,7 @@ def test_discover_geodata_mixed_files(tmp_path):
     assert unsupported not in result["vectors"]
 
 
-def test_discover_geodata_recursive_search(tmp_path):
+def test_discover_geodata_recursive_search(tmp_path: Path) -> None:
     """Test discover_geodata recursive search in nested directories."""
     # Create nested structure
     root_dir = tmp_path / "root"
@@ -187,7 +191,7 @@ def test_discover_geodata_recursive_search(tmp_path):
     assert level1_vector in result["vectors"]
 
 
-def test_discover_geodata_case_insensitive_extensions(tmp_path):
+def test_discover_geodata_case_insensitive_extensions(tmp_path: Path) -> None:
     """Test discover_geodata handles case-insensitive file extensions."""
     test_dir = tmp_path / "case_test"
     test_dir.mkdir()
@@ -217,7 +221,7 @@ def test_discover_geodata_case_insensitive_extensions(tmp_path):
         assert file in result["vectors"]
 
 
-def test_discover_geodata_ignores_directories(tmp_path):
+def test_discover_geodata_ignores_directories(tmp_path: Path) -> None:
     """Test discover_geodata ignores directories even if they have supported extensions."""
     test_dir = tmp_path / "test"
     test_dir.mkdir()
@@ -235,7 +239,7 @@ def test_discover_geodata_ignores_directories(tmp_path):
     assert fake_raster_dir not in result["rasters"]
 
 
-def test_discover_geodata_nonexistent_directory():
+def test_discover_geodata_nonexistent_directory() -> None:
     """Test discover_geodata with non-existent directory."""
     non_existent = Path("/non/existent/path")
 
@@ -243,7 +247,9 @@ def test_discover_geodata_nonexistent_directory():
     assert result == {"rasters": [], "vectors": []}
 
 
-def test_discover_geodata_comprehensive_structure(temp_directory_structure):
+def test_discover_geodata_comprehensive_structure(
+    temp_directory_structure: Path,
+) -> None:
     """Test discover_geodata with comprehensive directory structure."""
     result = discover_geodata(input_path=temp_directory_structure)
 
@@ -271,7 +277,7 @@ def test_discover_geodata_comprehensive_structure(temp_directory_structure):
     assert "unsupported.txt" not in raster_files  # Unsupported format
 
 
-def test_discover_geodata_performance_with_many_files(tmp_path):
+def test_discover_geodata_performance_with_many_files(tmp_path: Path) -> None:
     """Test discover_geodata performance with large number of files."""
     test_dir = tmp_path / "performance"
     test_dir.mkdir()
@@ -289,7 +295,7 @@ def test_discover_geodata_performance_with_many_files(tmp_path):
     assert len(result["vectors"]) == 50
 
 
-def test_discover_geodata_edge_case_extensions(tmp_path):
+def test_discover_geodata_edge_case_extensions(tmp_path: Path) -> None:
     """Test discover_geodata with edge case extensions."""
     test_dir = tmp_path / "edge_cases"
     test_dir.mkdir()
@@ -326,7 +332,7 @@ def test_discover_geodata_edge_case_extensions(tmp_path):
 # ------------------------------------------
 # Test cases for read_csv_file()
 # ------------------------------------------
-def test_read_csv_file_utf8_default(tmp_path):
+def test_read_csv_file_utf8_default(tmp_path: Path) -> None:
     """Reads a simple UTF-8 encoded CSV with default settings."""
     csv_file = tmp_path / "utf8.csv"
     csv_file.write_text("colA,colB\n1,2\nx,y", encoding="utf-8")
@@ -334,10 +340,11 @@ def test_read_csv_file_utf8_default(tmp_path):
     df = read_csv_file(csv_file)
 
     assert df.shape == (2, 2)
-    assert "colA" in df.columns and "colB" in df.columns
+    assert "colA" in df.columns
+    assert "colB" in df.columns
 
 
-def test_read_csv_file_latin1_fallback_and_semicolon_sep(tmp_path):
+def test_read_csv_file_latin1_fallback_and_semicolon_sep(tmp_path: Path) -> None:
     """Ensures fallback to latin1 when utf-8 fails and semicolon separator is detected."""
     csv_file = tmp_path / "latin1_semicolon.csv"
     # bytes that are valid latin1 but invalid utf-8 for the é character
@@ -351,7 +358,7 @@ def test_read_csv_file_latin1_fallback_and_semicolon_sep(tmp_path):
     assert df.iloc[0]["col2"] == "café"
 
 
-def test_read_csv_file_accepts_read_csv_kwargs(tmp_path):
+def test_read_csv_file_accepts_read_csv_kwargs(tmp_path: Path) -> None:
     """Passes additional kwargs to pandas.read_csv (header/names)."""
     csv_file = tmp_path / "no_header.csv"
     csv_file.write_text("a;bb\nc;d", encoding="utf-8")
@@ -362,26 +369,28 @@ def test_read_csv_file_accepts_read_csv_kwargs(tmp_path):
     assert df.shape == (2, 2)
 
 
-def test_read_csv_file_no_encodings_provided_raises_value_error(tmp_path):
+def test_read_csv_file_no_encodings_provided_raises_value_error(tmp_path: Path) -> None:
     """If encodings list is empty the function should raise ValueError."""
     csv_file = tmp_path / "some.csv"
     csv_file.write_text("col1,col2\n1,2", encoding="utf-8")
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="No encodings provided"):
         read_csv_file(csv_file, encodings=[])
 
 
-def test_read_csv_file_propagates_last_exception_when_all_fail(tmp_path):
+def test_read_csv_file_propagates_last_exception_when_all_fail(tmp_path: Path) -> None:
     """If pandas.read_csv raises for all attempts, the last exception is propagated."""
     csv_file = tmp_path / "bad.csv"
     csv_file.write_text("not,a,csv", encoding="utf-8")
 
-    with patch(
-        "gis_pipeline.modules.io_tools.input_data.pd.read_csv",
-        side_effect=RuntimeError("read failure"),
+    with (
+        patch(
+            "gis_pipeline.modules.io_tools.input_data.pd.read_csv",
+            side_effect=RuntimeError("read failure"),
+        ),
+        pytest.raises(RuntimeError, match="read failure"),
     ):
-        with pytest.raises(RuntimeError, match="read failure"):
-            read_csv_file(csv_file, encodings=["utf-8", "latin1"])
+        read_csv_file(csv_file, encodings=["utf-8", "latin1"])
 
 
 @pytest.mark.mocked
@@ -443,7 +452,7 @@ def test_read_csv_file_logs_csv_read_with_the_encoding_used(tmp_path: Path) -> N
 # ------------------------------------------
 # Test cases for detect_non_spatial_csv()
 # ------------------------------------------
-def test_detect_non_spatial_csv_mixed(tmp_path):
+def test_detect_non_spatial_csv_mixed(tmp_path: Path) -> None:
     """Detects non-spatial CSVs when mixed with known spatial CSVs."""
     with patch(
         "gis_pipeline.modules.io_tools.input_data.CSVDataRegistryForSourceCRS",
@@ -466,7 +475,7 @@ def test_detect_non_spatial_csv_mixed(tmp_path):
         assert result == [unknown]
 
 
-def test_detect_non_spatial_csv_case_insensitive(tmp_path):
+def test_detect_non_spatial_csv_case_insensitive(tmp_path: Path) -> None:
     """Stems comparison should be case-insensitive."""
     with patch(
         "gis_pipeline.modules.io_tools.input_data.CSVDataRegistryForSourceCRS",
@@ -486,7 +495,7 @@ def test_detect_non_spatial_csv_case_insensitive(tmp_path):
         assert result == [unknown]
 
 
-def test_detect_non_spatial_csv_empty_input(tmp_path):
+def test_detect_non_spatial_csv_empty_input(tmp_path: Path) -> None:
     """Returns empty list for empty input."""
     with patch(
         "gis_pipeline.modules.io_tools.input_data.CSVDataRegistryForSourceCRS",
@@ -497,14 +506,14 @@ def test_detect_non_spatial_csv_empty_input(tmp_path):
 
 
 @pytest.mark.unit
-def test_read_csv_file_nonexistent_path_raises():
+def test_read_csv_file_nonexistent_path_raises() -> None:
     """read_csv_file with a path that does not exist propagates an exception."""
-    with pytest.raises(Exception):
+    with pytest.raises(Exception, match="No such file or directory"):
         read_csv_file(Path("/nonexistent/path/missing.csv"))
 
 
 @pytest.mark.unit
-def test_detect_non_spatial_csv_all_known_spatial_returns_empty(tmp_path):
+def test_detect_non_spatial_csv_all_known_spatial_returns_empty(tmp_path: Path) -> None:
     """When all CSV files match the spatial registry, detect_non_spatial_csv returns []."""
     with patch(
         "gis_pipeline.modules.io_tools.input_data.CSVDataRegistryForSourceCRS",
@@ -522,7 +531,7 @@ def test_detect_non_spatial_csv_all_known_spatial_returns_empty(tmp_path):
 
 
 @pytest.mark.unit
-def test_read_csv_file_utf8_bom_readable(tmp_path):
+def test_read_csv_file_utf8_bom_readable(tmp_path: Path) -> None:
     """read_csv_file must not raise on a UTF-8 BOM file and return the correct data."""
     csv_path = tmp_path / "bom.csv"
     # Write UTF-8 BOM + CSV content as bytes
@@ -539,7 +548,9 @@ def test_read_csv_file_utf8_bom_readable(tmp_path):
 
 
 @pytest.mark.unit
-def test_detect_non_spatial_csv_single_row_treated_as_non_spatial(tmp_path):
+def test_detect_non_spatial_csv_single_row_treated_as_non_spatial(
+    tmp_path: Path,
+) -> None:
     """A CSV with only one data row and no lat/lon columns is classified as non-spatial."""
     csv_path = tmp_path / "one_row.csv"
     csv_path.write_text("name,category\nforest,vegetation")
@@ -573,7 +584,7 @@ def _make_gpkg_with_fks(path: Path) -> None:
 
 
 @pytest.mark.unit
-def test_extract_gpkg_fk_schema_returns_harmonized_defs(tmp_path):
+def test_extract_gpkg_fk_schema_returns_harmonized_defs(tmp_path: Path) -> None:
     """FK definitions are extracted and column/table names harmonized correctly."""
     gpkg = tmp_path / "soil.gpkg"
     _make_gpkg_with_fks(gpkg)
@@ -594,7 +605,7 @@ def test_extract_gpkg_fk_schema_returns_harmonized_defs(tmp_path):
 
 
 @pytest.mark.unit
-def test_extract_gpkg_fk_schema_no_fks_returns_empty(tmp_path):
+def test_extract_gpkg_fk_schema_no_fks_returns_empty(tmp_path: Path) -> None:
     """Returns empty list when no FK relationships are defined."""
     gpkg = tmp_path / "no_fk.gpkg"
     with sqlite3.connect(str(gpkg)) as conn:
@@ -608,40 +619,42 @@ def test_extract_gpkg_fk_schema_no_fks_returns_empty(tmp_path):
 class _FlakyCursor:
     """Cursor that delegates to a real one but fails on the Nth execute()."""
 
-    def __init__(self, cursor, fail_on: int) -> None:
+    def __init__(self, cursor: sqlite3.Cursor, fail_on: int) -> None:
         self._cursor = cursor
         self._fail_on = fail_on
         self._calls = 0
 
-    def execute(self, sql, *args, **kwargs):
+    def execute(self, sql: str, *args: object, **kwargs: object) -> sqlite3.Cursor:
         self._calls += 1
         if self._calls == self._fail_on:
             raise sqlite3.OperationalError("disk I/O error")
         return self._cursor.execute(sql, *args, **kwargs)
 
-    def fetchall(self):
+    def fetchall(self) -> list[tuple[object, ...]]:
         return self._cursor.fetchall()
 
 
 class _FlakyConnection:
     """Connection wrapper handing out a _FlakyCursor."""
 
-    def __init__(self, connection, fail_on: int) -> None:
+    def __init__(self, connection: sqlite3.Connection, fail_on: int) -> None:
         self._connection = connection
         self._fail_on = fail_on
 
-    def cursor(self):
+    def cursor(self) -> _FlakyCursor:
         return _FlakyCursor(self._connection.cursor(), self._fail_on)
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, *exc_info):
+    def __exit__(self, *exc_info: object) -> bool:
         return False
 
 
 @pytest.mark.unit
-def test_extract_gpkg_fk_schema_layer_failure_keeps_other_layers(tmp_path):
+def test_extract_gpkg_fk_schema_layer_failure_keeps_other_layers(
+    tmp_path: Path,
+) -> None:
     """A layer that cannot be read is skipped; the remaining FKs still come back."""
     gpkg = tmp_path / "flaky.gpkg"
     with sqlite3.connect(str(gpkg)) as conn:
@@ -703,7 +716,7 @@ def test_extract_gpkg_fk_schema_layer_failing_part_way_keeps_earlier_fks(
 
 
 @pytest.mark.unit
-def test_extract_gpkg_fk_schema_layer_failure_is_logged(tmp_path):
+def test_extract_gpkg_fk_schema_layer_failure_is_logged(tmp_path: Path) -> None:
     """The failing layer is named in the logs rather than silently dropped."""
     gpkg = tmp_path / "flaky_log.gpkg"
     with sqlite3.connect(str(gpkg)) as conn:
@@ -714,12 +727,14 @@ def test_extract_gpkg_fk_schema_layer_failure_is_logged(tmp_path):
         )
 
     real_connect = sqlite3.connect
-    with patch(
-        "gis_pipeline.modules.io_tools.input_data.sqlite3.connect",
-        lambda path, *a, **k: _FlakyConnection(real_connect(path), fail_on=1),
+    with (
+        patch(
+            "gis_pipeline.modules.io_tools.input_data.sqlite3.connect",
+            lambda path, *a, **k: _FlakyConnection(real_connect(path), fail_on=1),
+        ),
+        patch("gis_pipeline.modules.io_tools.input_data.logger") as mock_logger,
     ):
-        with patch("gis_pipeline.modules.io_tools.input_data.logger") as mock_logger:
-            result = extract_gpkg_fk_schema(gpkg, {"Child": "child"})
+        result = extract_gpkg_fk_schema(gpkg, {"Child": "child"})
 
     assert result == []
     events = [call.args[0] for call in mock_logger.warning.call_args_list]
@@ -781,7 +796,7 @@ def test_extract_gpkg_fk_schema_unopenable_file_logs_extraction_failed(
 
 
 @pytest.mark.unit
-def test_extract_gpkg_fk_schema_bad_file_returns_empty(tmp_path):
+def test_extract_gpkg_fk_schema_bad_file_returns_empty(tmp_path: Path) -> None:
     """Returns empty list (no raise) when the file is not a valid SQLite database."""
     bad_file = tmp_path / "not_a_db.gpkg"
     bad_file.write_bytes(b"this is not sqlite")
@@ -792,7 +807,7 @@ def test_extract_gpkg_fk_schema_bad_file_returns_empty(tmp_path):
 
 
 @pytest.mark.unit
-def test_extract_gpkg_fk_schema_nonexistent_file_returns_empty(tmp_path):
+def test_extract_gpkg_fk_schema_nonexistent_file_returns_empty(tmp_path: Path) -> None:
     """Returns empty list (no raise) when the file does not exist."""
     result = extract_gpkg_fk_schema(tmp_path / "missing.gpkg", {"Layer": "layer"})
 
@@ -800,7 +815,7 @@ def test_extract_gpkg_fk_schema_nonexistent_file_returns_empty(tmp_path):
 
 
 @pytest.mark.unit
-def test_extract_gpkg_fk_schema_multiple_fks(tmp_path):
+def test_extract_gpkg_fk_schema_multiple_fks(tmp_path: Path) -> None:
     """All FK relationships across multiple tables are returned."""
     gpkg = tmp_path / "multi.gpkg"
     with sqlite3.connect(str(gpkg)) as conn:
@@ -828,7 +843,7 @@ def test_extract_gpkg_fk_schema_multiple_fks(tmp_path):
 # Source dtypes
 # ------------------------------------------
 @pytest.fixture
-def gpkg_chunks(tmp_path):
+def gpkg_chunks(tmp_path: Path) -> Path:
     """A layer whose first rows hide the real type of each field in chunks of 2."""
     path = tmp_path / "layer.gpkg"
     gdf = gpd.GeoDataFrame(
@@ -846,7 +861,8 @@ def gpkg_chunks(tmp_path):
     return path
 
 
-def test_read_source_dtypes_returns_declared_field_types(gpkg_chunks):
+def test_read_source_dtypes_returns_declared_field_types(gpkg_chunks: Path) -> None:
+    """read_source_dtypes returns the declared type of each field."""
     dtypes = read_source_dtypes(gpkg_chunks, "layer")
 
     assert dtypes["share"].startswith("float")
@@ -854,7 +870,10 @@ def test_read_source_dtypes_returns_declared_field_types(gpkg_chunks):
     assert dtypes["label"] == "object"
 
 
-def test_apply_source_dtypes_gives_all_chunks_the_same_numeric_types(gpkg_chunks):
+def test_apply_source_dtypes_gives_all_chunks_the_same_numeric_types(
+    gpkg_chunks: Path,
+) -> None:
+    """Chunks whose first rows hide a type all get the declared numeric dtypes."""
     dtypes = read_source_dtypes(gpkg_chunks, "layer")
 
     first = apply_source_dtypes(
@@ -869,7 +888,8 @@ def test_apply_source_dtypes_gives_all_chunks_the_same_numeric_types(gpkg_chunks
         assert chunk["order_no"].dtype == "Int64"
 
 
-def test_apply_source_dtypes_ignores_fields_missing_from_the_chunk():
+def test_apply_source_dtypes_ignores_fields_missing_from_the_chunk() -> None:
+    """A declared field absent from the chunk is skipped."""
     gdf = gpd.GeoDataFrame({"a": [1]}, geometry=[Point(0, 0)], crs="EPSG:4326")
 
     result = apply_source_dtypes(gdf, {"a": "int32", "missing": "float64"})
@@ -885,7 +905,7 @@ GDB_FILE = Path("/data/input/GRHQ_03AJ.gdb")
 
 
 @pytest.fixture
-def read_info():
+def read_info() -> Iterator[MagicMock]:
     """Patched pyogrio.read_info, reporting a layer without geometry."""
     with patch(
         "gis_pipeline.modules.io_tools.input_data.pyogrio.read_info",
@@ -896,14 +916,20 @@ def read_info():
 
 @pytest.mark.unit
 @pytest.mark.parametrize("layer", ["layer_styles", "QGIS_Projects"])
-def test_is_ingested_layer_skips_qgis_internal_layers(layer, read_info):
+def test_is_ingested_layer_skips_qgis_internal_layers(
+    layer: str, read_info: MagicMock
+) -> None:
+    """QGIS internal layers are skipped without reading metadata."""
     assert is_ingested_layer(Path("/data/input/soils.gpkg"), layer) is False
     read_info.assert_not_called()
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize("layer", ["N_1_EDesc", "N_1_Desc", "n_12_jtopo"])
-def test_is_ingested_layer_skips_esri_network_tables(layer, read_info):
+def test_is_ingested_layer_skips_esri_network_tables(
+    layer: str, read_info: MagicMock
+) -> None:
+    """Non-spatial N_<n>_<name> layers of a .gdb are skipped and logged."""
     with capture_logs() as logs:
         assert is_ingested_layer(GDB_FILE, layer) is False
 
@@ -920,14 +946,20 @@ def test_is_ingested_layer_skips_esri_network_tables(layer, read_info):
 
 
 @pytest.mark.unit
-def test_is_ingested_layer_keeps_spatial_layer_named_like_a_network_table(read_info):
+def test_is_ingested_layer_keeps_spatial_layer_named_like_a_network_table(
+    read_info: MagicMock,
+) -> None:
+    """A spatial layer named like a network table is kept."""
     read_info.return_value = {"geometry_type": "LineString"}
 
     assert is_ingested_layer(GDB_FILE, "N_1_Roads") is True
 
 
 @pytest.mark.unit
-def test_is_ingested_layer_keeps_matching_name_outside_a_geodatabase(read_info):
+def test_is_ingested_layer_keeps_matching_name_outside_a_geodatabase(
+    read_info: MagicMock,
+) -> None:
+    """A network-like name outside a .gdb is kept without reading metadata."""
     assert is_ingested_layer(Path("/data/input/network.gpkg"), "N_1_Desc") is True
     read_info.assert_not_called()
 
@@ -935,14 +967,18 @@ def test_is_ingested_layer_keeps_matching_name_outside_a_geodatabase(read_info):
 @pytest.mark.unit
 @pytest.mark.parametrize("layer", ["RH_L", "N_1", "RN_1_Desc", "N_x_Desc"])
 def test_is_ingested_layer_keeps_other_layers_without_reading_metadata(
-    layer, read_info
-):
+    layer: str, read_info: MagicMock
+) -> None:
+    """Other layer names are kept without reading metadata."""
     assert is_ingested_layer(GDB_FILE, layer) is True
     read_info.assert_not_called()
 
 
 @pytest.mark.unit
-def test_is_ingested_layer_keeps_layer_whose_metadata_cannot_be_read(read_info):
+def test_is_ingested_layer_keeps_layer_whose_metadata_cannot_be_read(
+    read_info: MagicMock,
+) -> None:
+    """A layer whose metadata cannot be read is kept and logged."""
     read_info.side_effect = RuntimeError("cannot open layer")
 
     with capture_logs() as logs:

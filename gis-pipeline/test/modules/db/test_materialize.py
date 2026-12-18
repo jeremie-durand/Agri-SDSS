@@ -14,7 +14,7 @@ from shapely.geometry import Point
 
 
 @pytest.fixture
-def sample_geoparquet_path(tmp_path):
+def sample_geoparquet_path(tmp_path: Path) -> Path:
     """GeoParquet file with 3 Point features and an explicit CRS.
 
     The explicit CRS matters: DuckDB's spatial extension reads it back as a
@@ -32,15 +32,19 @@ def sample_geoparquet_path(tmp_path):
     return path
 
 
-def test_materialize_collection_returns_row_count(tmp_path, sample_geoparquet_path):
+def test_materialize_collection_returns_row_count(
+    tmp_path: Path, sample_geoparquet_path: Path
+) -> None:
+    """materialize_collection returns the number of rows loaded."""
     db_path = tmp_path / "sample.duckdb"
     row_count = materialize_collection(sample_geoparquet_path, db_path)
     assert row_count == 3
 
 
 def test_materialize_collection_builds_queryable_rtree_index(
-    tmp_path, sample_geoparquet_path
-):
+    tmp_path: Path, sample_geoparquet_path: Path
+) -> None:
+    """The built table answers a spatial ST_Intersects query."""
     db_path = tmp_path / "sample.duckdb"
     materialize_collection(sample_geoparquet_path, db_path)
 
@@ -59,8 +63,8 @@ def test_materialize_collection_builds_queryable_rtree_index(
 
 
 def test_materialize_collection_casts_away_crs_annotation(
-    tmp_path, sample_geoparquet_path
-):
+    tmp_path: Path, sample_geoparquet_path: Path
+) -> None:
     """Regression test: CRS-annotated GEOMETRY('EPSG:4326') cannot be RTree-indexed.
 
     materialize_collection must CAST the geometry column to plain GEOMETRY
@@ -81,7 +85,10 @@ def test_materialize_collection_casts_away_crs_annotation(
         conn.close()
 
 
-def test_materialize_collection_is_idempotent(tmp_path, sample_geoparquet_path):
+def test_materialize_collection_is_idempotent(
+    tmp_path: Path, sample_geoparquet_path: Path
+) -> None:
+    """A second build over the same file gives the same row count."""
     db_path = tmp_path / "sample.duckdb"
     materialize_collection(sample_geoparquet_path, db_path)
     row_count = materialize_collection(sample_geoparquet_path, db_path)
@@ -90,11 +97,14 @@ def test_materialize_collection_is_idempotent(tmp_path, sample_geoparquet_path):
 
 @pytest.mark.unit
 def test_count_without_a_row_raises_and_closes_the_connection(tmp_path: Path) -> None:
+    """A count query returning no row raises and still closes the connection."""
     conn = MagicMock()
     conn.execute.return_value.fetchone.return_value = None
 
-    with patch("gis_pipeline.modules.db.materialize.duckdb.connect", return_value=conn):
-        with pytest.raises(RuntimeError, match="returned no row"):
-            materialize_collection(tmp_path / "in.parquet", tmp_path / "out.duckdb")
+    with (
+        patch("gis_pipeline.modules.db.materialize.duckdb.connect", return_value=conn),
+        pytest.raises(RuntimeError, match="returned no row"),
+    ):
+        materialize_collection(tmp_path / "in.parquet", tmp_path / "out.duckdb")
 
     conn.close.assert_called_once()

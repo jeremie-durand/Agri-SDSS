@@ -1,4 +1,7 @@
+"""Unit tests for modules/db/duckdb_utils.py: Parquet and GeoParquet exports."""
+
 import json
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -18,7 +21,7 @@ from structlog.testing import capture_logs
 
 
 @pytest.fixture(autouse=True)
-def in_memory_duckdb():
+def in_memory_duckdb() -> Iterator[None]:
     """Fixture to provide an in-memory DuckDB instance."""
     with (
         patch.object(Config, "DUCKDB_DATABASE", ":memory:"),
@@ -31,7 +34,7 @@ def in_memory_duckdb():
 # Fixtures - GeoDataFrames
 # ------------------------------------------
 @pytest.fixture
-def gdf_points_fixture_v2():
+def gdf_points_fixture_v2() -> gpd.GeoDataFrame:
     """Simple GeoDataFrame with points for testing (version 2 for functions that uses two gdf)."""
     gdf = gpd.GeoDataFrame(
         {
@@ -48,15 +51,14 @@ def gdf_points_fixture_v2():
 # Test cases for save_df_to_parquet()
 # ------------------------------------------
 @pytest.fixture(autouse=True)
-def patch_data_dir(tmp_path, monkeypatch):
+def patch_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Ensure DUCKDB_DATA_DIR points to a temp dir for all tests in this module."""
     monkeypatch.setattr(
         "gis_pipeline.modules.db.duckdb_utils.Config.DUCKDB_DATA_DIR", str(tmp_path)
     )
-    yield
 
 
-def test_save_df_to_parquet_success(tmp_path):
+def test_save_df_to_parquet_success(tmp_path: Path) -> None:
     """Test successful saving of a simple DataFrame to Parquet."""
     df = pd.DataFrame({"gid": [1, 2], "name": ["a", "b"]})
     output_name = "success_test"
@@ -71,21 +73,23 @@ def test_save_df_to_parquet_success(tmp_path):
     assert list(df_read["name"]) == ["a", "b"]
 
 
-def test_save_df_to_parquet_empty_dataframe_raises():
+def test_save_df_to_parquet_empty_dataframe_raises() -> None:
     """Test that saving an empty DataFrame raises a ValueError."""
     df = pd.DataFrame()
     with pytest.raises(ValueError, match="Cannot save empty DataFrame"):
         DuckDBManager.save_df_to_parquet(df=df, output_file_name="any")
 
 
-def test_save_df_to_parquet_empty_filename_raises():
+def test_save_df_to_parquet_empty_filename_raises() -> None:
     """Test that saving with an empty output file name raises a ValueError."""
     df = pd.DataFrame({"x": [1]})
     with pytest.raises(ValueError, match="Output file name must not be empty"):
         DuckDBManager.save_df_to_parquet(df=df, output_file_name=" ")
 
 
-def test_save_df_to_parquet_overwrite_false_raises(tmp_path, monkeypatch):
+def test_save_df_to_parquet_overwrite_false_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Test that saving with overwrite=False return empty when file exists."""
     # Patch the directory used by the function
     monkeypatch.setattr(Config, "DUCKDB_DATA_DIR", str(tmp_path))
@@ -104,8 +108,8 @@ def test_save_df_to_parquet_overwrite_false_raises(tmp_path, monkeypatch):
 
 
 def test_save_df_to_parquet_removes_existing_tmp_and_creates_parquet(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Test that stale tmp file is removed and parquet is created successfully."""
     df = pd.DataFrame({"a": [1, 2, 3]})
     output_name = "tmp_remove_test"
@@ -128,13 +132,15 @@ def test_save_df_to_parquet_removes_existing_tmp_and_creates_parquet(
     assert len(df_read) == 3
 
 
-def test_save_df_to_parquet_filesystem_error_triggers_cleanup(tmp_path, monkeypatch):
+def test_save_df_to_parquet_filesystem_error_triggers_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Test that a filesystem error during save triggers cleanup of tmp file."""
     df = pd.DataFrame({"a": [1]})
     output_name = "fs_error_test"
 
     # force DataFrame.to_parquet to raise OSError
-    def raise_oserror(self, *args, **kwargs):
+    def raise_oserror(self: pd.DataFrame, *args: object, **kwargs: object) -> None:
         raise OSError("no space left on device")
 
     monkeypatch.setattr(pd.DataFrame, "to_parquet", raise_oserror)
@@ -162,8 +168,10 @@ def test_save_df_to_parquet_filesystem_error_triggers_cleanup(tmp_path, monkeypa
 # Test cases for save_gdf_to_geoparquet()
 # ------------------------------------------
 def test_save_gdf_to_geoparquet_simple_success(
-    gdf_points_fixture_id, tmp_path, monkeypatch
-):
+    gdf_points_fixture_id: gpd.GeoDataFrame,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Test successful saving of a simple GeoDataFrame to GeoParquet."""
     # Mock the Config.DUCKDB_DATA_DIR to use tmp_path
     monkeypatch.setattr(
@@ -188,8 +196,10 @@ def test_save_gdf_to_geoparquet_simple_success(
 
 
 def test_save_gdf_to_geoparquet_with_null_like_values(
-    gdf_points_with_null_like_values_fixture, tmp_path, monkeypatch
-):
+    gdf_points_with_null_like_values_fixture: gpd.GeoDataFrame,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Test saving GeoDataFrame with null-like values that need normalization."""
     # Mock the Config.DUCKDB_DATA_DIR to use tmp_path
     monkeypatch.setattr(
@@ -208,8 +218,11 @@ def test_save_gdf_to_geoparquet_with_null_like_values(
 
 
 def test_save_gdf_to_geoparquet_overwrites_existing_file(
-    gdf_points_fixture_id, gdf_points_fixture_v2, tmp_path, monkeypatch
-):
+    gdf_points_fixture_id: gpd.GeoDataFrame,
+    gdf_points_fixture_v2: gpd.GeoDataFrame,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Test that saving overwrites an existing file."""
     # Mock the Config.DUCKDB_DATA_DIR to use tmp_path
     monkeypatch.setattr(
@@ -242,7 +255,9 @@ def test_save_gdf_to_geoparquet_overwrites_existing_file(
 # ------------------------------------------
 # Test cases for save_gdf_to_geoparquet() column normalization
 # ------------------------------------------
-def test_save_gdf_to_geoparquet_renames_id_to_gid(tmp_path, monkeypatch):
+def test_save_gdf_to_geoparquet_renames_id_to_gid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Test that id column is renamed to gid during export."""
     monkeypatch.setattr(
         "gis_pipeline.modules.db.duckdb_utils.Config.DUCKDB_DATA_DIR", str(tmp_path)
@@ -271,7 +286,9 @@ def test_save_gdf_to_geoparquet_renames_id_to_gid(tmp_path, monkeypatch):
     assert list(gdf_read["gid"]) == [100, 200]
 
 
-def test_save_gdf_to_geoparquet_renames_station_id_to_gid(tmp_path, monkeypatch):
+def test_save_gdf_to_geoparquet_renames_station_id_to_gid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Test that station_id column is renamed to gid during export."""
     monkeypatch.setattr(
         "gis_pipeline.modules.db.duckdb_utils.Config.DUCKDB_DATA_DIR", str(tmp_path)
@@ -300,7 +317,9 @@ def test_save_gdf_to_geoparquet_renames_station_id_to_gid(tmp_path, monkeypatch)
     assert list(gdf_read["gid"]) == [5, 6, 7]
 
 
-def test_save_gdf_to_geoparquet_preserves_existing_gid(tmp_path, monkeypatch):
+def test_save_gdf_to_geoparquet_preserves_existing_gid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Test that existing gid column is preserved (no renaming)."""
     monkeypatch.setattr(
         "gis_pipeline.modules.db.duckdb_utils.Config.DUCKDB_DATA_DIR", str(tmp_path)
@@ -328,7 +347,9 @@ def test_save_gdf_to_geoparquet_preserves_existing_gid(tmp_path, monkeypatch):
     assert list(gdf_read["gid"]) == [50, 51]
 
 
-def test_save_gdf_to_geoparquet_original_gdf_unmodified(tmp_path, monkeypatch):
+def test_save_gdf_to_geoparquet_original_gdf_unmodified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Test that original GeoDataFrame is not modified during export."""
     monkeypatch.setattr(
         "gis_pipeline.modules.db.duckdb_utils.Config.DUCKDB_DATA_DIR", str(tmp_path)
@@ -356,7 +377,9 @@ def test_save_gdf_to_geoparquet_original_gdf_unmodified(tmp_path, monkeypatch):
     assert "gid" not in gdf.columns
 
 
-def test_save_gdf_to_geoparquet_column_rename_logged(tmp_path, monkeypatch):
+def test_save_gdf_to_geoparquet_column_rename_logged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Test that column renaming is logged at INFO level."""
     monkeypatch.setattr(
         "gis_pipeline.modules.db.duckdb_utils.Config.DUCKDB_DATA_DIR", str(tmp_path)
@@ -383,10 +406,12 @@ def test_save_gdf_to_geoparquet_column_rename_logged(tmp_path, monkeypatch):
 
 
 def test_save_gdf_to_geoparquet_multiple_id_columns_conflicting_values(
-    tmp_path, monkeypatch
-):
-    """Test that a ValueError is raised when two ID-alias columns map to the same
-    canonical name but contain different values."""
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two ID-alias columns with different values raise ValueError.
+
+    Both map to the same canonical name, so neither can be dropped.
+    """
     monkeypatch.setattr(
         "gis_pipeline.modules.db.duckdb_utils.Config.DUCKDB_DATA_DIR", str(tmp_path)
     )
@@ -409,10 +434,13 @@ def test_save_gdf_to_geoparquet_multiple_id_columns_conflicting_values(
 
 
 def test_save_gdf_to_geoparquet_multiple_id_columns_identical_values(
-    tmp_path, monkeypatch
-):
-    """Test that a redundant alias column is silently dropped when its values are
-    identical to the canonical column that was already renamed from another alias."""
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A redundant alias column equal to the canonical one is dropped.
+
+    Its values are identical to the canonical column already renamed from
+    another alias, so dropping it loses nothing.
+    """
     monkeypatch.setattr(
         "gis_pipeline.modules.db.duckdb_utils.Config.DUCKDB_DATA_DIR", str(tmp_path)
     )
@@ -449,20 +477,25 @@ def test_save_gdf_to_geoparquet_multiple_id_columns_identical_values(
 
 
 @pytest.mark.unit
-def test_save_gdf_to_geoparquet_empty_gdf_raises_value_error(tmp_path, monkeypatch):
+def test_save_gdf_to_geoparquet_empty_gdf_raises_value_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Passing an empty GeoDataFrame to save_gdf_to_geoparquet must raise ValueError."""
     monkeypatch.setattr(
         "gis_pipeline.modules.db.duckdb_utils.Config.DUCKDB_DATA_DIR", str(tmp_path)
     )
     empty_gdf = gpd.GeoDataFrame()
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Cannot save empty GeoDataFrame"):
         DuckDBManager.save_gdf_to_geoparquet(
             gdf=empty_gdf, output_file_name="empty_test"
         )
 
 
-def test_finalize_chunked_geoparquet_combines_chunks(tmp_path, monkeypatch):
+def test_finalize_chunked_geoparquet_combines_chunks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Staged chunks are combined into one GeoParquet with every row."""
     monkeypatch.setattr(
         "gis_pipeline.modules.db.duckdb_utils.Config.DUCKDB_DATA_DIR", str(tmp_path)
     )
@@ -490,7 +523,9 @@ def test_finalize_chunked_geoparquet_combines_chunks(tmp_path, monkeypatch):
     assert sorted(combined["gid"].tolist()) == [1, 2, 3, 4]
 
 
-def test_finalize_chunked_geoparquet_preserves_projected_crs(tmp_path, monkeypatch):
+def test_finalize_chunked_geoparquet_preserves_projected_crs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Combining chunks must not drop the CRS.
 
     Uses a projected CRS because the 4326 case is indistinguishable from the
@@ -515,7 +550,10 @@ def test_finalize_chunked_geoparquet_preserves_projected_crs(tmp_path, monkeypat
     assert sorted(combined["gid"].tolist()) == [0, 1]
 
 
-def test_finalize_chunked_geoparquet_merges_text_column_types(tmp_path, monkeypatch):
+def test_finalize_chunked_geoparquet_merges_text_column_types(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An all-null chunk and a text chunk merge into one string column."""
     monkeypatch.setattr(
         "gis_pipeline.modules.db.duckdb_utils.Config.DUCKDB_DATA_DIR", str(tmp_path)
     )
@@ -540,7 +578,10 @@ def test_finalize_chunked_geoparquet_merges_text_column_types(tmp_path, monkeypa
     assert combined["label"].iloc[1] == "a"
 
 
-def test_finalize_chunked_geoparquet_bbox_covers_all_chunks(tmp_path, monkeypatch):
+def test_finalize_chunked_geoparquet_bbox_covers_all_chunks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The GeoParquet bbox metadata spans every chunk."""
     monkeypatch.setattr(
         "gis_pipeline.modules.db.duckdb_utils.Config.DUCKDB_DATA_DIR", str(tmp_path)
     )
@@ -562,7 +603,10 @@ def test_finalize_chunked_geoparquet_bbox_covers_all_chunks(tmp_path, monkeypatc
     assert geo["columns"]["geometry"]["bbox"] == [0, 1, 3, 5]
 
 
-def test_finalize_chunked_geoparquet_removes_staging_directory(tmp_path, monkeypatch):
+def test_finalize_chunked_geoparquet_removes_staging_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The staging directory is deleted after a successful combine."""
     monkeypatch.setattr(
         "gis_pipeline.modules.db.duckdb_utils.Config.DUCKDB_DATA_DIR", str(tmp_path)
     )
@@ -580,8 +624,9 @@ def test_finalize_chunked_geoparquet_removes_staging_directory(tmp_path, monkeyp
 
 
 def test_finalize_chunked_geoparquet_raises_when_no_chunks_staged(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An empty staging directory raises RuntimeError."""
     monkeypatch.setattr(
         "gis_pipeline.modules.db.duckdb_utils.Config.DUCKDB_DATA_DIR", str(tmp_path)
     )
@@ -592,7 +637,9 @@ def test_finalize_chunked_geoparquet_raises_when_no_chunks_staged(
 
 
 @pytest.mark.unit
-def test_geoparquet_and_materialized_types_follow_pandas(tmp_path, monkeypatch):
+def test_geoparquet_and_materialized_types_follow_pandas(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The types postgis_schema.md documents for GeoParquet and the .duckdb file.
 
     The columns are what ingestion produces: apply_source_dtypes casts every
