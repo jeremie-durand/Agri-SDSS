@@ -198,7 +198,10 @@ When every task is ticked, read `findings.md`, then:
      (`scripts/`, the `Makefile`, `.github/`), as in
      `chore(ci): add release notes grouped by service and change type`.
      Commit messages keep the plain `<prefix>: <summary>` form.
-   - Description: `Closes #<number>`, then **Summary** (cause and fix in a few
+   - Description: `Closes #<number>`, or `Part of #<number> (<part> part)`
+     when `proposal.md` says the issue is done in several pull requests, so
+     the merge leaves the issue open for its other parts. Then **Summary**
+     (cause and fix in a few
      sentences), **Changes** (one bullet per commit), **Tests** (commands run
      and their result), **Deployment** (services to rebuild, settings to add)
      and **Open review findings** (what is still open after step 1, for the
