@@ -118,7 +118,7 @@ Two PostgreSQL credentials exist to follow least-privilege:
 | --- | --- | --- |
 | `POSTGRES_USER=postgres` | Superuser | Docker image init, backups, healthcheck, stac-api grant step, pgSTAC tools (sections 8 and 9) |
 | `POSTGRES_PASS` | Superuser password | Same |
-| `DB_USER=agri_sdss` | App role: DML and `CREATE` on `public`; pgSTAC through `pgstac_ingest`, without `CREATE` on `pgstac` | All backend services |
+| `DB_USER=agri_sdss` | App role: DML and `CREATE` on `public`; pgSTAC through `pgstac_ingest`, without `CREATE` on `pgstac` | Backend services that reach the database (gis-pipeline, stac-api, vector-api, process-api) |
 | `DB_PASS` | App role password | Same |
 
 The `agri_sdss` role is created automatically by `scripts/create_app_role.sh` on first DB initialisation. stac-api re-applies its pgSTAC access at every start (`stac-api/scripts/apply_pgstac_grants.sql`), which also clears the direct `pgstac` grants a restored dump brings back.

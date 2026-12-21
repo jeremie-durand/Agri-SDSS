@@ -47,7 +47,6 @@ src/                     Copied to /app/raster_api — import as the raster_api 
   error_handlers.py      Generic 500s for rasterio failures and unmapped errors
   collections_router.py  GET /collections: *.tif / *.tiff in RASTER_COG_DIR
 test/                    Bind-mounted at /app/raster_api/test
-scripts/entrypoint.sh    Waits for the database, then execs uvicorn
 .coveragerc              Coverage scoped to raster_api, tests omitted
 ```
 
@@ -68,9 +67,10 @@ scripts/entrypoint.sh    Waits for the database, then execs uvicorn
   prefix. Keep `APP_ROOT_PATH` set in `docker-compose.yml`.
 - Home nginx proxies `/raster-api/` to this service. The home map's offline
   service worker caches tiles only under `/raster-api/`.
-- The entrypoint waits for PostgreSQL and the service has `POSTGRES_*` env,
-  but nothing in the app uses the database. Keep the app database-free: COG
-  metadata lives in PostGIS via gis-pipeline.
+- The container has no database credentials, no entrypoint script and no
+  `depends_on`: it starts without waiting for the database. Keep the app
+  database-free: gis-pipeline and process-api keep the COG metadata in
+  PostGIS, and `/collections` reads the folder instead.
 
 ## The `url` Contract
 

@@ -276,11 +276,6 @@ services:
     expose:
       - "${RASTER_API_PORT}"
     environment:
-      - POSTGRES_USER=${DB_USER:-agri_sdss}
-      - POSTGRES_PASS=${DB_PASS}
-      - POSTGRES_DBNAME=${POSTGRES_DBNAME:-agri_sdss}
-      - POSTGRES_HOST=${POSTGRES_HOST}
-      - POSTGRES_PORT=${POSTGRES_PORT}
       - RASTER_API_PORT=${RASTER_API_PORT}
       - APP_ROOT_PATH=/raster-api
       - WEB_CONCURRENCY=2
@@ -293,9 +288,6 @@ services:
     volumes:
       - ./data/output/raster_cog:/data
       - ./raster-api/test:/app/raster_api/test
-    depends_on:
-      database:
-        condition: service_healthy
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true

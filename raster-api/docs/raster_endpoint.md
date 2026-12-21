@@ -20,7 +20,8 @@ https://localhost/...`) because the certificate is self-signed.
 
 ### Configuration
 
-The Raster API configuration is managed through environment variables and database connection settings defined in the Dockerfile and docker-compose files.
+The Raster API is configured through environment variables set in the Dockerfile
+and `docker-compose.yml`. It needs no database connection.
 
 ## Available COGs
 
@@ -109,8 +110,9 @@ curl -k "https://localhost/raster-api/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.png?
 
 ## Data Storage
 
-PostGIS Integration
-Raster data is stored locally and their metadata is stored in PostGIS tables following STAC compliance.
+raster-api reads the COG files straight from `/data` and keeps no state.
+gis-pipeline writes the `cogs` metadata table, and gis-pipeline and process-api
+publish the STAC items to pgSTAC. raster-api reads neither.
 
 ## COG producers and file layout
 
