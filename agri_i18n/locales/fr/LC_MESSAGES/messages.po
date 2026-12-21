@@ -10,7 +10,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  Agri-SDSS\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-21 14:05+0000\n"
+"POT-Creation-Date: 2026-12-21 15:09+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: fr\n"
@@ -805,11 +805,19 @@ msgstr ""
 " ERA5-Land, les données sont disponibles jusqu'à environ 90 jours avant "
 "aujourd'hui."
 
-#: raster-api/src/url_guard.py:178
+#: raster-api/src/error_handlers.py:37
+msgid "The raster file could not be read."
+msgstr "Le fichier raster n’a pas pu être lu."
+
+#: raster-api/src/error_handlers.py:55
+msgid "An unexpected error occurred."
+msgstr "Une erreur inattendue s’est produite."
+
+#: raster-api/src/url_guard.py:182
 msgid "The url parameter must name a single file in the raster folder."
 msgstr "Le paramètre url doit désigner un seul fichier du dossier des rasters."
 
-#: raster-api/src/url_guard.py:182
+#: raster-api/src/url_guard.py:186
 msgid "No raster file was found for this url."
 msgstr "Aucun fichier raster ne correspond à cette url."
 

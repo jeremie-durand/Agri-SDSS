@@ -59,6 +59,12 @@ raster-api answers before TiTiler runs:
 Both answers carry a fixed `detail`, French by default and English with
 `Accept-Language: en`, and `Cache-Control: no-store`.
 
+When an accepted file cannot be opened or read (a corrupt or truncated
+GeoTIFF), the answer is a **500** whose `detail` is one fixed message in the
+same two languages. It names neither the file nor GDAL's reason, which go to
+the server log instead. Any other unexpected server error is also a 500 with
+one fixed message, and its traceback goes to the log.
+
 #### Get COG (Cloud-Optimized GeoTIFFs) metadata
 
 ```http

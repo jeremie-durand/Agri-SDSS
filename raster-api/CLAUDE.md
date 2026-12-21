@@ -44,6 +44,7 @@ docker compose restart home
 src/                     Copied to /app/raster_api — import as the raster_api package
   main.py                Imports TiTiler's app singleton, adds collections_router and middleware
   url_guard.py           Admits only COG folder GeoTIFFs as `url`, rewritten to their path
+  error_handlers.py      Generic 500s for rasterio failures and unmapped errors
   collections_router.py  GET /collections: *.tif / *.tiff in RASTER_COG_DIR
 test/                    Bind-mounted at /app/raster_api/test
 scripts/entrypoint.sh    Waits for the database, then execs uvicorn
@@ -111,15 +112,21 @@ default that `/collections` and the guard share.
   compiles the catalogs in an `i18n` build stage, as vector-api does. Messages
   written here go through `_()` with a literal msgid, French by default.
   TiTiler's own errors stay English.
-- There is no custom logging. Use the shared
+- `error_handlers.py` replaces TiTiler's rasterio and catch-all `Exception`
+  handlers, whose `detail` is `str(exc)` (a GDAL message carries the path).
+  Rasterio failures are logged at `warning` with `exc_info`, because the GDAL
+  cause is chained behind rasterio's "Read failed."; the catch-all logs
+  nothing, since Starlette re-raises and the server logs the traceback. The
+  catch-all runs outside every user middleware, so it negotiates the locale
+  itself with `use_locale`. Follow the shared
   [logging rule](../.claude/rules/python.md#logging) for anything you add.
 
 ## Testing
 
 | Marker | File | What it exercises |
 | --- | --- | --- |
-| `unit` | `test_collections_endpoint.py`, `test_raster_app_routes.py`, `test_locale_middleware.py`, `test_url_guard.py` | directory scan on `tmp_path`; route surface, URL parameters and middleware order of `raster_api.main.app`; accepted and refused `url` forms through a probe app |
-| `integration` | `test_collections_endpoint.py`, `test_raster_api_cog_integration.py` | the shipped app via `TestClient` on a generated GeoTIFF, guard included |
+| `unit` | `test_collections_endpoint.py`, `test_raster_app_routes.py`, `test_locale_middleware.py`, `test_url_guard.py`, `test_error_handlers.py` | directory scan on `tmp_path`; route surface, URL parameters and middleware order of `raster_api.main.app`; accepted and refused `url` forms and the generic 500s through probe apps |
+| `integration` | `test_collections_endpoint.py`, `test_raster_api_cog_integration.py` | the shipped app via `TestClient` on a generated GeoTIFF, guard and read-error handlers included |
 
 - Nothing live is needed; "integration" here means real GDAL rendering in
   process.

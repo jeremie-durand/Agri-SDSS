@@ -6,6 +6,7 @@ All tests operate on a real in-memory GeoTIFF created by the session fixture,
 exercising actual rasterio/GDAL rendering and processing.
 """
 
+import logging
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -204,3 +205,62 @@ def test_missing_file_is_404(
     resp = tiler_client.get("/cog/info", params={"url": str(missing)})
     assert resp.status_code == 404
     assert "absent.tif" not in resp.text
+
+
+# ------------------------------------------
+# Read failures answer without GDAL detail
+# ------------------------------------------
+
+READ_FAILED_FR = "Le fichier raster n’a pas pu être lu."
+READ_FAILED_EN = "The raster file could not be read."
+
+
+@pytest.fixture
+def corrupt_tif(cog_dir_fixture: Path) -> Iterator[Path]:
+    """A ``.tif`` in the COG folder that GDAL cannot open."""
+    path = cog_dir_fixture / "corrupt.tif"
+    path.write_bytes(b"not a tiff")
+    yield path
+    path.unlink()
+
+
+@pytest.mark.integration
+def test_unreadable_raster_is_generic_500(
+    tiler_client: TestClient, corrupt_tif: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A GDAL open failure is a 500 naming neither the file nor GDAL's reason.
+
+    The server log keeps both.
+    """
+    with caplog.at_level(logging.WARNING, logger="raster_api.error_handlers"):
+        resp = tiler_client.get("/cog/info", params={"url": str(corrupt_tif)})
+    assert resp.status_code == 500
+    assert resp.json() == {"detail": READ_FAILED_FR}
+    assert "corrupt" not in resp.text
+    assert "corrupt.tif" in caplog.text
+
+
+@pytest.mark.integration
+def test_unreadable_raster_message_in_english(
+    tiler_client: TestClient, corrupt_tif: Path
+) -> None:
+    """``Accept-Language: en`` gives the English read-failure message."""
+    resp = tiler_client.get(
+        "/cog/tiles/WebMercatorQuad/0/0/0.png",
+        params={"url": str(corrupt_tif)},
+        headers={"Accept-Language": "en"},
+    )
+    assert resp.status_code == 500
+    assert resp.json() == {"detail": READ_FAILED_EN}
+
+
+@pytest.mark.integration
+def test_tile_outside_bounds_still_404(
+    tiler_client: TestClient, tmp_raster_valid_fixture: Path
+) -> None:
+    """TiTiler's own 404 for a tile outside the raster is unchanged."""
+    resp = tiler_client.get(
+        "/cog/tiles/WebMercatorQuad/10/0/0.png",
+        params={"url": str(tmp_raster_valid_fixture)},
+    )
+    assert resp.status_code == 404

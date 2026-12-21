@@ -11,11 +11,13 @@ from titiler.application.main import app
 from agri_i18n.middleware import LocaleASGIMiddleware
 
 from .collections_router import router as collections_router
+from .error_handlers import install_error_handlers
 from .url_guard import CogUrlGuard
 
 # Mutates the shared TiTiler app singleton in place (not a copy) so every
 # existing route, middleware, and OpenAPI entry is preserved unchanged.
 app.include_router(collections_router)
+install_error_handlers(app)
 
 # Innermost (add_middleware would make it outermost): TiTiler's CORS middleware
 # must still wrap its 400/404 answers, or browsers cannot read them.
