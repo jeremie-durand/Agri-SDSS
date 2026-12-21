@@ -229,6 +229,12 @@ Follow the pattern of the seven existing processes in `process-api/processes/`:
 - Use f-strings for formatting
 - Keep functions focused and small
 
+Python is linted with [ruff](https://docs.astral.sh/ruff/) (its default rule set) and formatted
+with isort and black, all through pre-commit. The root [`ruff.toml`](../ruff.toml) sets
+`target-version` to the oldest Python among the service images, so auto-fixes never write
+syntax a service cannot run. Silence a rule on one line only, with the reason on that line or
+just above it: `except Exception:  # noqa: BLE001 - one bad file must not stop the run`.
+
 ### Markdown
 
 Documentation is linted with [markdownlint-cli2](https://github.com/DavidAnson/markdownlint-cli2);
