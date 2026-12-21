@@ -13,4 +13,4 @@ stac-fastapi.pgstac==7.4.3
 stac-fastapi.types==7.1.1
 stac-pydantic==3.7.2
 typing_extensions==4.16.0
-uvicorn==0.56.0
+uvicorn==0.58.0
