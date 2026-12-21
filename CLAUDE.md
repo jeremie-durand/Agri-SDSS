@@ -4,10 +4,8 @@ Guidance for Claude Code (claude.ai/code): rules shared by the whole platform.
 Each microservice keeps its own `CLAUDE.md` for service-specific detail.
 
 Work from inside the service directory you are changing, and read that service's
-`CLAUDE.md` first — it wins over this file and over `.claude/rules/` wherever
-they differ. Claude Code loads a nested `CLAUDE.md` automatically when it touches
-files in that subtree, but read it up front when planning a change, before
-opening any file.
+`CLAUDE.md` first, when planning and before opening any file — it wins over this
+file and over `.claude/rules/` wherever they differ.
 
 | Service | Service guide |
 | --- | --- |
@@ -40,10 +38,9 @@ touch that area.
 ## Project Overview
 
 Agri-SDSS is a geospatial data platform for sustainable agriculture research in
-Quebec, built as a **pipeline → storage → API → frontend** chain. Services, ports,
-data flow and technology choices are in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); deployment, credentials and restore
-procedures in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md); integrated data sources in
+Quebec. Services, ports and data flow are in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); deployment and credentials in
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md); data sources in
 [docs/data/CATALOG.md](docs/data/CATALOG.md). Read the relevant one before relying
 on a detail from memory.
 
@@ -63,10 +60,6 @@ Branches and commit prefixes are in
 - **The issue workflow is the one exception.** `/github-issues` writes an
   OpenSpec proposal on a new issue branch; `/github-issues-apply` implements it
   and commits each task group. Pushing and opening the PR stay with the developer.
-
-CI (`.github/workflows/action.yml`) runs `pre-commit run --all-files` and checks
-`ARGS.md` sync, i18n catalogs, nginx configs, image builds, the stac-browser smoke
-test and `make test-all`.
 
 ## Review Before Handoff
 
@@ -95,12 +88,11 @@ docker compose up -d              # Start all services
 docker compose up -d <service>    # Start one service
 docker compose build              # Rebuild images (make build also creates data dirs)
 docker compose logs -f <service>  # Follow logs
-make release-notes FROM=v2.1.2 TO=v2.2.0  # Release body (docs/CONTRIBUTING.md#release-notes)
-make smoke-entrypoints            # Verify every service entrypoint still imports
-make smoke-stac-browser           # Start stac-browser and probe /stac/, its config and bundle
-make smoke-browser-pages          # API pages via home: one CORS header, prefixed links, CSP, 403 on stac-api writes
-make smoke-catalogs               # Open every collection and process via home (ALL=1 walks all Parquet),
-                                  # and check STAC asset hrefs are on HOST_PROTOCOL://HOST_URL
+make release-notes FROM=v2.1.2 TO=v2.2.0  # docs/CONTRIBUTING.md#release-notes
+make smoke-entrypoints            # Every service entrypoint still imports
+make smoke-stac-browser           # Probe /stac/, its config and bundle
+make smoke-browser-pages          # One CORS header, prefixed links, CSP, 403 on stac-api writes
+make smoke-catalogs               # Every collection and process via home (ALL=1: all Parquet)
 
 # home has no published port — reach it from inside the Docker network
 docker run --rm --network eoapi-network curlimages/curl:latest -sI http://home:8080/
@@ -155,25 +147,7 @@ Three contracts matter more than the rest:
 - **The `/cog` route** is duplicated across files
   ([python.md](.claude/rules/python.md#cross-service-contracts)).
 
-### Structure
-
-```text
-agri_i18n/        Shared gettext package (catalogs, middleware, CI check)
-caddy/            Caddyfile, rate-limit test config
-chatbot/          Overrides on a cloned upstream + tests
-data/             input/, output/raster_cog/, duckdb/ — gitignored payloads
-docs/             ARCHITECTURE, DEPLOYMENT, I18N, data catalog and guides
-frontend/home/    Nginx entry point + Leaflet map page
-gis-pipeline/     Ingestion CLI (src/ layout)
-process-api/      PyGeoAPI processes/ and config/
-raster-api/       TiTiler wiring (src/)
-scripts/          DB role creation, spatial index builds, restore helpers
-stac-api/         stac-fastapi wiring (src/)
-vector-api/       TiPg + DuckDB routers (src/)
-```
-
-Each Python service has `Dockerfile.<service>`, `requirements-<service>*.txt`,
-`pytest.ini`, `test/`, `README.md`, `CLAUDE.md`, and `docs/` when needed.
+### Service Boundaries
 
 Service boundaries are hard:
 
