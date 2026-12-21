@@ -5,10 +5,11 @@ but has no way to discover what files exist. This router adds a directory
 listing so the /data frontend catalog can detect ingested rasters.
 """
 
-import os
 from pathlib import Path
 
 from fastapi import APIRouter
+
+from .url_guard import cog_dir
 
 router = APIRouter()
 
@@ -23,11 +24,7 @@ def list_cog_files(data_dir: Path | None = None) -> list[dict[str, str]]:
     Returns:
         List of dicts with `id` (filename without extension) and `title`.
     """
-    directory = (
-        data_dir
-        if data_dir is not None
-        else Path(os.environ.get("RASTER_COG_DIR", "/data"))
-    )
+    directory = data_dir if data_dir is not None else cog_dir()
     if not directory.exists():
         return []
     files = sorted(list(directory.glob("*.tif")) + list(directory.glob("*.tiff")))

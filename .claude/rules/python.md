@@ -114,8 +114,8 @@ These are written once here; the services that implement them link back.
   [gis-pipeline `core/config.py`](../../gis-pipeline/src/gis_pipeline/core/config.py),
   [process-api
   `processes/asset_url_utils.py`](../../process-api/processes/asset_url_utils.py)
-  and the `RASTER_COG_DIR` default in
-  [raster-api `collections_router.py`](../../raster-api/src/collections_router.py).
+  and `DEFAULT_COG_DIR`, the `RASTER_COG_DIR` default, in
+  [raster-api `url_guard.py`](../../raster-api/src/url_guard.py).
   Renaming it breaks every published preview and TileJSON href. Unlike `/cog`,
   no consistency test guards this; change all three places together. See
   [raster-api/CLAUDE.md](../../raster-api/CLAUDE.md#the-url-contract).

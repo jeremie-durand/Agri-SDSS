@@ -53,15 +53,25 @@ curl -sk "https://localhost/raster-api/cog/info?url=/data/corg_fr_siigsol_cog.ti
 | `GET /cog/WMTSCapabilities.xml` | OGC WMTS capabilities |
 | `GET /collections` | COG files available in the mounted data directory (custom route) |
 
-All `/cog/*` endpoints take a `url` parameter pointing to the COG file. Local
-files are addressed by their container path, e.g. `url=/data/<file>.tif`.
+All `/cog/*` endpoints (and `/stac`, `/mosaicjson`, `/zarr`) take a `url`
+parameter naming a file in the COG folder, in one of three forms:
+
+- the container path, `url=/data/<file>.tif`;
+- a file URI, `url=file:///data/<file>.tif`;
+- the public download URL, `url=<HOST_PROTOCOL>://<HOST_URL>/cog/<file>.tif`, which is
+  read from `/data/<file>.tif` without a network request.
+
+`<file>` must end in `.tif` or `.tiff`. Any other value gets a 400, and an
+accepted form that names no file in the folder gets a 404. `/stac`,
+`/mosaicjson` and `/zarr` stay mounted, but no JSON or Zarr input passes this
+rule, so they have nothing to open.
 There are no WMS or WCS endpoints; the full route list is at `/raster-api/api`.
 
 ## Key behaviours
 
 - **On-demand tiling** — tiles are generated dynamically from COG internal overviews; no pre-tiling needed
 - **Band selection** — use `bidx` to select one or more bands (e.g. `bidx=1`)
-- **Cloud storage** — supports local paths and cloud URIs (`/vsicurl/`, `s3://`, `gs://`) via GDAL
+- **Local GeoTIFFs only** — `url` must name a `.tif`/`.tiff` file in the COG folder; remote URLs and GDAL `/vsi*` paths are refused
 - **Tile matrix sets** — WebMercatorQuad (EPSG:3857, default) and WorldCRS84Quad
 
 ## Configuration
@@ -69,7 +79,8 @@ There are no WMS or WCS endpoints; the full route list is at `/raster-api/api`.
 | Variable | Description |
 | --- | --- |
 | `APP_ROOT_PATH` | Public path prefix (`/raster-api`), passed to uvicorn `--root-path` |
-| `RASTER_COG_DIR` | Directory listed by `/collections` (default `/data`) |
+| `RASTER_COG_DIR` | COG folder: listed by `/collections`, and the only folder `url` may name (default `/data`) |
+| `HOST_PROTOCOL`, `HOST_URL` | Public origin; `url` on `HOST_PROTOCOL://HOST_URL/cog/` maps to the COG folder |
 | `GDAL_CACHEMAX` | GDAL block cache size in MB (`200`) |
 | `WEB_CONCURRENCY` | Number of uvicorn workers (`2`) |
 

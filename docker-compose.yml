@@ -286,6 +286,8 @@ services:
       - WEB_CONCURRENCY=2
       - GDAL_CACHEMAX=200
       - RASTER_COG_DIR=/data
+      - HOST_PROTOCOL=${HOST_PROTOCOL:-https}
+      - HOST_URL=${HOST_URL:-localhost}
       - FORWARDED_ALLOW_IPS=${FORWARDED_ALLOW_IPS:-*}
     working_dir: /app
     volumes:

@@ -1,6 +1,7 @@
 """Real integration tests for raster-api COG endpoints.
 
-Uses FastAPI TestClient against the real TiTiler app (no HTTP mocking).
+Uses FastAPI TestClient against the shipped raster_api app, TiTiler plus its
+url guard (no HTTP mocking).
 All tests operate on a real in-memory GeoTIFF created by the session fixture,
 exercising actual rasterio/GDAL rendering and processing.
 """
@@ -10,13 +11,13 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from titiler.application.main import app as titiler_app
+from raster_api.main import app as raster_app
 
 
 @pytest.fixture(scope="session")
 def tiler_client() -> Iterator[TestClient]:
-    """Session-scoped TestClient backed by the real TiTiler ASGI app."""
-    with TestClient(titiler_app) as client:
+    """Session-scoped TestClient backed by the shipped raster_api app."""
+    with TestClient(raster_app) as client:
         yield client
 
 
@@ -142,3 +143,64 @@ def test_real_cog_validate_response_has_cog_field(
     # TiTiler 2.x validate returns "COG" (bool) not "is_valid"
     assert "COG" in data
     assert isinstance(data["COG"], bool)
+
+
+# ------------------------------------------
+# url guard in front of TiTiler
+# ------------------------------------------
+
+
+@pytest.mark.integration
+def test_public_cog_url_renders_local_file(
+    tiler_client: TestClient,
+    tmp_raster_valid_fixture: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The public /cog/<file> URL renders from the COG folder, no network read."""
+    monkeypatch.setenv("HOST_PROTOCOL", "https")
+    monkeypatch.setenv("HOST_URL", "example.org")
+    public_url = f"https://example.org/cog/{tmp_raster_valid_fixture.name}"
+    resp = tiler_client.get(
+        "/cog/tiles/WebMercatorQuad/0/0/0.png", params={"url": public_url}
+    )
+    assert resp.status_code == 200
+    assert resp.content[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "path", ["/cog/info", "/stac/info", "/mosaicjson/info", "/zarr/info"]
+)
+def test_internal_host_url_refused_on_every_group(
+    tiler_client: TestClient, path: str
+) -> None:
+    """An internal host is refused before TiTiler runs, on each route group."""
+    resp = tiler_client.get(path, params={"url": "http://database:5432/"})
+    assert resp.status_code == 400
+    assert resp.json() == {
+        "detail": "Le paramètre url doit désigner un seul fichier du dossier des rasters."
+    }
+
+
+@pytest.mark.integration
+def test_refused_url_keeps_cors_header(tiler_client: TestClient) -> None:
+    """TiTiler's CORS middleware still wraps the guard's answer."""
+    resp = tiler_client.get(
+        "/cog/info",
+        params={"url": "http://database:5432/"},
+        headers={"Origin": "https://example.org"},
+    )
+    assert resp.status_code == 400
+    assert "access-control-allow-origin" in resp.headers
+    assert resp.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.integration
+def test_missing_file_is_404(
+    tiler_client: TestClient, tmp_raster_valid_fixture: Path
+) -> None:
+    """A missing file in the COG folder is a 404, not a GDAL 500."""
+    missing = tmp_raster_valid_fixture.parent / "absent.tif"
+    resp = tiler_client.get("/cog/info", params={"url": str(missing)})
+    assert resp.status_code == 404
+    assert "absent.tif" not in resp.text

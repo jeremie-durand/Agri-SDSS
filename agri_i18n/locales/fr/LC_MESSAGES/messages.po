@@ -10,7 +10,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  Agri-SDSS\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-09 19:05+0000\n"
+"POT-Creation-Date: 2026-12-21 14:05+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: fr\n"
@@ -21,16 +21,16 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.19.0\n"
 
-#: chatbot/overrides/backend/sdss_api.py:49
-#: chatbot/overrides/backend/sdss_api.py:52
+#: chatbot/overrides/backend/sdss_api.py:62
+#: chatbot/overrides/backend/sdss_api.py:65
 msgid "Invalid or missing API key."
 msgstr "Clé d’API invalide ou manquante."
 
-#: chatbot/overrides/backend/sdss_api.py:316
+#: chatbot/overrides/backend/sdss_api.py:346
 msgid "I was unable to complete the spatial analysis."
 msgstr "Je n’ai pas pu compléter l’analyse spatiale."
 
-#: chatbot/overrides/backend/tools_registry.py:97
+#: chatbot/overrides/backend/tools_registry.py:102
 #, python-brace-format
 msgid "The process {process_id} is not available in the assistant."
 msgstr "Le processus {process_id} n’est pas disponible dans l’assistant."
@@ -75,7 +75,7 @@ msgstr "La parcelle n'a pas pu être vérifiée dans la BDPPAD ; réessayez plus
 #: process-api/processes/climate_indicators.py:94
 #: process-api/processes/climate_timeseries.py:88
 #: process-api/processes/eodag_search.py:85
-#: process-api/processes/lidar_flowpath.py:219
+#: process-api/processes/lidar_flowpath.py:227
 #: process-api/processes/msc_observations.py:81
 #: process-api/processes/pavics_indicators.py:86
 #: process-api/processes/pedo_coverage.py:64
@@ -258,7 +258,7 @@ msgstr ""
 "({maximum} km²). Utilisez un polygone plus petit ou contactez "
 "l'administrateur pour un traitement asynchrone."
 
-#: process-api/processes/lidar_flowpath.py:253
+#: process-api/processes/lidar_flowpath.py:265
 #: process-api/processes/quebec_lidar_fetch.py:279
 #: process-api/processes/vegetation_backend/models.py:60
 #, python-brace-format
@@ -267,7 +267,7 @@ msgstr ""
 "La superficie de la ferme ({area} km²) dépasse le maximum autorisé "
 "({maximum} km²)"
 
-#: process-api/processes/lidar_flowpath.py:262
+#: process-api/processes/lidar_flowpath.py:276
 #, python-brace-format
 msgid ""
 "The field and its upstream margin cover {cells} million cells at 2 m, "
@@ -278,7 +278,7 @@ msgstr ""
 "m, au-delà de la limite de {maximum} millions. Réduisez « "
 "upstream_margin_m » ou divisez le champ."
 
-#: process-api/processes/lidar_flowpath.py:305
+#: process-api/processes/lidar_flowpath.py:319
 #: process-api/processes/quebec_lidar_fetch.py:311
 #, python-brace-format
 msgid ""
@@ -288,7 +288,7 @@ msgstr ""
 "Aucune tuile LiDAR trouvée pour la géométrie fournie (bbox={bbox}). Le "
 "secteur n'est peut-être pas couvert par les données LiDAR du MRNF."
 
-#: process-api/processes/lidar_flowpath.py:370
+#: process-api/processes/lidar_flowpath.py:384
 #: process-api/processes/quebec_lidar_fetch.py:644
 #, python-brace-format
 msgid ""
@@ -298,7 +298,7 @@ msgstr ""
 "Le traitement LiDAR a dépassé la limite de temps de {seconds} secondes. "
 "Essayez une zone plus petite ou moins de produits."
 
-#: process-api/processes/lidar_flowpath.py:433
+#: process-api/processes/lidar_flowpath.py:447
 msgid "Could not prepare the terrain model for the flow-path computation."
 msgstr ""
 "Impossible de préparer le modèle de terrain pour le calcul de "
@@ -537,7 +537,7 @@ msgstr ""
 "recoupe le domaine du jeu de données."
 
 #: process-api/processes/climate_backend/cmip_backend.py:504
-#: process-api/processes/weather_backend/pavics_backend.py:537
+#: process-api/processes/weather_backend/pavics_backend.py:538
 msgid ""
 "The polygon spatial clip failed. Check that the polygon is valid and "
 "overlaps the dataset domain."
@@ -783,7 +783,7 @@ msgstr ""
 "Aucun point de grille trouvé dans l'emprise {bbox} pour ce jeu de données"
 " à pôle tourné"
 
-#: process-api/processes/weather_backend/pavics_backend.py:519
+#: process-api/processes/weather_backend/pavics_backend.py:520
 #, python-brace-format
 msgid ""
 "No grid points found within bbox {bbox} — the area may be smaller than "
@@ -793,7 +793,7 @@ msgstr ""
 "être plus petit que la résolution de la grille. Essayez une emprise plus "
 "grande."
 
-#: process-api/processes/weather_backend/pavics_backend.py:696
+#: process-api/processes/weather_backend/pavics_backend.py:697
 #, python-brace-format
 msgid ""
 "Requested end_date {end_date!r} exceeds the available data range for "
@@ -805,7 +805,15 @@ msgstr ""
 " ERA5-Land, les données sont disponibles jusqu'à environ 90 jours avant "
 "aujourd'hui."
 
-#: vector-api/src/parquet_router.py:68
+#: raster-api/src/url_guard.py:178
+msgid "The url parameter must name a single file in the raster folder."
+msgstr "Le paramètre url doit désigner un seul fichier du dossier des rasters."
+
+#: raster-api/src/url_guard.py:182
+msgid "No raster file was found for this url."
+msgstr "Aucun fichier raster ne correspond à cette url."
+
+#: vector-api/src/parquet_router.py:84
 msgid ""
 "Invalid collection ID. Only alphanumeric characters, underscores, and "
 "hyphens are allowed."
@@ -813,7 +821,7 @@ msgstr ""
 "Identifiant de collection invalide. Seuls les caractères alphanumériques,"
 " les traits de soulignement et les traits d’union sont autorisés."
 
-#: vector-api/src/parquet_router.py:77 vector-api/src/parquet_router.py:132
+#: vector-api/src/parquet_router.py:93 vector-api/src/parquet_router.py:148
 msgid ""
 "Parquet service unavailable: DuckDB spatial extension could not be "
 "loaded. Please check server configuration."
@@ -821,12 +829,12 @@ msgstr ""
 "Service Parquet indisponible : l’extension spatiale DuckDB n’a pas pu "
 "être chargée. Veuillez vérifier la configuration du serveur."
 
-#: vector-api/src/parquet_router.py:85
+#: vector-api/src/parquet_router.py:101
 #, python-brace-format
 msgid "Collection not found: {collection}"
 msgstr "Collection introuvable : {collection}"
 
-#: vector-api/src/parquet_router.py:104
+#: vector-api/src/parquet_router.py:120
 #, python-brace-format
 msgid ""
 "Feature too large to be served in collection {collection}: {vertices} "
@@ -835,35 +843,35 @@ msgstr ""
 "Entité trop volumineuse pour être servie dans la collection {collection} "
 ": {vertices} sommets, la limite est de {limit}."
 
-#: vector-api/src/parquet_router.py:340 vector-api/src/parquet_router.py:402
-#: vector-api/src/parquet_router.py:557 vector-api/src/parquet_router.py:631
-#: vector-api/src/parquet_router.py:706
+#: vector-api/src/parquet_router.py:320 vector-api/src/parquet_router.py:413
+#: vector-api/src/parquet_router.py:527 vector-api/src/parquet_router.py:630
+#: vector-api/src/parquet_router.py:700
 msgid "Internal server error"
 msgstr "Erreur interne du serveur"
 
-#: vector-api/src/parquet_router.py:464
+#: vector-api/src/parquet_router.py:475
 msgid "Invalid bbox: expected four comma-separated numbers minx,miny,maxx,maxy."
 msgstr ""
 "bbox invalide : quatre nombres séparés par des virgules sont attendus, "
 "minx,miny,maxx,maxy."
 
-#: vector-api/src/parquet_router.py:470
+#: vector-api/src/parquet_router.py:481
 msgid "Invalid bbox: longitudes must be between -180 and 180."
 msgstr "bbox invalide : les longitudes doivent être comprises entre -180 et 180."
 
-#: vector-api/src/parquet_router.py:472
+#: vector-api/src/parquet_router.py:483
 msgid "Invalid bbox: latitudes must be between -90 and 90."
 msgstr "bbox invalide : les latitudes doivent être comprises entre -90 et 90."
 
-#: vector-api/src/parquet_router.py:474
+#: vector-api/src/parquet_router.py:485
 msgid "Invalid bbox: minx must be less than maxx."
 msgstr "bbox invalide : minx doit être inférieur à maxx."
 
-#: vector-api/src/parquet_router.py:476
+#: vector-api/src/parquet_router.py:487
 msgid "Invalid bbox: miny must be less than maxy."
 msgstr "bbox invalide : miny doit être inférieur à maxy."
 
-#: vector-api/src/parquet_router.py:599
+#: vector-api/src/parquet_router.py:612
 #, python-brace-format
 msgid "Item not found: {item} in collection {collection}"
 msgstr "Entité introuvable : {item} dans la collection {collection}"

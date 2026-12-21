@@ -1,6 +1,6 @@
 """Guards the COG route against drifting out of sync across services.
 
-The literal string ``/cog`` is duplicated in four places that ship in
+The literal string ``/cog`` is duplicated in several places that ship in
 separate Docker images (or separate compose services) with no shared package
 between them:
 
@@ -10,15 +10,17 @@ between them:
   container-side path (``root`` + route) must actually exist on disk.
 - ``processes/asset_url_utils.py`` (this service) — ``COG_ROUTE``.
 - ``gis-pipeline/src/gis_pipeline/core/config.py`` — ``COG_ROUTE``.
+- ``raster-api/src/url_guard.py`` — ``COG_ROUTE``, the public prefix it maps
+  onto the COG folder.
 
 The duplication is structural: nothing short of a shared package could
-remove it. The obvious failure mode — renaming the route in one of the two
-``COG_ROUTE`` constants but not the other, or not in the nginx block — is
-caught by comparing the three route strings. A subtler one is a *consistent*
-rename across all three route strings that leaves the docker-compose volume
+remove it. The obvious failure mode — renaming the route in one ``COG_ROUTE``
+constant but not the others, or not in the nginx block — is
+caught by comparing the route strings. A subtler one is a *consistent*
+rename across all the route strings that leaves the docker-compose volume
 mount pointing at the old path: nginx would then resolve `/cogs/x.tif`
 (route renamed) to `/usr/share/nginx/cogs/x.tif`, which is not a mounted
-directory, and every COG 404s even though the three route strings still
+directory, and every COG 404s even though the route strings still
 agree with each other. This test also greps the mount's container-side path
 out of docker-compose.yml and checks it ends with the same route segment.
 
@@ -26,8 +28,8 @@ Everything is grepped as literal text rather than imported or parsed as
 YAML/nginx config, so a rename anywhere turns it red without needing either
 service's runtime dependencies installed.
 
-This test needs files from `frontend/home/`, `gis-pipeline/` and the repo
-root that are not copied into the process-api Docker image (each service
+This test needs files from `frontend/home/`, `gis-pipeline/`, `raster-api/`
+and the repo root that are not copied into the process-api Docker image (each service
 ships in isolation — see the "Key source paths" note in the top-level
 CLAUDE.md). It is a no-op skip under the standard ``make test-process-api``
 container, and only runs for real via ``make test-repo-consistency``, which
@@ -51,12 +53,14 @@ PROCESS_API_ASSET_URL_UTILS = (
 GIS_PIPELINE_CONFIG = (
     REPO_ROOT / "gis-pipeline" / "src" / "gis_pipeline" / "core" / "config.py"
 )
+RASTER_API_URL_GUARD = REPO_ROOT / "raster-api" / "src" / "url_guard.py"
 
 _ALL_FILES = (
     ENTRYPOINT_SH,
     DOCKER_COMPOSE_YML,
     PROCESS_API_ASSET_URL_UTILS,
     GIS_PIPELINE_CONFIG,
+    RASTER_API_URL_GUARD,
 )
 _REPO_AVAILABLE = all(path.is_file() for path in _ALL_FILES)
 
@@ -104,23 +108,26 @@ def _compose_home_cog_mount(path: Path) -> str:
 @pytest.mark.skipif(
     not _REPO_AVAILABLE,
     reason=(
-        "requires frontend/home/, gis-pipeline/ and docker-compose.yml from "
+        "requires frontend/home/, gis-pipeline/, raster-api/ and "
+        "docker-compose.yml from "
         "the full repo checkout; run `make test-repo-consistency` instead "
         "of this container's own image-local /app copy"
     ),
 )
 def test_cog_route_matches_across_services():
-    """The nginx route, both ``COG_ROUTE`` constants, and the compose mount
+    """The nginx route, every ``COG_ROUTE`` constant, and the compose mount
     all agree on the same route segment."""
     nginx_route = _nginx_cog_route(ENTRYPOINT_SH)
     process_api_route = _python_cog_route(PROCESS_API_ASSET_URL_UTILS)
     gis_pipeline_route = _python_cog_route(GIS_PIPELINE_CONFIG)
+    raster_api_route = _python_cog_route(RASTER_API_URL_GUARD)
 
-    assert nginx_route == process_api_route == gis_pipeline_route, (
+    assert nginx_route == process_api_route == gis_pipeline_route == raster_api_route, (
         "COG route drift detected: "
         f"nginx entrypoint.sh={nginx_route!r}, "
         f"process-api COG_ROUTE={process_api_route!r}, "
-        f"gis-pipeline COG_ROUTE={gis_pipeline_route!r}"
+        f"gis-pipeline COG_ROUTE={gis_pipeline_route!r}, "
+        f"raster-api COG_ROUTE={raster_api_route!r}"
     )
 
     mount_path = _compose_home_cog_mount(DOCKER_COMPOSE_YML)
