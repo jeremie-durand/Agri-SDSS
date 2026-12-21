@@ -38,5 +38,5 @@ SQLAlchemy==2.1.10
 stac-pydantic==3.7.2
 typing_extensions==4.16.0
 tzdata==2026.6
-urllib3==2.8.0
+urllib3==2.8.1
 
