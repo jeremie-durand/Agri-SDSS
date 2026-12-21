@@ -11,10 +11,11 @@ import numpy as np
 import pandas as pd
 import pytest
 import shapely
-from gis_pipeline.modules.processing.geoprocessing import GeoprocessingVector
-from gis_pipeline.services.mapping import SPLIT_MAX_VERTICES
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon
 from structlog.testing import capture_logs
+
+from gis_pipeline.modules.processing.geoprocessing import GeoprocessingVector
+from gis_pipeline.services.mapping import SPLIT_MAX_VERTICES
 
 pytestmark = pytest.mark.unit
 

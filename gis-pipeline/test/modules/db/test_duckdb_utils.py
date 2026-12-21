@@ -10,6 +10,9 @@ import geopandas as gpd
 import pandas as pd
 import pyarrow.parquet as pq
 import pytest
+from shapely.geometry import Point
+from structlog.testing import capture_logs
+
 from gis_pipeline.core.config import Config
 from gis_pipeline.modules.db.duckdb_utils import (
     DuckDBManager,
@@ -19,8 +22,6 @@ from gis_pipeline.modules.db.materialize import (
     MATERIALIZED_TABLE_NAME,
     materialize_collection,
 )
-from shapely.geometry import Point
-from structlog.testing import capture_logs
 
 
 @pytest.fixture(autouse=True)

@@ -11,6 +11,12 @@ import geopandas as gpd
 import numpy as np
 import pytest
 import rasterio
+from pydantic import ValidationError
+from pystac import Collection, Extent, Item, SpatialExtent, TemporalExtent
+from rasterio.transform import from_bounds
+from requests import RequestException, Session
+from shapely.geometry import Point, mapping
+
 from gis_pipeline.core.config import Config
 from gis_pipeline.modules.processing.processing_stac import (
     StacApiClient,
@@ -26,11 +32,6 @@ from gis_pipeline.modules.processing.processing_stac import (
     validate_stac,
 )
 from gis_pipeline.services.mapping import DefaultMetadata
-from pydantic import ValidationError
-from pystac import Collection, Extent, Item, SpatialExtent, TemporalExtent
-from rasterio.transform import from_bounds
-from requests import RequestException, Session
-from shapely.geometry import Point, mapping
 
 
 # ------------------------------------------

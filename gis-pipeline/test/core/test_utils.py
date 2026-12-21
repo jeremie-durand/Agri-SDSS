@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+
 from gis_pipeline.core.config import Config
 from gis_pipeline.core.utils import (
     add_process_to_logger,

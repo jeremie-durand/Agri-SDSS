@@ -15,6 +15,15 @@ import pandas as pd
 import rasterio
 import shapely
 import structlog
+from pyproj import CRS
+from pyproj.exceptions import CRSError
+from rasterio.coords import BoundingBox
+from rasterio.warp import transform_bounds
+from shapely import get_dimensions, get_parts, make_valid
+from shapely.geometry import MultiPolygon
+from shapely.geometry.base import BaseGeometry
+from shapely.ops import unary_union
+
 from gis_pipeline.core.config import (
     Config,
     public_cog_url,
@@ -43,14 +52,6 @@ from gis_pipeline.services.mapping import (
     NamingPatterns,
     RasterTargetCRSOverrides,
 )
-from pyproj import CRS
-from pyproj.exceptions import CRSError
-from rasterio.coords import BoundingBox
-from rasterio.warp import transform_bounds
-from shapely import get_dimensions, get_parts, make_valid
-from shapely.geometry import MultiPolygon
-from shapely.geometry.base import BaseGeometry
-from shapely.ops import unary_union
 
 logger = structlog.get_logger()
 
@@ -339,7 +340,9 @@ class GeoprocessingVector:
 
             return gpd.GeoDataFrame(
                 df,
-                geometry=gpd.points_from_xy(df[list(x_col)[0]], df[list(y_col)[0]]),
+                geometry=gpd.points_from_xy(
+                    df[next(iter(x_col))], df[next(iter(y_col))]
+                ),
                 crs=resolved_crs,
             )
 
@@ -373,7 +376,7 @@ class GeoprocessingVector:
 
         try:
             epsg_code = self.gdf.crs.to_epsg()
-        except Exception:
+        except Exception:  # noqa: BLE001 - re-raised as ValueError
             error_msg = "GeoDataFrame CRS is invalid or unreadable."
             handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
 
@@ -828,7 +831,8 @@ class GeoprocessingVector:
                     GeoprocessingVector._read_vector_file(
                         vector_file, vector_data_gdf_list
                     )
-                except Exception as e:
+                # One bad file must not stop the run.
+                except Exception as e:  # noqa: BLE001
                     logger.warning(
                         "vector_file_read_failed", path=str(vector_file), error=str(e)
                     )
@@ -1017,7 +1021,7 @@ def get_gee_field_ids(duckdb_data_dir: str) -> set[int]:
                 f"FROM read_parquet('{escaped_glob}')"
             ).fetchall()
         return {r[0] for r in rows}
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - no GEE data means no flags
         logger.warning("gee_field_ids_query_failed", error=str(exc))
         return set()
 
@@ -1068,7 +1072,7 @@ def stamp_gee_flags_on_field_boundaries() -> None:
                 )
                 gid_to_field_id = {}
             pg_manager.stamp_gee_flags(GEE_TABLE_NAME, gid_to_field_id)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - GEE flags are optional
         logger.warning("gee_stamp_postgis_failed", error=str(exc))
         return
     _refresh_gee_geoparquet()
@@ -1094,7 +1098,7 @@ def _refresh_gee_geoparquet() -> None:
         DuckDBManager.save_gdf_to_geoparquet(gdf=gdf, output_file_name=GEE_TABLE_NAME)
         logger.info("gee_parquet_refreshed", rows=len(gdf))
         trigger_materialize_and_notify(GEE_TABLE_NAME)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - GEE flags are optional
         logger.warning("gee_parquet_refresh_failed", error=str(exc))
 
 
@@ -1299,7 +1303,7 @@ class GeoprocessingRaster:
             try:
                 rasters[raster_path] = self._open_validated_raster(raster_path)
                 logger.debug("raster_validated", path=str(raster_path))
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - invalid raster is skipped
                 logger.warning(
                     "raster_skipped",
                     file=raster_path.name,
@@ -1351,7 +1355,7 @@ class GeoprocessingRaster:
 
                 logger.debug("raster_metadata_stored", path=str(raster_path))
 
-            except Exception:
+            except Exception:  # noqa: BLE001 - re-raised as RuntimeError
                 error_msg = f"Error analyzing raster: {raster_path}"
                 handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
 
@@ -1760,7 +1764,7 @@ class GeoprocessingRaster:
         """
         try:
             return [float(x) for x in src.transform.to_gdal()]
-        except Exception:
+        except Exception:  # noqa: BLE001 - falls back to the affine tuple
             return (
                 list(map(float, src.transform))
                 if hasattr(src.transform, "__iter__")
@@ -2025,9 +2029,7 @@ class GeoprocessingRaster:
 
         except Exception as e:
             error_msg = f"Unexpected error processing {raster_path}: {e}"
-            logger.error(
-                "raster_cog_failed", path=str(raster_path), error=str(e), exc_info=True
-            )
+            logger.exception("raster_cog_failed", path=str(raster_path), error=str(e))
             self._restore_backup_file(backup_file, output_cog)
             raise RuntimeError(error_msg) from e
 
@@ -2108,7 +2110,7 @@ class GeoprocessingRaster:
             try:
                 raster.close()
                 logger.debug("raster_closed", file=raster.name)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - the other rasters still get closed
                 logger.error("raster_close_failed", file=raster.name, error=str(e))
                 errors.append(str(e))
 

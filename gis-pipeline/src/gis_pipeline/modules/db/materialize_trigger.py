@@ -13,6 +13,7 @@ from pathlib import Path
 
 import requests
 import structlog
+
 from gis_pipeline.core.config import Config
 from gis_pipeline.modules.db.materialize import materialize_collection
 
@@ -45,7 +46,8 @@ def trigger_materialize_and_notify(table: str) -> None:
         new_wal_path.unlink(missing_ok=True)
         row_count = materialize_collection(parquet_path, new_path)
         new_path.rename(final_path)
-    except Exception as exc:
+    # Best effort; the Parquet is already served.
+    except Exception as exc:  # noqa: BLE001
         logger.warning("materialize_trigger_build_failed", table=table, error=str(exc))
         return
 

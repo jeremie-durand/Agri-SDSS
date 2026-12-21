@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Literal, overload
 
 import structlog
+
 from gis_pipeline.core.config import Config
 from gis_pipeline.core.exceptions import RasterProcessingError
 
@@ -99,7 +100,7 @@ def _process_non_spatial_csvs(
                         df=df,
                         output_file_name=non_spatial_csv_file.stem,
                     )
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - counted in the run report; the run goes on
         logger.error("non_spatial_csv_failed", error=str(e))
         report_data["vector_data"]["errors"] += 1
     return non_spatial_csv_files
@@ -129,7 +130,7 @@ def _process_spatial_csv(
                 collection_id=args.collection,
             )
             report_data["vector_data"]["processed"] += len(gdf_list)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - counted in the run report; the run goes on
         logger.error("spatial_csv_failed", file=vector_file.name, error=str(e))
         report_data["vector_data"]["errors"] += 1
 
@@ -159,6 +160,7 @@ def _load_layer_chunks(
         args: Parsed command-line arguments.
     """
     import geopandas as gpd
+
     from gis_pipeline.modules.io_tools.input_data import apply_source_dtypes
     from gis_pipeline.modules.processing.geoprocessing import (
         geoprocessing_vector_data,
@@ -199,6 +201,7 @@ def _process_vector_layer(
         empty layer, which is skipped.
     """
     import fiona
+
     from gis_pipeline.modules.io_tools.input_data import read_source_dtypes
     from gis_pipeline.modules.processing.geoprocessing import GeoprocessingVector
     from gis_pipeline.services.mapping import CHUNK_SIZE
@@ -263,7 +266,8 @@ def _apply_gpkg_foreign_keys(
             with PostGISManager() as pg_manager:
                 pg_manager.apply_foreign_keys(fk_defs)
             logger.info("gpkg_fk_applied", file=vector_file.name, count=len(fk_defs))
-    except Exception as e:
+    # FKs are optional; the layers are already loaded.
+    except Exception as e:  # noqa: BLE001
         logger.warning("gpkg_fk_failed", file=vector_file.name, error=str(e))
 
 
@@ -280,11 +284,12 @@ def _process_vector_file_layers(
         report_data: The run's report counters, updated in place.
     """
     import fiona
+
     from gis_pipeline.modules.io_tools.input_data import is_ingested_layer
 
     try:
         all_layers = fiona.listlayers(vector_file)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - counted in the run report; the run goes on
         logger.warning("vector_layers_unlisted", file=vector_file.name, error=str(e))
         report_data["vector_data"]["errors"] += 1
         return
@@ -308,7 +313,8 @@ def _process_vector_file_layers(
             report_data["vector_data"]["processed"] += 1
             if is_chunked:
                 _finalize_chunked_layer(clean_name)
-        except Exception as e:
+        # Counted in the run report; the run goes on.
+        except Exception as e:  # noqa: BLE001
             logger.error(
                 "vector_layer_failed", layer=layer, file=vector_file.name, error=str(e)
             )

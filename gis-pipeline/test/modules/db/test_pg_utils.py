@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from datetime import UTC, date
 from datetime import datetime as dt
-from datetime import time
+from datetime import time as dtime
 from decimal import Decimal
 from unittest.mock import MagicMock, Mock, patch
 
@@ -13,6 +13,11 @@ import pandas as pd
 import pytest
 import sqlalchemy
 import sqlalchemy.exc
+from pandas.io.sql import SQLDatabase, SQLTable
+from shapely.geometry import Point
+from sqlalchemy.dialects import postgresql
+from structlog.testing import capture_logs
+
 from gis_pipeline.modules.db.pg_utils import (
     DataInserter,
     GIDValidator,
@@ -20,10 +25,6 @@ from gis_pipeline.modules.db.pg_utils import (
     TypeMapper,
 )
 from gis_pipeline.services.mapping import RasterStacColumns
-from pandas.io.sql import SQLDatabase, SQLTable
-from shapely.geometry import Point
-from sqlalchemy.dialects import postgresql
-from structlog.testing import capture_logs
 
 
 # ------------------------------------------
@@ -1518,7 +1519,7 @@ class TestRepairNullGidsEdgeCases:
         assert 1 in result.tolist()
         assert 3 in result.tolist()
         # New ID must not be 1 or 3
-        new_id = [v for v in result.tolist() if v not in (1, 3)][0]
+        new_id = next(v for v in result.tolist() if v not in (1, 3))
         assert new_id not in (1, 3)
 
 
@@ -1956,7 +1957,7 @@ def test_postgres_dtypes_match_pandas_defaults() -> None:
             "nullable_flag": pd.array([True], dtype="boolean"),
             "obj_flag": pd.Series([True], dtype=object),
             "day": [date(2024, 1, 1)],
-            "clock": [time(12, 0)],
+            "clock": [dtime(12, 0)],
             "text": ["a"],
             "string_dtype": pd.array(["a"], dtype="string"),
             "category": pd.Categorical(["a"]),
@@ -2157,11 +2158,15 @@ def test_add_fk_constraints_runs_unique_then_fk_for_each_definition(
     statements = [str(conn.execute.call_args.args[0]) for conn in conns]
     assert statements == [
         'ALTER TABLE "par" ADD CONSTRAINT "uq_par_code" UNIQUE ("code")',
-        'ALTER TABLE "c1" ADD CONSTRAINT "fk_c1_p" FOREIGN KEY ("p") '
-        'REFERENCES "par" ("code") NOT VALID',
+        (
+            'ALTER TABLE "c1" ADD CONSTRAINT "fk_c1_p" FOREIGN KEY ("p") '
+            'REFERENCES "par" ("code") NOT VALID'
+        ),
         'ALTER TABLE "par" ADD CONSTRAINT "uq_par_id2" UNIQUE ("id2")',
-        'ALTER TABLE "c2" ADD CONSTRAINT "fk_c2_q" FOREIGN KEY ("q") '
-        'REFERENCES "par" ("id2") NOT VALID',
+        (
+            'ALTER TABLE "c2" ADD CONSTRAINT "fk_c2_q" FOREIGN KEY ("q") '
+            'REFERENCES "par" ("id2") NOT VALID'
+        ),
     ]
 
 

@@ -6,11 +6,12 @@ from unittest.mock import MagicMock, patch
 import duckdb
 import geopandas as gpd
 import pytest
+from shapely.geometry import Point
+
 from gis_pipeline.modules.db.materialize import (
     MATERIALIZED_TABLE_NAME,
     materialize_collection,
 )
-from shapely.geometry import Point
 
 
 @pytest.fixture

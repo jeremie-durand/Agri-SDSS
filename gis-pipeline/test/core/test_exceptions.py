@@ -1,6 +1,7 @@
 """Unit tests for core/exceptions.py: the GISPipelineError hierarchy."""
 
 import pytest
+
 from gis_pipeline.core.exceptions import (
     ConfigurationError,
     GISPipelineError,

@@ -11,6 +11,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import structlog
+
 from gis_pipeline.core.config import Config
 from gis_pipeline.core.logging_setup import handle_error
 from gis_pipeline.services.mapping import ColumnMappings
@@ -197,7 +198,7 @@ class DuckDBManager:
         except RuntimeError:
             DuckDBManager._cleanup_temp_file(tmp_path=tmp_path)
             raise
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - temp file cleanup, then re-raised
             DuckDBManager._cleanup_temp_file(tmp_path=tmp_path)
             error_msg = f"Unexpected error saving DataFrame to Parquet: {e}"
             handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)

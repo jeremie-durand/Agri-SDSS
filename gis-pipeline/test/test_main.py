@@ -10,6 +10,9 @@ import geopandas as gpd
 import pandas as pd
 import pytest
 import structlog
+from shapely.geometry import Point
+from structlog.testing import capture_logs
+
 from gis_pipeline import main as main_module
 from gis_pipeline.core.config import Config
 from gis_pipeline.core.exceptions import RasterProcessingError
@@ -19,8 +22,6 @@ from gis_pipeline.main import (
     process_vector_pipeline,
 )
 from gis_pipeline.modules.processing.geoprocessing import GeoprocessingVector
-from shapely.geometry import Point
-from structlog.testing import capture_logs
 
 ROOT_LEVEL_AT_IMPORT: int = logging.getLogger().level
 

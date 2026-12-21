@@ -13,15 +13,16 @@ import geopandas as gpd
 import numpy as np
 import pytest
 import rasterio
+from rasterio.crs import CRS
+from rasterio.transform import from_bounds
+from shapely.geometry import Point
+
 from gis_pipeline.main import process_raster_pipeline, process_vector_pipeline
 from gis_pipeline.modules.io_tools.input_data import discover_geodata
 from gis_pipeline.modules.processing.geoprocessing import (
     geoprocessing_raster_data as _real_geoprocessing_raster_data,
 )
 from gis_pipeline.modules.processing.processing_stac import StacApiResponse
-from rasterio.crs import CRS
-from rasterio.transform import from_bounds
-from shapely.geometry import Point
 
 
 def _make_report() -> dict[str, dict[str, int]]:

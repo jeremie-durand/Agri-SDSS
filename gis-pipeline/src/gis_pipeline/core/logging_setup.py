@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import NoReturn
 
 import structlog
+
 from gis_pipeline.core.config import Config
 
 LOG_FILE_MAX_BYTES = 10 * 1024 * 1024

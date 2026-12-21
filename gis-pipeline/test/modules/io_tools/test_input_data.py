@@ -10,6 +10,9 @@ from unittest.mock import MagicMock, patch
 import geopandas as gpd
 import pandas as pd
 import pytest
+from shapely.geometry import Point
+from structlog.testing import capture_logs
+
 from gis_pipeline.modules.io_tools.input_data import (
     apply_source_dtypes,
     detect_non_spatial_csv,
@@ -19,8 +22,6 @@ from gis_pipeline.modules.io_tools.input_data import (
     read_csv_file,
     read_source_dtypes,
 )
-from shapely.geometry import Point
-from structlog.testing import capture_logs
 
 
 # ------------------------------------------
