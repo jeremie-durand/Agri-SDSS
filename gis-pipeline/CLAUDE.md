@@ -63,8 +63,10 @@ Editor.
 ## Pipeline Behaviour
 
 - Before editing `modules/processing/`, `modules/db/`,
-  `modules/io_tools/input_data.py`, `services/mapping.py` or the orchestration
-  in `main.py`, read [the pipeline rules](docs/ARCHITECTURE.md#pipeline-rules).
+  `modules/io_tools/input_data.py`, `services/mapping.py`, `core/utils.py`
+  (`harmonize_name()`), `core/exceptions.py`, `handle_error()` in
+  `core/logging_setup.py` or the orchestration in `main.py`, read
+  [the pipeline rules](docs/ARCHITECTURE.md#pipeline-rules).
 - Tables are **replaced** each run, not upserted.
 - The run always continues past one bad file or layer. `main.py` catches per-layer
   and per-file errors and counts them in the run report.
