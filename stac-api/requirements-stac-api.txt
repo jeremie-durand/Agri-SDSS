@@ -1,5 +1,5 @@
 annotated-types==0.7.0
-fastapi==0.166.0
+fastapi==0.168.1
 opentelemetry-api==1.46.1
 orjson==3.13.0
 psycopg[binary]==3.3.10
