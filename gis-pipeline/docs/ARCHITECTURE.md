@@ -9,11 +9,12 @@
 3. [Core Components](#core-components)
 4. [Module Structure](#module-structure)
 5. [Data Flow](#data-flow)
-6. [Database Integration](#database-integration)
-7. [Testing Strategy](#testing-strategy)
-8. [Extending the Pipeline](#extending-the-pipeline)
-9. [Future Improvements](#future-improvements)
-10. [Troubleshooting](#troubleshooting)
+6. [Pipeline Rules](#pipeline-rules)
+7. [Database Integration](#database-integration)
+8. [Testing Strategy](#testing-strategy)
+9. [Extending the Pipeline](#extending-the-pipeline)
+10. [Future Improvements](#future-improvements)
+11. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -161,6 +162,114 @@ vertex and the source area are kept, and only the cut lines add vertices.
   split parent reach the wrong rows; clients must use `split_source_gid`.
 - **Depth limit.** Recursion stops at `MAX_SPLIT_DEPTH`; a piece still above
   the threshold then is kept and logged as `feature_split_incomplete`.
+
+## Pipeline Rules
+
+Keep these invariants when changing processing code.
+
+### Vector
+
+- Non-spatial CSVs (no lat/lon aliases) go straight to DuckDB Parquet and
+  skip PostGIS.
+- Spatial CSVs load in one shot. Every other format is read **layer by layer
+  in chunks of `CHUNK_SIZE` (50 000) rows** to bound memory:
+  - the first chunk uses `override_method="replace"` and later chunks use
+    `"append"`;
+  - `gid_offset` keeps GIDs unique across chunks;
+  - chunk GeoParquet parts are staged under `.chunks/<table>/`, then combined by
+    `DuckDBManager.finalize_chunked_geoparquet()`.
+- `insert_table_data()` mutates `gid` in place to apply the offset. The
+  GeoParquet export relies on that, so keep the frame shared (no defensive
+  `.copy()`).
+- Per-table steps, in order: `validate_vector_data` → `harmonize_gdf` →
+  `clean_geometries_gdf` → `harmonize_crs_gdf` →
+  `split_large_geometries_gdf` → PostGIS → GeoParquet →
+  `trigger_materialize_and_notify`.
+- `split_large_geometries_gdf` bounds the size of a single stored
+  feature ([large geometry
+  splitting](#large-geometry-splitting)):
+  - only a Polygon or MultiPolygon above `SPLIT_MAX_VERTICES` is split, and
+    every source vertex and the source area are kept;
+  - a chunked layer always stays whole (`feature_not_split`, reason `chunked`): its
+    gids are offset by the source row, so pieces would collide with the next
+    chunk's gids;
+  - a split layer gets `split_source_gid` and `split_part`, and its `gid` is
+    renumbered, so a layer that already has either column stays unsplit
+    (`column_conflict`);
+  - a split GPKG parent loses its unique key: an FK on one of its attributes
+    is skipped and one on `gid` reaches the wrong rows, so children must use
+    `split_source_gid`;
+  - lines and points always stay whole;
+  - recursion stops at `MAX_SPLIT_DEPTH`, keeping an oversized piece and
+    logging `feature_split_incomplete`.
+- `is_ingested_layer()` (`io_tools/input_data.py`) decides which layers are
+  skipped, for `main.py` and `convert_vector_files_to_gdf()` alike. It leaves
+  out QGIS internal layers (`QGISInternalLayers`) and ESRI geometric-network
+  system tables: non-spatial `N_<number>_<name>` layers of a `.gdb`
+  (`EsriSystemLayerPatterns`). They carry no geometry, and their `BLOB`
+  pages broke vector-api (#289). A skipped layer is logged as `layer_skipped`
+  and changes no report counter. Always add a new rule there, instead of at a call site.
+- GPKG foreign keys are re-applied after all layers of the file are loaded.
+- After all vectors, `stamp_gee_flags_on_field_boundaries()` sets `gee_field_id`
+  and `has_gee_data` on `som_field_boundaries` and rewrites its GeoParquet so
+  both stores agree ([`gid` is not
+  `FIELD_ID`](../../.claude/rules/python.md#cross-service-contracts)).
+  `scripts/build_field_id_map.py` regenerates the CSV from the source layers.
+- Tables are **replaced** each run, not upserted.
+
+### Raster
+
+- Target CRS is `--crs`, unless the file stem matches a
+  `RasterTargetCRSOverrides` keyword (e.g. `siigsol` → EPSG:32198).
+- Same source and target CRS → `gdal_translate`, so there is no resampling pass.
+  Otherwise `gdalwarp` with bilinear resampling. Pass `near` for categorical
+  rasters.
+- COG profile `default`: DEFLATE, BIGTIFF=YES, overviews AUTO. Output is
+  `<harmonized_name>_cog.tif` in `Config.RASTER_COG_PATH`.
+- `GeoprocessingRaster._render_params` computes the `bidx` and `rescale` that
+  TiTiler needs. Keep it in step with the href rules in
+  [../../docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md#stac-asset-hrefs).
+- STAC datetime priority: metadata keys/tags → shallow metadata values →
+  filename (`YYYYMMDD[_T-]HHMMSS`, `YYYYMMDD`, bare `19xx`/`20xx` year) →
+  `Config.DEFAULT_DATETIME` (1950-01-01 UTC).
+- The collection is POSTed once per run. Each item is POSTed, then PUT on
+  `409`, so every re-run updates in place.
+- Every STAC payload goes through `_clean_metadata()`, which converts numpy
+  scalars, NaN/Inf and dates to JSON-safe values.
+
+### Ingestion rules
+
+- **GID**: existing `gid` (after alias renaming) → a `RangeIndex` shifted to
+  start at 1 → generated sequence. Null GIDs are repaired, not dropped. A
+  PRIMARY KEY is added afterwards so TiPg detects it.
+- **Identifiers**: `harmonize_name()` truncates to
+  `POSTGRES_MAX_NAME_LENGTH` (50) and appends `_` plus 6 MD5 hex characters.
+- **Geometry repair**: `shapely.make_valid`, keeping only parts of the input
+  dimension. A geometry left with none is dropped with a warning. Overlaps are
+  logged and kept.
+- `services/mapping.py` enums are the single source of truth for formats,
+  column aliases, null tokens, CSV source CRS, raster CRS overrides, naming
+  patterns and SQL types. Always extend them there, instead of inline.
+- **Vector column types** come from `VectorSqlTypes` and
+  `VECTOR_SQL_TYPE_BY_KIND` in `mapping.py`: `TypeMapper.postgres_dtypes()`
+  passes them as `dtype=` to every `to_postgis`/`to_sql` call. The table copies
+  pandas' own defaults, and `test_postgres_dtypes_match_pandas_defaults` fails
+  when they drift (on a pandas bump, decide there). The raster `cogs` table
+  uses `RasterStacColumns` instead.
+
+### Failure model
+
+- The run always continues past one bad file or layer. `main.py` catches per-layer
+  and per-file errors and counts them in the run report.
+- A raster batch fails (`RasterProcessingError`) only if **every** raster
+  fails.
+- STAC publishing, the materialize trigger, the vector-api notification and
+  GEE stamping are best-effort: they always log and continue.
+- Raise the service hierarchy in `core/exceptions.py` (`GISPipelineError` →
+  `VectorProcessingError`, `RasterProcessingError`, `ConfigurationError`).
+  Wrap unexpected errors at the pipeline boundary with `raise … from e`.
+- `handle_error(logger, msg, exc_class)` logs with a traceback and then raises.
+  Use it for fatal paths.
 
 ---
 
