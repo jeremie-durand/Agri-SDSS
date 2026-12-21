@@ -56,7 +56,8 @@ What needs a rebuild:
 
 - Before editing `map.html`, `config.js`, `state.js`, `data-catalog.js`,
   `leaflet-offline-sw.js` or the vendored `chart.umd.min.js` and
-  `turf.min.js`, read [the front-end rules](README.md#front-end-code-rules).
+  `turf.min.js`, or adding a CDN `<script>` to any `html/` page, read
+  [the front-end rules](README.md#front-end-code-rules).
 - Call backends only through the same-origin proxy paths (`/vector-api/`,
   `/raster-api/`, `/stac-api/`, `/process-api/`, `/aac-identify/`), always
   instead of a service host or port.

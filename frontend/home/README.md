@@ -278,13 +278,13 @@ returns no growing degree days total in 500–4000 °C·d, the auto-fill falls b
   redirects. `make smoke-browser-pages` follows each one.
 - `sub_filter` needs uncompressed upstream bodies. Keep
   `proxy_set_header Accept-Encoding ""` on every location that uses it.
+
+### Front-end code rules
+
 - Security headers and CSP come from Caddy. A new CDN script on a home page
   must be allowed in `caddy/Caddyfile`'s site policy, which lists unpkg, cdnjs
   and jsdelivr. The API paths have their own, wider policy (see
   [caddy/CLAUDE.md](../../caddy/CLAUDE.md#security-headers)).
-
-### Front-end code rules
-
 - Map entry point: `map.html` loads the vendored and CDN libraries, then
   `/runtime-config.js`, then `js/app.js` as a module. `config.js` merges
   `window.AGRI_CONFIG` over its defaults, and `state.js` holds the shared
