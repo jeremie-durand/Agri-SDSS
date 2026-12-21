@@ -35,7 +35,7 @@ def postgis_integration_client():
     try:
         with TestClient(app, raise_server_exceptions=False) as client:
             yield client
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - any startup failure skips the module
         pytest.skip(
             f"PostgreSQL unavailable — skipping PostGIS integration tests: {exc}"
         )

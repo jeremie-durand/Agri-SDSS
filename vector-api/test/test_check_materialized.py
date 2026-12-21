@@ -102,8 +102,10 @@ def test_nothing_to_report(
     assert main() == 0
 
     assert capsys.readouterr().out.splitlines() == [
-        "0 of 3 collections are geometry collections above 1 MB "
-        "without a usable .duckdb"
+        (
+            "0 of 3 collections are geometry collections above 1 MB "
+            "without a usable .duckdb"
+        )
     ]
 
 
@@ -122,8 +124,10 @@ def test_non_identifier_stem_is_not_scanned(
     assert main() == 0
 
     assert capsys.readouterr().out.splitlines() == [
-        "0 of 2 collections are geometry collections above 1 MB "
-        "without a usable .duckdb"
+        (
+            "0 of 2 collections are geometry collections above 1 MB "
+            "without a usable .duckdb"
+        )
     ]
 
 

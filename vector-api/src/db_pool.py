@@ -1,11 +1,10 @@
 """Shared asyncpg connection pool for custom vector-api routers."""
 
 import os
-from typing import Optional
 
 import asyncpg
 
-_pool: Optional[asyncpg.Pool] = None
+_pool: asyncpg.Pool | None = None
 
 
 async def get_pool() -> asyncpg.Pool:

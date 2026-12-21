@@ -29,9 +29,8 @@ def _client_over(data_dir: Path) -> Iterator[TestClient]:
     try:
         with patch(
             "vector_api.parquet_router.get_shared_manager", return_value=manager
-        ):
-            with TestClient(app, raise_server_exceptions=False) as client:
-                yield client
+        ), TestClient(app, raise_server_exceptions=False) as client:
+            yield client
     finally:
         manager.close()
 

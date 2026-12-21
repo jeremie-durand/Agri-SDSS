@@ -70,9 +70,11 @@ def catalog_client(
     manager = DuckDBManager(data_dir=str(temp_parquet_dir))
     app = FastAPI()
     app.include_router(parquet_router)
-    with patch("vector_api.parquet_router.get_shared_manager", return_value=manager):
-        with TestClient(app, raise_server_exceptions=False) as client:
-            yield client
+    with (
+        patch("vector_api.parquet_router.get_shared_manager", return_value=manager),
+        TestClient(app, raise_server_exceptions=False) as client,
+    ):
+        yield client
     manager.close()
 
 
@@ -123,21 +125,21 @@ def test_catalog_walk_keeps_open_materialized_collections_under_the_cap(
     app.include_router(parquet_router)
     seen: dict[int, duckdb.DuckDBPyConnection] = {}
     try:
-        with patch(
-            "vector_api.parquet_router.get_shared_manager", return_value=manager
+        with (
+            patch("vector_api.parquet_router.get_shared_manager", return_value=manager),
+            TestClient(app, raise_server_exceptions=False) as client,
         ):
-            with TestClient(app, raise_server_exceptions=False) as client:
-                listed = client.get("/parquet/collections").json()["collections"]
-                assert len(listed) == WALK_COLLECTIONS
-                for collection in listed:
-                    resp = client.get(
-                        f"/parquet/collections/{collection['id']}/items?limit=1"
-                    )
-                    assert resp.status_code == 200, collection["id"]
-                    open_now = manager._materialized_conns
-                    assert len(open_now) <= WALK_MAX_OPEN, sorted(open_now)
-                    for conn, _ in open_now.values():
-                        seen[id(conn)] = conn
+            listed = client.get("/parquet/collections").json()["collections"]
+            assert len(listed) == WALK_COLLECTIONS
+            for collection in listed:
+                resp = client.get(
+                    f"/parquet/collections/{collection['id']}/items?limit=1"
+                )
+                assert resp.status_code == 200, collection["id"]
+                open_now = manager._materialized_conns
+                assert len(open_now) <= WALK_MAX_OPEN, sorted(open_now)
+                for conn, _ in open_now.values():
+                    seen[id(conn)] = conn
 
         still_open = {id(conn) for conn, _ in manager._materialized_conns.values()}
         dropped = [conn for key, conn in seen.items() if key not in still_open]

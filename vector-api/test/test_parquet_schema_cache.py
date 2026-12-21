@@ -96,10 +96,12 @@ def test_collection_listing_recovers_extent_after_failed_bbox_scan(
     app = FastAPI()
     app.include_router(parquet_router)
 
-    with patch("vector_api.parquet_router.get_shared_manager", return_value=manager):
-        with TestClient(app) as client:
-            first = client.get("/parquet/collections").json()["collections"][0]
-            second = client.get("/parquet/collections").json()["collections"][0]
+    with (
+        patch("vector_api.parquet_router.get_shared_manager", return_value=manager),
+        TestClient(app) as client,
+    ):
+        first = client.get("/parquet/collections").json()["collections"][0]
+        second = client.get("/parquet/collections").json()["collections"][0]
 
     assert first["extent"] is None
     assert second["extent"]["spatial"]["bbox"][0] == pytest.approx(EXPECTED_BBOX)
@@ -131,9 +133,11 @@ def _points(count: int) -> list[Point]:
 def client(manager: DuckDBManager) -> Iterator[TestClient]:
     app = FastAPI()
     app.include_router(parquet_router)
-    with patch("vector_api.parquet_router.get_shared_manager", return_value=manager):
-        with TestClient(app, raise_server_exceptions=False) as test_client:
-            yield test_client
+    with (
+        patch("vector_api.parquet_router.get_shared_manager", return_value=manager),
+        TestClient(app, raise_server_exceptions=False) as test_client,
+    ):
+        yield test_client
 
 
 def _invalidate(client: TestClient, collection_id: str) -> None:

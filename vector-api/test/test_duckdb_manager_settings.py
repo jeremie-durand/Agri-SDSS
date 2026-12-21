@@ -119,9 +119,8 @@ def test_invalid_setting_is_a_server_error_not_a_bad_collection_id(
     with patch(
         "vector_api.parquet_router.get_shared_manager",
         side_effect=lambda: DuckDBManager(data_dir=str(tmp_path)),
-    ):
-        with TestClient(app) as client:
-            resp = client.get("/parquet/collections/any_collection/items")
+    ), TestClient(app) as client:
+        resp = client.get("/parquet/collections/any_collection/items")
 
     assert resp.status_code == 500
     assert "VECTOR_API_MAX_OPEN_DUCKDB" not in resp.text

@@ -258,9 +258,8 @@ def corrupt_parquet_client(corrupt_parquet_dir):
 
     with patch(
         "vector_api.parquet_router.get_shared_manager", return_value=real_manager
-    ):
-        with TestClient(test_app, raise_server_exceptions=False) as client:
-            yield client
+    ), TestClient(test_app, raise_server_exceptions=False) as client:
+        yield client
 
     real_manager.conn.close()
 
@@ -282,9 +281,8 @@ def nonspatial_parquet_client(nonspatial_parquet_dir):
 
     with patch(
         "vector_api.parquet_router.get_shared_manager", return_value=real_manager
-    ):
-        with TestClient(test_app) as client:
-            yield client
+    ), TestClient(test_app) as client:
+        yield client
 
     real_manager.conn.close()
 
@@ -330,9 +328,8 @@ def test_spatial_extension_failure_returns_503():
     with patch(
         "vector_api.parquet_router.get_shared_manager",
         side_effect=DuckDBSpatialExtensionError("spatial extension failed"),
-    ):
-        with TestClient(test_app, raise_server_exceptions=False) as client:
-            resp = client.get("/parquet/collections/any_collection")
+    ), TestClient(test_app, raise_server_exceptions=False) as client:
+        resp = client.get("/parquet/collections/any_collection")
 
     assert resp.status_code == 503
 

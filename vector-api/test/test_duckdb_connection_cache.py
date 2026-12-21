@@ -253,7 +253,7 @@ def test_materialized_queries_never_exceed_the_query_slots(
         def query(collection_id: str) -> None:
             try:
                 manager.get_item_by_id(collection_id, 1)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - collected and asserted below
                 errors.append(exc)
 
         threads = [

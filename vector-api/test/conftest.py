@@ -135,9 +135,8 @@ def parquet_app_client(temp_parquet_dir, sample_geoparquet):
     app.include_router(parquet_router)
     with patch(
         "vector_api.parquet_router.get_shared_manager", return_value=real_manager
-    ):
-        with TestClient(app) as client:
-            yield client
+    ), TestClient(app) as client:
+        yield client
     real_manager.close()
 
 
@@ -156,7 +155,6 @@ def parquet_locale_client(
     app.add_middleware(LocaleASGIMiddleware)
     with patch(
         "vector_api.parquet_router.get_shared_manager", return_value=real_manager
-    ):
-        with TestClient(app, raise_server_exceptions=False) as client:
-            yield client
+    ), TestClient(app, raise_server_exceptions=False) as client:
+        yield client
     real_manager.close()

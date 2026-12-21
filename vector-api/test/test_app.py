@@ -36,9 +36,9 @@ def app_client():
         patch("vector_api.app.connect_to_db", new=AsyncMock()),
         patch("vector_api.app.register_collection_catalog", new=AsyncMock()),
         patch("vector_api.app.close_db_connection", new=AsyncMock()),
+        TestClient(app, raise_server_exceptions=True) as client,
     ):
-        with TestClient(app, raise_server_exceptions=True) as client:
-            yield client
+        yield client
 
 
 # --- Landing pages ---
@@ -211,9 +211,9 @@ def test_lifespan_calls_connect_to_db_on_startup():
         patch("vector_api.app.connect_to_db", mock_connect),
         patch("vector_api.app.register_collection_catalog", new=AsyncMock()),
         patch("vector_api.app.close_db_connection", new=AsyncMock()),
+        TestClient(app),
     ):
-        with TestClient(app):
-            pass
+        pass
     mock_connect.assert_awaited_once()
 
 
@@ -225,9 +225,9 @@ def test_lifespan_calls_close_db_on_shutdown():
         patch("vector_api.app.connect_to_db", new=AsyncMock()),
         patch("vector_api.app.register_collection_catalog", new=AsyncMock()),
         patch("vector_api.app.close_db_connection", mock_close),
+        TestClient(app),
     ):
-        with TestClient(app):
-            pass
+        pass
     mock_close.assert_awaited_once()
 
 
@@ -249,10 +249,10 @@ def test_lifespan_serves_while_warmup_runs_and_cancels_it_on_shutdown():
         patch("vector_api.app.register_collection_catalog", new=AsyncMock()),
         patch("vector_api.app.close_db_connection", new=AsyncMock()),
         patch("vector_api.app.warm_schema_cache", new=endless_warmup),
+        TestClient(app) as client,
     ):
-        with TestClient(app) as client:
-            assert client.get("/").status_code == 200
-            assert events == ["started"]
+        assert client.get("/").status_code == 200
+        assert events == ["started"]
 
     assert events == ["started", "cancelled"]
 
@@ -266,9 +266,9 @@ def test_lifespan_shutdown_after_warmup_finished():
         patch("vector_api.app.register_collection_catalog", new=AsyncMock()),
         patch("vector_api.app.close_db_connection", new=AsyncMock()),
         patch("vector_api.app.warm_schema_cache", new=warmup),
+        TestClient(app) as client,
     ):
-        with TestClient(app) as client:
-            assert client.get("/").status_code == 200
+        assert client.get("/").status_code == 200
 
     warmup.assert_awaited_once()
 

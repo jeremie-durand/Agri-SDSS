@@ -8,7 +8,7 @@ import json
 import logging
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import anyio
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -151,7 +151,7 @@ def get_duckdb_manager() -> DuckDBManager:
         )
 
 
-def build_links(request: Request, collection_id: Optional[str] = None) -> List[Dict]:
+def build_links(request: Request, collection_id: str | None = None) -> list[dict]:
     """Build OGC-style links for responses.
 
     Args:
@@ -315,8 +315,8 @@ def _collections_body(request: Request) -> dict[str, Any]:
         }
     except HTTPException:
         raise
-    except Exception as e:
-        logger.error("Error listing collections: %s", e, exc_info=True)
+    except Exception:
+        logger.exception("Error listing collections")
         raise HTTPException(status_code=500, detail=_("Internal server error"))
 
 
@@ -408,8 +408,8 @@ def _collection_body(request: Request, collection_id: str) -> dict[str, Any]:
         }
     except HTTPException:
         raise
-    except Exception as e:
-        logger.error("Error getting collection %s: %s", collection_id, e, exc_info=True)
+    except Exception:
+        logger.exception("Error getting collection %s", collection_id)
         raise HTTPException(status_code=500, detail=_("Internal server error"))
 
 
@@ -425,7 +425,7 @@ async def get_items(
         default=10, ge=1, le=10000, description="Number of items to return"
     ),
     offset: int = Query(default=0, ge=0, description="Number of items to skip"),
-    bbox: Optional[str] = Query(
+    bbox: str | None = Query(
         default=None,
         description="Bounding box filter: minx,miny,maxx,maxy",
     ),
@@ -522,8 +522,8 @@ def _items_body(
         raise
     except FeatureTooLargeError as e:
         raise _feature_too_large(e)
-    except Exception as e:
-        logger.error("Error getting items from %s: %s", collection_id, e, exc_info=True)
+    except Exception:
+        logger.exception("Error getting items from %s", collection_id)
         raise HTTPException(status_code=500, detail=_("Internal server error"))
 
 
@@ -619,13 +619,11 @@ def _item_body(request: Request, collection_id: str, item_id: str) -> dict[str, 
         raise
     except FeatureTooLargeError as e:
         raise _feature_too_large(e)
-    except Exception as e:
-        logger.error(
-            "Error getting item %s from %s: %s",
+    except Exception:
+        logger.exception(
+            "Error getting item %s from %s",
             item_id,
             collection_id,
-            e,
-            exc_info=True,
         )
         raise HTTPException(status_code=500, detail=_("Internal server error"))
 
@@ -693,10 +691,8 @@ def _queryables_body(request: Request, collection_id: str) -> dict[str, Any]:
         }
     except HTTPException:
         raise
-    except Exception as e:
-        logger.error(
-            "Error getting queryables for %s: %s", collection_id, e, exc_info=True
-        )
+    except Exception:
+        logger.exception("Error getting queryables for %s", collection_id)
         raise HTTPException(status_code=500, detail=_("Internal server error"))
 
 
@@ -714,7 +710,7 @@ def _json_schema_type(duckdb_type: str) -> str:
 
 
 @router.post("/collections/{collection_id}/invalidate", response_class=JSONResponse)
-async def invalidate_collection(collection_id: str) -> Dict[str, Any]:
+async def invalidate_collection(collection_id: str) -> dict[str, Any]:
     """Drop the cached materialized connection and schema of a collection.
 
     Called after an external rebuild (the manual CLI script or gis-pipeline's

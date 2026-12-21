@@ -91,8 +91,10 @@ def test_count_without_a_row_raises_and_closes_the_connection(tmp_path: Path) ->
     conn = MagicMock()
     conn.execute.return_value.fetchone.return_value = None
 
-    with patch("vector_api.materialize.duckdb.connect", return_value=conn):
-        with pytest.raises(RuntimeError, match="returned no row"):
-            materialize_collection(tmp_path / "in.parquet", tmp_path / "out.duckdb")
+    with (
+        patch("vector_api.materialize.duckdb.connect", return_value=conn),
+        pytest.raises(RuntimeError, match="returned no row"),
+    ):
+        materialize_collection(tmp_path / "in.parquet", tmp_path / "out.duckdb")
 
     conn.close.assert_called_once()
