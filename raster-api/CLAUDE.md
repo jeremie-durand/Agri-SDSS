@@ -42,7 +42,7 @@ docker compose restart home
 
 ```text
 src/                     Copied to /app/raster_api — import as the raster_api package
-  main.py                Imports TiTiler's app singleton and adds collections_router
+  main.py                Imports TiTiler's app singleton, adds collections_router and middleware
   collections_router.py  GET /collections: *.tif / *.tiff in RASTER_COG_DIR
 test/                    Bind-mounted at /app/raster_api/test
 scripts/entrypoint.sh    Waits for the database, then execs uvicorn
@@ -96,10 +96,10 @@ that also covers the `RASTER_COG_DIR` default in
 
 ## Internationalization and Logging
 
-- `raster-api` is not wired to `agri_i18n`. Its errors are TiTiler's, in
-  English. If you add user-facing validation to a custom router, wire in
-  `LocaleASGIMiddleware` the way vector-api does rather than hard-coding
-  French.
+- `main.py` adds `agri_i18n`'s `LocaleASGIMiddleware` outermost, and the image
+  compiles the catalogs in an `i18n` build stage, as vector-api does. Messages
+  written here go through `_()` with a literal msgid, French by default.
+  TiTiler's own errors stay English.
 - There is no custom logging. Use the shared
   [logging rule](../.claude/rules/python.md#logging) for anything you add.
 
@@ -107,7 +107,7 @@ that also covers the `RASTER_COG_DIR` default in
 
 | Marker | File | What it exercises |
 | --- | --- | --- |
-| `unit` | `test_collections_endpoint.py`, `test_raster_app_routes.py` | directory scan on `tmp_path`; route surface of `raster_api.main.app` |
+| `unit` | `test_collections_endpoint.py`, `test_raster_app_routes.py`, `test_locale_middleware.py` | directory scan on `tmp_path`; route surface and middleware order of `raster_api.main.app` |
 | `integration` | `test_collections_endpoint.py`, `test_raster_api_cog_integration.py` | the real TiTiler app via `TestClient` on a generated GeoTIFF |
 
 - Nothing live is needed; "integration" here means real GDAL rendering in

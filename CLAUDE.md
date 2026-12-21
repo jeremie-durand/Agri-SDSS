@@ -178,8 +178,9 @@ Each Python service has `Dockerfile.<service>`, `requirements-<service>*.txt`,
 Service boundaries are hard:
 
 - **No service imports another service's Python code.** `agri_i18n` is the only
-  shared package (used by `process-api`, `vector-api` and `chatbot`); `scripts/`
-  is operator tooling run standalone, not a library to import from.
+  shared package (used by `process-api`, `vector-api`, `raster-api` and
+  `chatbot`); `scripts/` is operator tooling run standalone, not a library to
+  import from.
 - Reuse across services happens over HTTP, through the internal service URLs
   already wired in `docker-compose.yml` — not by reaching into a sibling
   directory. "Reuse existing utilities" in [Key Patterns](#key-patterns-to-follow)
