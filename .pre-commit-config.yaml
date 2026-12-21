@@ -10,7 +10,7 @@ repos:
       - id: isort
         args: ["--profile", "black", "--project", "gis_pipeline"]
   - repo: https://github.com/ambv/black
-    rev: 26.1.0
+    rev: 26.12.0
     hooks:
       - id: black
         language_version: python3
