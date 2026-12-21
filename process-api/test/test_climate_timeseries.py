@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Any, Dict
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -30,6 +30,7 @@ from processes.climate_backend.models import (
 )
 from processes.climate_timeseries import ClimateTimeseriesProcessor
 from processes.climate_timeseries_metadata import PROCESS_METADATA
+from pydantic import ValidationError
 from pygeoapi.process.base import ProcessorExecuteError
 
 import agri_i18n
@@ -46,7 +47,7 @@ def _english_messages():
 # Sample registry (mirrors real climate_datasets.yaml structure)
 # ---------------------------------------------------------------------------
 
-SAMPLE_REGISTRY: Dict[str, Any] = {
+SAMPLE_REGISTRY: dict[str, Any] = {
     "cmip6_espo_g6_r2": {
         "title": "ESPO-G6-R2 CMIP6 Projections",
         "provider": "pavics",
@@ -167,7 +168,7 @@ def mock_db_connection():
 
 
 @pytest.fixture
-def minimal_valid_data() -> Dict[str, Any]:
+def minimal_valid_data() -> dict[str, Any]:
     """Minimal valid process input dict for a bbox CMIP6 query."""
     return {
         "location_type": "bbox",
@@ -234,7 +235,7 @@ class TestClimateTimeseriesInput:
         assert obj.dataset == "cmip6_espo_g6_r2"
 
     def test_invalid_scenario_rejected(self):
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             ClimateTimeseriesInput(
                 location_type="bbox",
                 bbox=[-72.0, 45.0, -71.0, 46.0],
@@ -247,7 +248,7 @@ class TestClimateTimeseriesInput:
 
     def test_tas_variable_rejected(self):
         """tas is not available in CMIP6 ESPO-G6-R2."""
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             ClimateTimeseriesInput(
                 location_type="bbox",
                 bbox=[-72.0, 45.0, -71.0, 46.0],
@@ -259,7 +260,7 @@ class TestClimateTimeseriesInput:
             )
 
     def test_start_after_end_rejected(self):
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             ClimateTimeseriesInput(
                 location_type="bbox",
                 bbox=[-72.0, 45.0, -71.0, 46.0],
@@ -271,7 +272,7 @@ class TestClimateTimeseriesInput:
             )
 
     def test_empty_model_rejected(self):
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             ClimateTimeseriesInput(
                 location_type="bbox",
                 bbox=[-72.0, 45.0, -71.0, 46.0],
@@ -283,7 +284,7 @@ class TestClimateTimeseriesInput:
             )
 
     def test_bbox_minx_gte_maxx_rejected(self):
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             ClimateTimeseriesInput(
                 location_type="bbox",
                 bbox=[-71.0, 45.0, -72.0, 46.0],
@@ -295,7 +296,7 @@ class TestClimateTimeseriesInput:
             )
 
     def test_missing_bbox_field_rejected(self):
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             ClimateTimeseriesInput(
                 location_type="bbox",
                 # bbox omitted
@@ -663,18 +664,17 @@ class TestCMIPBackendFetch:
             CMIPBackend,
             "_open_dataset",
             side_effect=ProcessorExecuteError("Failed to open OPeNDAP dataset"),
-        ):
-            with pytest.raises(ProcessorExecuteError, match="Failed to open OPeNDAP"):
-                cmip_backend.fetch(
-                    bbox=(-72.0, 45.0, -71.0, 46.0),
-                    variables=["tasmin"],
-                    start_date="2050-01-01",
-                    end_date="2050-01-05",
-                    aggregation="daily",
-                    dataset="cmip6_espo_g6_r2",
-                    scenario="ssp245",
-                    model="MPI-ESM1-2-LR",
-                )
+        ), pytest.raises(ProcessorExecuteError, match="Failed to open OPeNDAP"):
+            cmip_backend.fetch(
+                bbox=(-72.0, 45.0, -71.0, 46.0),
+                variables=["tasmin"],
+                start_date="2050-01-01",
+                end_date="2050-01-05",
+                aggregation="daily",
+                dataset="cmip6_espo_g6_r2",
+                scenario="ssp245",
+                model="MPI-ESM1-2-LR",
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -772,19 +772,18 @@ class TestClimateTimeseriesProcessorExecute:
         with patch(
             "processes.location_utils.psycopg.connect",
             return_value=mock_db_connection,
-        ):
-            with self._mock_backend_fetch(feature):
-                mime, result = processor_instance.execute(
-                    {
-                        "location_type": "farm_id",
-                        "farm_id": "42",
-                        "variables": ["tasmin"],
-                        "start_date": "2050-01-01",
-                        "end_date": "2050-01-05",
-                        "scenario": "ssp245",
-                        "model": "MPI-ESM1-2-LR",
-                    }
-                )
+        ), self._mock_backend_fetch(feature):
+            mime, _result = processor_instance.execute(
+                {
+                    "location_type": "farm_id",
+                    "farm_id": "42",
+                    "variables": ["tasmin"],
+                    "start_date": "2050-01-01",
+                    "end_date": "2050-01-05",
+                    "scenario": "ssp245",
+                    "model": "MPI-ESM1-2-LR",
+                }
+            )
         assert mime == "application/geo+json"
 
     def test_execute_processor_repr(self, processor_instance):

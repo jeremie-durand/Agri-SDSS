@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import Callable, Coroutine
-from typing import Any, Self
+from typing import Any, ClassVar, Self
 
 import pytest
 import tools_registry
@@ -90,9 +90,9 @@ class _JobResponse:
 class _JobFakeClient:
     """httpx.AsyncClient stand-in replaying scripted process-api answers."""
 
-    answers: list[_JobResponse] = []
-    calls: list[tuple[str, str, dict[str, str] | None]] = []
-    client_headers: list[object] = []
+    answers: ClassVar[list[_JobResponse]] = []
+    calls: ClassVar[list[tuple[str, str, dict[str, str] | None]]] = []
+    client_headers: ClassVar[list[object]] = []
 
     def __init__(self, *args: object, **kwargs: object) -> None:
         _JobFakeClient.client_headers.append(kwargs.get("headers"))

@@ -3,6 +3,7 @@ Unit tests for Sentinel-2 Earth Observation data fetch process.
 Tests the eo_sentinel_fetch.py module functionality.
 """
 
+import contextlib
 import hashlib
 import json
 import multiprocessing
@@ -365,9 +366,11 @@ def test_execute_rejects_invalid_geometry(processor_instance):
         "temporal_extent": ["2024-06-01", "2024-08-31"],
         "output_products": ["ndvi"],
     }
-    with patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}):
-        with pytest.raises(ProcessorExecuteError, match="Invalid geometry"):
-            processor_instance.execute(data)
+    with (
+        patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}),
+        pytest.raises(ProcessorExecuteError, match="Invalid geometry"),
+    ):
+        processor_instance.execute(data)
 
 
 def test_execute_rejects_both_geometry_and_id(processor_instance, sample_farm_geometry):
@@ -403,8 +406,9 @@ def test_execute_validates_farm_size(processor_instance, sample_farm_geometry_la
 # ------------------------------------------
 def test_get_geometry_from_db_success(processor_instance, mock_db_connection):
     """Test successful geometry retrieval from database."""
-    with patch("psycopg.connect", return_value=mock_db_connection):
-        with patch.dict(
+    with (
+        patch("psycopg.connect", return_value=mock_db_connection),
+        patch.dict(
             os.environ,
             {
                 "POSTGRES_HOST": "localhost",
@@ -413,12 +417,13 @@ def test_get_geometry_from_db_success(processor_instance, mock_db_connection):
                 "POSTGRES_USER": "user",
                 "POSTGRES_PASS": "pass",
             },
-        ):
-            geometry = processor_instance._get_geometry_from_db(4)
+        ),
+    ):
+        geometry = processor_instance._get_geometry_from_db(4)
 
-            assert geometry is not None
-            assert geometry["type"] == "Polygon"
-            assert "coordinates" in geometry
+        assert geometry is not None
+        assert geometry["type"] == "Polygon"
+        assert "coordinates" in geometry
 
 
 def test_get_geometry_from_db_not_found(processor_instance):
@@ -434,12 +439,14 @@ def test_get_geometry_from_db_not_found(processor_instance):
     mock_conn.__enter__.return_value = mock_conn
     mock_conn.__exit__.return_value = None
 
-    with patch("psycopg.connect", return_value=mock_conn):
-        with patch.dict(
+    with (
+        patch("psycopg.connect", return_value=mock_conn),
+        patch.dict(
             os.environ, {"POSTGRES_HOST": "localhost", "POSTGRES_PASS": "testpass"}
-        ):
-            with pytest.raises(ProcessorExecuteError, match="Farm ID .* not found"):
-                processor_instance._get_geometry_from_db(9999)
+        ),
+        pytest.raises(ProcessorExecuteError, match="Farm ID .* not found"),
+    ):
+        processor_instance._get_geometry_from_db(9999)
 
 
 # ------------------------------------------
@@ -555,12 +562,14 @@ def test_convert_to_cog_failure(processor_instance, tmp_path):
     mock_result.returncode = 1
     mock_result.stderr = "GDAL error: invalid file"
 
-    with patch("subprocess.run", return_value=mock_result):
-        with pytest.raises(
+    with (
+        patch("subprocess.run", return_value=mock_result),
+        pytest.raises(
             ProcessorExecuteError,
             match="Could not convert the raster to Cloud Optimized GeoTIFF",
-        ) as excinfo:
-            processor_instance._convert_to_cog(input_file, output_file)
+        ) as excinfo,
+    ):
+        processor_instance._convert_to_cog(input_file, output_file)
 
     assert "GDAL error: invalid file" not in str(
         excinfo.value
@@ -608,9 +617,11 @@ def test_convert_to_cog_removes_partial_file_on_gdal_failure(
             f.write(b"trunc")
         return MagicMock(returncode=1, stderr="GDAL error")
 
-    with patch("subprocess.run", side_effect=failing_gdalwarp):
-        with pytest.raises(ProcessorExecuteError):
-            processor_instance._convert_to_cog(tmp_path / "in.tif", output_file)
+    with (
+        patch("subprocess.run", side_effect=failing_gdalwarp),
+        pytest.raises(ProcessorExecuteError),
+    ):
+        processor_instance._convert_to_cog(tmp_path / "in.tif", output_file)
 
     assert os.listdir(tmp_path) == []
 
@@ -626,9 +637,11 @@ def test_convert_to_cog_removes_partial_file_when_gdal_cannot_run(
             f.write(b"trunc")
         raise OSError("gdalwarp crashed")
 
-    with patch("subprocess.run", side_effect=crashing_gdalwarp):
-        with pytest.raises(OSError):
-            processor_instance._convert_to_cog(tmp_path / "in.tif", output_file)
+    with (
+        patch("subprocess.run", side_effect=crashing_gdalwarp),
+        pytest.raises(OSError),
+    ):
+        processor_instance._convert_to_cog(tmp_path / "in.tif", output_file)
 
     assert os.listdir(tmp_path) == []
 
@@ -1099,7 +1112,7 @@ def test_execute_skips_stac_publish_when_all_products_cached_and_assets_match(
         ),
         patch.object(processor_instance, "_post_to_stac_api") as mock_post,
     ):
-        mimetype, envelope = processor_instance.execute(data)
+        _mimetype, envelope = processor_instance.execute(data)
 
     mock_post.assert_not_called()
     assert envelope["value"]["stac_item_id"] == stac_item_id
@@ -1142,7 +1155,7 @@ def test_execute_republishes_when_marker_asset_set_differs(
             processor_instance, "_post_to_stac_api", return_value=True
         ) as mock_post,
     ):
-        mimetype, envelope = processor_instance.execute(data)
+        _mimetype, envelope = processor_instance.execute(data)
 
     mock_post.assert_called_once()
     assert set(envelope["value"]["assets"]) == {"ndvi", "true_color"}
@@ -1308,13 +1321,15 @@ def test_execute_requires_openeo_token(processor_instance, sample_farm_geometry)
     mock_conn = MagicMock()
     mock_conn.authenticate_oidc_refresh_token.side_effect = Exception("No stored token")
 
-    with patch.dict(os.environ, {}, clear=True):
-        with patch("openeo.connect", return_value=mock_conn):
-            with pytest.raises(
-                ProcessorExecuteError,
-                match="OpenEO authentication failed. No valid refresh token found.",
-            ):
-                processor_instance.execute(data)
+    with (
+        patch.dict(os.environ, {}, clear=True),
+        patch("openeo.connect", return_value=mock_conn),
+        pytest.raises(
+            ProcessorExecuteError,
+            match="OpenEO authentication failed. No valid refresh token found.",
+        ),
+    ):
+        processor_instance.execute(data)
 
 
 # ------------------------------------------
@@ -1332,29 +1347,24 @@ def test_openeo_authentication_auto_load_success(
     }
 
     # Auto-load succeeds (no env var needed)
-    with patch.dict(os.environ, {}, clear=True):
-        with patch("openeo.connect", return_value=mock_openeo_connection):
-            with patch.object(processor_instance, "_convert_to_cog"):
-                with patch("rasterio.open"):
-                    with patch("tempfile.mkdtemp", return_value="/tmp/test"):
-                        try:
-                            processor_instance.execute(data)
-                        except Exception:
-                            # Expected to fail during mocked execution; we only need to verify auth was called
-                            pass
+    with (
+        patch.dict(os.environ, {}, clear=True),
+        patch("openeo.connect", return_value=mock_openeo_connection),
+        patch.object(processor_instance, "_convert_to_cog"),
+        patch("rasterio.open"),
+        patch("tempfile.mkdtemp", return_value="/tmp/test"),
+    ):
+        # Expected to fail during mocked execution; we only need to verify auth was called
+        with contextlib.suppress(Exception):
+            processor_instance.execute(data)
 
-                        # Verify auto-load authentication was called (once, no parameters)
-                        assert (
-                            mock_openeo_connection.authenticate_oidc_refresh_token.call_count
-                            >= 1
-                        )
-                        # First call should be auto-load (no parameters)
-                        first_call_kwargs = mock_openeo_connection.authenticate_oidc_refresh_token.call_args_list[
-                            0
-                        ][
-                            1
-                        ]
-                        assert len(first_call_kwargs) == 0
+        # Verify auto-load authentication was called (once, no parameters)
+        assert mock_openeo_connection.authenticate_oidc_refresh_token.call_count >= 1
+        # First call should be auto-load (no parameters)
+        first_call_kwargs = (
+            mock_openeo_connection.authenticate_oidc_refresh_token.call_args_list[0][1]
+        )
+        assert len(first_call_kwargs) == 0
 
 
 def test_openeo_authentication_called(
@@ -1368,21 +1378,19 @@ def test_openeo_authentication_called(
         "output_products": ["ndvi"],
     }
 
-    with patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}):
-        with patch("openeo.connect", return_value=mock_openeo_connection):
-            with patch.object(processor_instance, "_convert_to_cog"):
-                with patch("rasterio.open"):
-                    with patch("tempfile.mkdtemp", return_value="/tmp/test"):
-                        try:
-                            processor_instance.execute(data)
-                        except Exception:
-                            # Expected to fail during mocked execution; we only need to verify auth was called
-                            pass
+    with (
+        patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}),
+        patch("openeo.connect", return_value=mock_openeo_connection),
+        patch.object(processor_instance, "_convert_to_cog"),
+        patch("rasterio.open"),
+        patch("tempfile.mkdtemp", return_value="/tmp/test"),
+    ):
+        # Expected to fail during mocked execution; we only need to verify auth was called
+        with contextlib.suppress(Exception):
+            processor_instance.execute(data)
 
-                        # Verify OIDC refresh token authentication was called
-                        assert (
-                            mock_openeo_connection.authenticate_oidc_refresh_token.called
-                        )
+        # Verify OIDC refresh token authentication was called
+        assert mock_openeo_connection.authenticate_oidc_refresh_token.called
 
 
 def test_openeo_authentication_uses_refresh_token(
@@ -1402,22 +1410,22 @@ def test_openeo_authentication_uses_refresh_token(
 
     test_token = "a" * 210
 
-    with patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": test_token}, clear=True):
-        with patch("openeo.connect", return_value=mock_conn):
-            try:
-                processor_instance.execute(data)
-            except Exception:
-                # Expected to fail at load_collection; we only need to verify auth calls
-                pass
+    with (
+        patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": test_token}, clear=True),
+        patch("openeo.connect", return_value=mock_conn),
+    ):
+        # Expected to fail at load_collection; we only need to verify auth calls
+        with contextlib.suppress(Exception):
+            processor_instance.execute(data)
 
-            # Verify authenticate_oidc_refresh_token was called exactly once (env var path)
-            assert mock_conn.authenticate_oidc_refresh_token.call_count == 1
+        # Verify authenticate_oidc_refresh_token was called exactly once (env var path)
+        assert mock_conn.authenticate_oidc_refresh_token.call_count == 1
 
-            # Single call: env var token, no client_id
-            call_kwargs = mock_conn.authenticate_oidc_refresh_token.call_args_list[0][1]
-            assert "refresh_token" in call_kwargs
-            assert call_kwargs["refresh_token"] == test_token
-            assert "client_id" not in call_kwargs
+        # Single call: env var token, no client_id
+        call_kwargs = mock_conn.authenticate_oidc_refresh_token.call_args_list[0][1]
+        assert "refresh_token" in call_kwargs
+        assert call_kwargs["refresh_token"] == test_token
+        assert "client_id" not in call_kwargs
 
 
 def test_openeo_authentication_failure(processor_instance, sample_farm_geometry):
@@ -1439,12 +1447,14 @@ def test_openeo_authentication_failure(processor_instance, sample_farm_geometry)
     valid_length_token = "a" * 210
 
     with patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": valid_length_token}):
-        with patch("openeo.connect", return_value=mock_conn):
-            with pytest.raises(
+        with (
+            patch("openeo.connect", return_value=mock_conn),
+            pytest.raises(
                 ProcessorExecuteError,
                 match="OpenEO authentication failed.*expired or invalid.*config file fallback also failed",
-            ):
-                processor_instance.execute(data)
+            ),
+        ):
+            processor_instance.execute(data)
 
         # Both paths attempted: env var call + config file fallback call
         assert mock_conn.authenticate_oidc_refresh_token.call_count == 2
@@ -1473,14 +1483,16 @@ def test_openeo_authentication_envvar_fails_configfile_succeeds(
 
     valid_length_token = "a" * 210
 
-    with patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": valid_length_token}):
-        with patch("openeo.connect", return_value=mock_conn):
-            try:
-                processor_instance.execute(data)
-            except ProcessorExecuteError:
-                raise  # should NOT raise ProcessorExecuteError from auth
-            except (KeyboardInterrupt, Exception):
-                pass  # load_collection stopping is expected
+    with (
+        patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": valid_length_token}),
+        patch("openeo.connect", return_value=mock_conn),
+    ):
+        try:
+            processor_instance.execute(data)
+        except ProcessorExecuteError:
+            raise  # should NOT raise ProcessorExecuteError from auth
+        except (KeyboardInterrupt, Exception):  # noqa: BLE001, S110
+            pass  # load_collection stopping is expected
 
     # Env var attempt + config file fallback both called
     assert mock_conn.authenticate_oidc_refresh_token.call_count == 2
@@ -1500,27 +1512,25 @@ def test_openeo_connection_url(processor_instance, sample_farm_geometry):
         "output_products": ["ndvi"],
     }
 
-    with patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}):
-        with patch("openeo.connect") as mock_connect:
-            mock_conn = MagicMock()
-            mock_conn.authenticate_oidc.return_value = None
-            mock_conn.load_collection.side_effect = Exception("Stop execution")
-            mock_connect.return_value = mock_conn
+    with (
+        patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}),
+        patch("openeo.connect") as mock_connect,
+    ):
+        mock_conn = MagicMock()
+        mock_conn.authenticate_oidc.return_value = None
+        mock_conn.load_collection.side_effect = Exception("Stop execution")
+        mock_connect.return_value = mock_conn
 
-            try:
-                processor_instance.execute(data)
-            except Exception:
-                # Expected to fail at load_collection; we only need to verify connection URL
-                pass
+        # Expected to fail at load_collection; we only need to verify connection URL
+        with contextlib.suppress(Exception):
+            processor_instance.execute(data)
 
-            # Verify connect was called with the expected backend URL
-            mock_connect.assert_called_once()
-            call_args = mock_connect.call_args[0]
-            assert len(call_args) > 0
-            # Should connect to openEO Platform or Copernicus Data Space
-            assert (
-                "openeo" in call_args[0].lower() or "dataspace" in call_args[0].lower()
-            )
+        # Verify connect was called with the expected backend URL
+        mock_connect.assert_called_once()
+        call_args = mock_connect.call_args[0]
+        assert len(call_args) > 0
+        # Should connect to openEO Platform or Copernicus Data Space
+        assert "openeo" in call_args[0].lower() or "dataspace" in call_args[0].lower()
 
 
 def test_openeo_authentication_with_provider_id(
@@ -1539,23 +1549,23 @@ def test_openeo_authentication_with_provider_id(
     }
 
     valid_length_token = "a" * 210
-    with patch.dict(
-        os.environ, {"OPENEO_REFRESH_TOKEN": valid_length_token}, clear=True
+    with (
+        patch.dict(
+            os.environ, {"OPENEO_REFRESH_TOKEN": valid_length_token}, clear=True
+        ),
+        patch("openeo.connect", return_value=mock_conn),
     ):
-        with patch("openeo.connect", return_value=mock_conn):
-            try:
-                processor_instance.execute(data)
-            except Exception:
-                # Expected to fail at load_collection; we only need to verify client_id usage
-                pass
+        # Expected to fail at load_collection; we only need to verify client_id usage
+        with contextlib.suppress(Exception):
+            processor_instance.execute(data)
 
-            # Verify authenticate_oidc_refresh_token was called exactly once (env var path)
-            assert mock_conn.authenticate_oidc_refresh_token.call_count == 1
+        # Verify authenticate_oidc_refresh_token was called exactly once (env var path)
+        assert mock_conn.authenticate_oidc_refresh_token.call_count == 1
 
-            # Single call should NOT include client_id
-            call_kwargs = mock_conn.authenticate_oidc_refresh_token.call_args_list[0][1]
-            assert "client_id" not in call_kwargs
-            assert call_kwargs["refresh_token"] == valid_length_token
+        # Single call should NOT include client_id
+        call_kwargs = mock_conn.authenticate_oidc_refresh_token.call_args_list[0][1]
+        assert "client_id" not in call_kwargs
+        assert call_kwargs["refresh_token"] == valid_length_token
 
 
 # ------------------------------------------
@@ -1807,19 +1817,17 @@ def test_full_execution_flow_with_geometry(
         "cloud_cover_max": 20,
     }
 
-    # Mock all external dependencies
-    with patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}):
-        with patch("openeo.connect", return_value=mock_openeo_connection):
-            with patch.object(processor_instance, "_convert_to_cog"):
-                with patch("rasterio.open"):
-                    with patch("tempfile.mkdtemp", return_value=str(tmp_path)):
-                        # This will fail at openeo execution but validates input processing
-                        try:
-                            processor_instance.execute(data)
-                        except Exception:
-                            # Expected to fail due to mocking limitations (e.g., STAC API calls)
-                            # The test validates that input processing and validation stages pass
-                            pass
+    # Mock all external dependencies. Execution fails at openEO (mocking
+    # limitations); the test validates that input processing and validation pass.
+    with (
+        patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}),
+        patch("openeo.connect", return_value=mock_openeo_connection),
+        patch.object(processor_instance, "_convert_to_cog"),
+        patch("rasterio.open"),
+        patch("tempfile.mkdtemp", return_value=str(tmp_path)),
+        contextlib.suppress(Exception),
+    ):
+        processor_instance.execute(data)
 
 
 @pytest.mark.mocked
@@ -1839,27 +1847,27 @@ def test_full_execution_flow_with_farm_id(
         "aggregation_method": "max",
     }
 
-    with patch.dict(
-        os.environ,
-        {
-            "OPENEO_REFRESH_TOKEN": "a" * 210,
-            "POSTGRES_HOST": "localhost",
-            "POSTGRES_PORT": "5432",
-            "POSTGRES_DBNAME": "test",
-            "POSTGRES_USER": "user",
-            "POSTGRES_PASS": "pass",
-        },
+    with (
+        patch.dict(
+            os.environ,
+            {
+                "OPENEO_REFRESH_TOKEN": "a" * 210,
+                "POSTGRES_HOST": "localhost",
+                "POSTGRES_PORT": "5432",
+                "POSTGRES_DBNAME": "test",
+                "POSTGRES_USER": "user",
+                "POSTGRES_PASS": "pass",
+            },
+        ),
+        patch("psycopg.connect", return_value=mock_db_connection),
+        patch("openeo.connect", return_value=mock_openeo_connection),
+        patch.object(processor_instance, "_convert_to_cog"),
+        patch("rasterio.open"),
+        patch("tempfile.mkdtemp", return_value=str(tmp_path)),
+        # Expected to fail at some point due to mocking
+        contextlib.suppress(Exception),
     ):
-        with patch("psycopg.connect", return_value=mock_db_connection):
-            with patch("openeo.connect", return_value=mock_openeo_connection):
-                with patch.object(processor_instance, "_convert_to_cog"):
-                    with patch("rasterio.open"):
-                        with patch("tempfile.mkdtemp", return_value=str(tmp_path)):
-                            try:
-                                processor_instance.execute(data)
-                            except Exception:
-                                # Expected to fail at some point due to mocking
-                                pass
+        processor_instance.execute(data)
 
 
 # ------------------------------------------
@@ -1875,9 +1883,11 @@ def test_temporal_extent_invalid_format(processor_instance, sample_farm_geometry
         "output_products": ["ndvi"],
     }
 
-    with patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}):
-        with pytest.raises(Exception):  # Should fail validation
-            processor_instance.execute(data)
+    with (
+        patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}),
+        pytest.raises(ProcessorExecuteError),
+    ):
+        processor_instance.execute(data)
 
 
 def test_temporal_extent_reversed_dates(processor_instance, sample_farm_geometry):
@@ -1889,9 +1899,11 @@ def test_temporal_extent_reversed_dates(processor_instance, sample_farm_geometry
         "output_products": ["ndvi"],
     }
 
-    with patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}):
-        with pytest.raises(ProcessorExecuteError):
-            processor_instance.execute(data)
+    with (
+        patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}),
+        pytest.raises(ProcessorExecuteError),
+    ):
+        processor_instance.execute(data)
 
 
 def test_empty_output_products_list(processor_instance, sample_farm_geometry):
@@ -1903,9 +1915,11 @@ def test_empty_output_products_list(processor_instance, sample_farm_geometry):
         "output_products": [],  # Empty list
     }
 
-    with patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}):
-        with pytest.raises(Exception):  # Should fail validation
-            processor_instance.execute(data)
+    with (
+        patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}),
+        pytest.raises(ProcessorExecuteError),
+    ):
+        processor_instance.execute(data)
 
 
 def test_invalid_product_name(processor_instance, sample_farm_geometry):
@@ -1917,9 +1931,11 @@ def test_invalid_product_name(processor_instance, sample_farm_geometry):
         "output_products": ["invalid_product"],
     }
 
-    with patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}):
-        with pytest.raises(Exception):  # Should fail validation
-            processor_instance.execute(data)
+    with (
+        patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}),
+        pytest.raises(ProcessorExecuteError),
+    ):
+        processor_instance.execute(data)
 
 
 def test_cloud_cover_boundary_values(processor_instance, sample_farm_geometry):
@@ -1966,9 +1982,11 @@ def test_invalid_aggregation_method(processor_instance, sample_farm_geometry):
         "aggregation_method": "invalid_method",
     }
 
-    with patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}):
-        with pytest.raises(Exception):  # Should fail validation
-            processor_instance.execute(data)
+    with (
+        patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}),
+        pytest.raises(ProcessorExecuteError),
+    ):
+        processor_instance.execute(data)
 
 
 def test_multipolygon_geometry(processor_instance):
@@ -2005,18 +2023,21 @@ def test_multipolygon_geometry(processor_instance):
 def test_database_connection_failure(processor_instance):
     """Test handling of database connection failure."""
 
-    with patch(
-        "psycopg.connect", side_effect=psycopg.OperationalError("Connection refused")
-    ):
-        with patch.dict(
+    with (
+        patch(
+            "psycopg.connect",
+            side_effect=psycopg.OperationalError("Connection refused"),
+        ),
+        patch.dict(
             os.environ, {"POSTGRES_HOST": "localhost", "POSTGRES_PASS": "testpass"}
-        ):
-            with agri_i18n.use_locale("en"):
-                with pytest.raises(
-                    ProcessorExecuteError,
-                    match="Could not retrieve the farm geometry",
-                ) as excinfo:
-                    processor_instance._get_geometry_from_db(4)
+        ),
+        agri_i18n.use_locale("en"),
+        pytest.raises(
+            ProcessorExecuteError,
+            match="Could not retrieve the farm geometry",
+        ) as excinfo,
+    ):
+        processor_instance._get_geometry_from_db(4)
 
     assert "Connection refused" not in str(
         excinfo.value
@@ -2037,15 +2058,14 @@ def test_malformed_geometry_from_database(processor_instance):
     mock_conn.__enter__.return_value = mock_conn
     mock_conn.__exit__.return_value = None
 
-    with patch("psycopg.connect", return_value=mock_conn):
-        with patch.dict(
+    with (
+        patch("psycopg.connect", return_value=mock_conn),
+        patch.dict(
             os.environ, {"POSTGRES_HOST": "localhost", "POSTGRES_PASS": "testpass"}
-        ):
-            # JSON decode error is now properly caught and wrapped
-            with pytest.raises(
-                ProcessorExecuteError, match="Invalid geometry data"
-            ) as excinfo:
-                processor_instance._get_geometry_from_db(4)
+        ),
+        pytest.raises(ProcessorExecuteError, match="Invalid geometry data") as excinfo,
+    ):
+        processor_instance._get_geometry_from_db(4)
 
     assert "Expecting value" not in str(
         excinfo.value
@@ -2069,19 +2089,21 @@ def test_get_geometry_from_db_invalid_identifier(
     mock_conn.__enter__.return_value = mock_conn
     mock_conn.__exit__.return_value = None
 
-    with patch("psycopg.connect", return_value=mock_conn):
-        with patch.dict(
+    with (
+        patch("psycopg.connect", return_value=mock_conn),
+        patch.dict(
             os.environ,
             {
                 "POSTGRES_HOST": "localhost",
                 "POSTGRES_PASS": "testpass",
                 env_var: value,
             },
-        ):
-            with pytest.raises(
-                ProcessorExecuteError, match="Could not retrieve the farm geometry"
-            ):
-                processor_instance._get_geometry_from_db(1)
+        ),
+        pytest.raises(
+            ProcessorExecuteError, match="Could not retrieve the farm geometry"
+        ),
+    ):
+        processor_instance._get_geometry_from_db(1)
     assert f"{env_var} contains disallowed characters" in caplog.text
 
 
@@ -2098,12 +2120,14 @@ def test_negative_farm_id(processor_instance):
     mock_conn.__enter__.return_value = mock_conn
     mock_conn.__exit__.return_value = None
 
-    with patch("psycopg.connect", return_value=mock_conn):
-        with patch.dict(
+    with (
+        patch("psycopg.connect", return_value=mock_conn),
+        patch.dict(
             os.environ, {"POSTGRES_HOST": "localhost", "POSTGRES_PASS": "testpass"}
-        ):
-            with pytest.raises(ProcessorExecuteError, match="Farm ID .* not found"):
-                processor_instance._get_geometry_from_db(-1)
+        ),
+        pytest.raises(ProcessorExecuteError, match="Farm ID .* not found"),
+    ):
+        processor_instance._get_geometry_from_db(-1)
 
 
 def test_zero_area_geometry(processor_instance):
@@ -2251,12 +2275,14 @@ def test_cog_conversion_with_nonexistent_file(processor_instance, tmp_path):
     mock_result.returncode = 1
     mock_result.stderr = "Input file does not exist"
 
-    with patch("subprocess.run", return_value=mock_result):
-        with pytest.raises(
+    with (
+        patch("subprocess.run", return_value=mock_result),
+        pytest.raises(
             ProcessorExecuteError,
             match="Could not convert the raster to Cloud Optimized GeoTIFF",
-        ) as excinfo:
-            processor_instance._convert_to_cog(input_file, output_file)
+        ) as excinfo,
+    ):
+        processor_instance._convert_to_cog(input_file, output_file)
 
     assert "Input file does not exist" not in str(
         excinfo.value
@@ -2358,13 +2384,15 @@ def test_openeo_connection_failure(processor_instance, sample_farm_geometry):
         "output_products": ["ndvi"],
     }
 
-    with patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}):
-        with patch("openeo.connect", side_effect=Exception("Connection failed")):
-            with pytest.raises(
-                ProcessorExecuteError,
-                match="Could not connect to the openEO backend",
-            ) as excinfo:
-                processor_instance.execute(data)
+    with (
+        patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}),
+        patch("openeo.connect", side_effect=Exception("Connection failed")),
+        pytest.raises(
+            ProcessorExecuteError,
+            match="Could not connect to the openEO backend",
+        ) as excinfo,
+    ):
+        processor_instance.execute(data)
 
     assert "Connection failed" not in str(
         excinfo.value
@@ -2384,13 +2412,15 @@ def test_sentinel_data_load_failure(processor_instance, sample_farm_geometry):
     mock_conn.authenticate_oidc_refresh_token.return_value = None
     mock_conn.load_collection.side_effect = Exception("Collection not found")
 
-    with patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}):
-        with patch("openeo.connect", return_value=mock_conn):
-            with pytest.raises(
-                ProcessorExecuteError,
-                match="Failed to load Sentinel-2 data from OpenEO",
-            ):
-                processor_instance.execute(data)
+    with (
+        patch.dict(os.environ, {"OPENEO_REFRESH_TOKEN": "a" * 210}),
+        patch("openeo.connect", return_value=mock_conn),
+        pytest.raises(
+            ProcessorExecuteError,
+            match="Failed to load Sentinel-2 data from OpenEO",
+        ),
+    ):
+        processor_instance.execute(data)
 
 
 # ------------------------------------------
@@ -2434,12 +2464,14 @@ def test_ensure_collection_exists_already_exists(processor_instance):
     mock_response = MagicMock()
     mock_response.status_code = 200
 
-    with patch("requests.get", return_value=mock_response):
-        with patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}):
-            processor_instance._ensure_collection_exists()
+    with (
+        patch("requests.get", return_value=mock_response),
+        patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}),
+    ):
+        processor_instance._ensure_collection_exists()
 
-            # Should mark as checked
-            assert SentinelFetchProcessor._collection_checked is True
+        # Should mark as checked
+        assert SentinelFetchProcessor._collection_checked is True
 
 
 def test_ensure_collection_exists_creates_new(processor_instance):
@@ -2454,21 +2486,23 @@ def test_ensure_collection_exists_creates_new(processor_instance):
     mock_post_response = MagicMock()
     mock_post_response.status_code = 201
 
-    with patch("requests.get", return_value=mock_get_response):
-        with patch("requests.post", return_value=mock_post_response) as mock_post:
-            with patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}):
-                processor_instance._ensure_collection_exists()
+    with (
+        patch("requests.get", return_value=mock_get_response),
+        patch("requests.post", return_value=mock_post_response) as mock_post,
+        patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}),
+    ):
+        processor_instance._ensure_collection_exists()
 
-                # Should have attempted to create collection
-                mock_post.assert_called_once()
-                call_args = mock_post.call_args
+        # Should have attempted to create collection
+        mock_post.assert_called_once()
+        call_args = mock_post.call_args
 
-                # Check the collection payload
-                assert "sentinel2_eo_products" in str(call_args)
-                body = call_args.kwargs["json"]
-                assert body["license"] == "other"
-                assert body["stac_version"] == "1.1.0"
-                assert SentinelFetchProcessor._collection_checked is True
+        # Check the collection payload
+        assert "sentinel2_eo_products" in str(call_args)
+        body = call_args.kwargs["json"]
+        assert body["license"] == "other"
+        assert body["stac_version"] == "1.1.0"
+        assert SentinelFetchProcessor._collection_checked is True
 
 
 def test_ensure_collection_exists_network_error(processor_instance):
@@ -2476,13 +2510,15 @@ def test_ensure_collection_exists_network_error(processor_instance):
     # Reset the class-level cache
     SentinelFetchProcessor._collection_checked = False
 
-    with patch("requests.get", side_effect=requests.exceptions.ConnectionError()):
-        with patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}):
-            # Should not raise exception, just log warning
-            processor_instance._ensure_collection_exists()
+    with (
+        patch("requests.get", side_effect=requests.exceptions.ConnectionError()),
+        patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}),
+    ):
+        # Should not raise exception, just log warning
+        processor_instance._ensure_collection_exists()
 
-            # Should not mark as checked on error
-            assert SentinelFetchProcessor._collection_checked is False
+        # Should not mark as checked on error
+        assert SentinelFetchProcessor._collection_checked is False
 
 
 def test_ensure_collection_exists_unexpected_status(processor_instance):
@@ -2492,10 +2528,12 @@ def test_ensure_collection_exists_unexpected_status(processor_instance):
     mock_response = MagicMock()
     mock_response.status_code = 503
 
-    with patch("requests.get", return_value=mock_response):
-        with patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}):
-            # Should not raise; just log warning and return
-            processor_instance._ensure_collection_exists()
+    with (
+        patch("requests.get", return_value=mock_response),
+        patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}),
+    ):
+        # Should not raise; just log warning and return
+        processor_instance._ensure_collection_exists()
 
     # Cache should remain False since neither success nor creation occurred
     assert SentinelFetchProcessor._collection_checked is False
@@ -2512,10 +2550,12 @@ def test_ensure_collection_exists_post_failure(processor_instance):
     mock_post_response.status_code = 500
     mock_post_response.text = "Internal Server Error"
 
-    with patch("requests.get", return_value=mock_get_response):
-        with patch("requests.post", return_value=mock_post_response):
-            with patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}):
-                processor_instance._ensure_collection_exists()
+    with (
+        patch("requests.get", return_value=mock_get_response),
+        patch("requests.post", return_value=mock_post_response),
+        patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}),
+    ):
+        processor_instance._ensure_collection_exists()
 
     assert SentinelFetchProcessor._collection_checked is False
 
@@ -2543,16 +2583,18 @@ def test_post_to_stac_api_success(processor_instance, sample_stac_item):
     mock_response.status_code = 201
     mock_response.ok = True
 
-    with patch("requests.post", return_value=mock_response) as mock_post:
-        with patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}):
-            result = processor_instance._post_to_stac_api(sample_stac_item)
+    with (
+        patch("requests.post", return_value=mock_response) as mock_post,
+        patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}),
+    ):
+        result = processor_instance._post_to_stac_api(sample_stac_item)
 
-            assert result is True
-            mock_post.assert_called_once()
+        assert result is True
+        mock_post.assert_called_once()
 
-            # Check the endpoint
-            call_args = mock_post.call_args
-            assert "sentinel2_eo_products/items" in call_args[0][0]
+        # Check the endpoint
+        call_args = mock_post.call_args
+        assert "sentinel2_eo_products/items" in call_args[0][0]
 
 
 def test_post_to_stac_api_conflict_updates(processor_instance, sample_stac_item):
@@ -2568,17 +2610,19 @@ def test_post_to_stac_api_conflict_updates(processor_instance, sample_stac_item)
     mock_put_response = MagicMock()
     mock_put_response.ok = True
 
-    with patch("requests.post", return_value=mock_post_response):
-        with patch("requests.put", return_value=mock_put_response) as mock_put:
-            with patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}):
-                result = processor_instance._post_to_stac_api(sample_stac_item)
+    with (
+        patch("requests.post", return_value=mock_post_response),
+        patch("requests.put", return_value=mock_put_response) as mock_put,
+        patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}),
+    ):
+        result = processor_instance._post_to_stac_api(sample_stac_item)
 
-                assert result is True
-                mock_put.assert_called_once()
+        assert result is True
+        mock_put.assert_called_once()
 
-                # Check PUT endpoint includes item ID
-                call_args = mock_put.call_args
-                assert sample_stac_item["id"] in call_args[0][0]
+        # Check PUT endpoint includes item ID
+        call_args = mock_put.call_args
+        assert sample_stac_item["id"] in call_args[0][0]
 
 
 def test_post_to_stac_api_post_failure(processor_instance, sample_stac_item):
@@ -2590,45 +2634,53 @@ def test_post_to_stac_api_post_failure(processor_instance, sample_stac_item):
     mock_response.status_code = 500
     mock_response.text = "Internal server error"
 
-    with patch("requests.post", return_value=mock_response):
-        with patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}):
-            result = processor_instance._post_to_stac_api(sample_stac_item)
+    with (
+        patch("requests.post", return_value=mock_response),
+        patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}),
+    ):
+        result = processor_instance._post_to_stac_api(sample_stac_item)
 
-            assert result is False
+        assert result is False
 
 
 def test_post_to_stac_api_timeout(processor_instance, sample_stac_item):
     """Test _post_to_stac_api handles timeout."""
     SentinelFetchProcessor._collection_checked = True
 
-    with patch("requests.post", side_effect=requests.exceptions.Timeout()):
-        with patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}):
-            result = processor_instance._post_to_stac_api(sample_stac_item)
+    with (
+        patch("requests.post", side_effect=requests.exceptions.Timeout()),
+        patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}),
+    ):
+        result = processor_instance._post_to_stac_api(sample_stac_item)
 
-            assert result is False
+        assert result is False
 
 
 def test_post_to_stac_api_network_error(processor_instance, sample_stac_item):
     """Test _post_to_stac_api handles network errors."""
     SentinelFetchProcessor._collection_checked = True
 
-    with patch(
-        "requests.post",
-        side_effect=requests.exceptions.ConnectionError("Network unreachable"),
+    with (
+        patch(
+            "requests.post",
+            side_effect=requests.exceptions.ConnectionError("Network unreachable"),
+        ),
+        patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}),
     ):
-        with patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}):
-            result = processor_instance._post_to_stac_api(sample_stac_item)
+        result = processor_instance._post_to_stac_api(sample_stac_item)
 
-            assert result is False
+        assert result is False
 
 
 def test_post_to_stac_api_generic_exception(processor_instance, sample_stac_item):
     """_post_to_stac_api returns False and does not re-raise on a bare Exception."""
     SentinelFetchProcessor._collection_checked = True
 
-    with patch("requests.post", side_effect=Exception("Something unexpected")):
-        with patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}):
-            result = processor_instance._post_to_stac_api(sample_stac_item)
+    with (
+        patch("requests.post", side_effect=Exception("Something unexpected")),
+        patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}),
+    ):
+        result = processor_instance._post_to_stac_api(sample_stac_item)
 
     assert result is False
 
@@ -2646,12 +2698,14 @@ def test_post_to_stac_api_conflict_put_failure(processor_instance, sample_stac_i
     mock_put_response.status_code = 500
     mock_put_response.text = "Update failed"
 
-    with patch("requests.post", return_value=mock_post_response):
-        with patch("requests.put", return_value=mock_put_response):
-            with patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}):
-                result = processor_instance._post_to_stac_api(sample_stac_item)
+    with (
+        patch("requests.post", return_value=mock_post_response),
+        patch("requests.put", return_value=mock_put_response),
+        patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}),
+    ):
+        result = processor_instance._post_to_stac_api(sample_stac_item)
 
-                assert result is False
+        assert result is False
 
 
 def test_post_to_stac_api_ensures_collection(processor_instance, sample_stac_item):
@@ -2663,13 +2717,15 @@ def test_post_to_stac_api_ensures_collection(processor_instance, sample_stac_ite
     mock_response.status_code = 201
     mock_response.ok = True
 
-    with patch.object(processor_instance, "_ensure_collection_exists") as mock_ensure:
-        with patch("requests.post", return_value=mock_response):
-            with patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}):
-                processor_instance._post_to_stac_api(sample_stac_item)
+    with (
+        patch.object(processor_instance, "_ensure_collection_exists") as mock_ensure,
+        patch("requests.post", return_value=mock_response),
+        patch.dict(os.environ, {"STAC_API_URL": "http://localhost:8081"}),
+    ):
+        processor_instance._post_to_stac_api(sample_stac_item)
 
-                # Should call ensure_collection_exists
-                mock_ensure.assert_called_once()
+        # Should call ensure_collection_exists
+        mock_ensure.assert_called_once()
 
 
 def test_post_to_stac_api_uses_env_url(processor_instance, sample_stac_item):
@@ -2683,13 +2739,15 @@ def test_post_to_stac_api_uses_env_url(processor_instance, sample_stac_item):
 
     custom_url = "http://custom-stac:9999"
 
-    with patch("requests.post", return_value=mock_response) as mock_post:
-        with patch.dict(os.environ, {"STAC_API_URL": custom_url}):
-            processor_instance._post_to_stac_api(sample_stac_item)
+    with (
+        patch("requests.post", return_value=mock_response) as mock_post,
+        patch.dict(os.environ, {"STAC_API_URL": custom_url}),
+    ):
+        processor_instance._post_to_stac_api(sample_stac_item)
 
-            # Check that custom URL was used
-            call_args = mock_post.call_args
-            assert custom_url in call_args[0][0]
+        # Check that custom URL was used
+        call_args = mock_post.call_args
+        assert custom_url in call_args[0][0]
 
 
 # ------------------------------------------
@@ -2837,20 +2895,22 @@ def test_generate_assets_os_error_raises_processor_execute_error(processor_insta
             [[-71.5, 45.5], [-71.4, 45.5], [-71.4, 45.6], [-71.5, 45.6], [-71.5, 45.5]]
         ],
     }
-    with patch.object(
-        processor_instance, "_calculate_product", side_effect=OSError("disk full")
-    ):
-        with pytest.raises(
+    with (
+        patch.object(
+            processor_instance, "_calculate_product", side_effect=OSError("disk full")
+        ),
+        pytest.raises(
             ProcessorExecuteError, match="Failed to generate any output products"
-        ):
-            processor_instance._generate_assets(
-                s2_cube=s2_cube,
-                geometry=geometry,
-                output_products=["ndvi"],
-                aggregation_method="mean",
-                temporal_extent=["2024-01-01", "2024-06-01"],
-                farm_identifier="farm_123",
-            )
+        ),
+    ):
+        processor_instance._generate_assets(
+            s2_cube=s2_cube,
+            geometry=geometry,
+            output_products=["ndvi"],
+            aggregation_method="mean",
+            temporal_extent=["2024-01-01", "2024-06-01"],
+            farm_identifier="farm_123",
+        )
 
 
 @pytest.mark.unit
@@ -2863,20 +2923,24 @@ def test_generate_assets_value_error_raises_processor_execute_error(processor_in
             [[-71.5, 45.5], [-71.4, 45.5], [-71.4, 45.6], [-71.5, 45.6], [-71.5, 45.5]]
         ],
     }
-    with patch.object(
-        processor_instance, "_calculate_product", side_effect=ValueError("bad config")
-    ):
-        with pytest.raises(
+    with (
+        patch.object(
+            processor_instance,
+            "_calculate_product",
+            side_effect=ValueError("bad config"),
+        ),
+        pytest.raises(
             ProcessorExecuteError, match="Failed to generate any output products"
-        ):
-            processor_instance._generate_assets(
-                s2_cube=s2_cube,
-                geometry=geometry,
-                output_products=["ndvi"],
-                aggregation_method="mean",
-                temporal_extent=["2024-01-01", "2024-06-01"],
-                farm_identifier="farm_123",
-            )
+        ),
+    ):
+        processor_instance._generate_assets(
+            s2_cube=s2_cube,
+            geometry=geometry,
+            output_products=["ndvi"],
+            aggregation_method="mean",
+            temporal_extent=["2024-01-01", "2024-06-01"],
+            farm_identifier="farm_123",
+        )
 
 
 @pytest.mark.unit
@@ -2891,22 +2955,24 @@ def test_generate_assets_generic_exception_raises_processor_execute_error(
             [[-71.5, 45.5], [-71.4, 45.5], [-71.4, 45.6], [-71.5, 45.6], [-71.5, 45.5]]
         ],
     }
-    with patch.object(
-        processor_instance,
-        "_calculate_product",
-        side_effect=RuntimeError("batch job failed"),
-    ):
-        with pytest.raises(
+    with (
+        patch.object(
+            processor_instance,
+            "_calculate_product",
+            side_effect=RuntimeError("batch job failed"),
+        ),
+        pytest.raises(
             ProcessorExecuteError, match="Failed to generate any output products"
-        ):
-            processor_instance._generate_assets(
-                s2_cube=s2_cube,
-                geometry=geometry,
-                output_products=["ndvi"],
-                aggregation_method="mean",
-                temporal_extent=["2024-01-01", "2024-06-01"],
-                farm_identifier="farm_123",
-            )
+        ),
+    ):
+        processor_instance._generate_assets(
+            s2_cube=s2_cube,
+            geometry=geometry,
+            output_products=["ndvi"],
+            aggregation_method="mean",
+            temporal_extent=["2024-01-01", "2024-06-01"],
+            farm_identifier="farm_123",
+        )
 
 
 # ------------------------------------------
@@ -2919,12 +2985,14 @@ def test_post_to_stac_api_timeout_returns_false(processor_instance):
     """Timeout when posting STAC item returns False (does not raise)."""
     stac_item = {"id": "test-item-001", "type": "Feature"}
 
-    with patch.object(processor_instance, "_ensure_collection_exists"):
-        with patch(
+    with (
+        patch.object(processor_instance, "_ensure_collection_exists"),
+        patch(
             "processes.eo_sentinel_fetch.requests.post",
             side_effect=requests.exceptions.Timeout(),
-        ):
-            result = processor_instance._post_to_stac_api(stac_item)
+        ),
+    ):
+        result = processor_instance._post_to_stac_api(stac_item)
 
     assert result is False
 
@@ -2934,12 +3002,14 @@ def test_post_to_stac_api_request_exception_returns_false(processor_instance):
     """Network error (RequestException) when posting STAC item returns False."""
     stac_item = {"id": "test-item-002", "type": "Feature"}
 
-    with patch.object(processor_instance, "_ensure_collection_exists"):
-        with patch(
+    with (
+        patch.object(processor_instance, "_ensure_collection_exists"),
+        patch(
             "processes.eo_sentinel_fetch.requests.post",
             side_effect=requests.exceptions.RequestException("connection refused"),
-        ):
-            result = processor_instance._post_to_stac_api(stac_item)
+        ),
+    ):
+        result = processor_instance._post_to_stac_api(stac_item)
 
     assert result is False
 
@@ -2949,12 +3019,14 @@ def test_post_to_stac_api_generic_exception_returns_false(processor_instance):
     """Unexpected exception when posting STAC item returns False (does not raise)."""
     stac_item = {"id": "test-item-003", "type": "Feature"}
 
-    with patch.object(processor_instance, "_ensure_collection_exists"):
-        with patch(
+    with (
+        patch.object(processor_instance, "_ensure_collection_exists"),
+        patch(
             "processes.eo_sentinel_fetch.requests.post",
             side_effect=RuntimeError("unexpected failure"),
-        ):
-            result = processor_instance._post_to_stac_api(stac_item)
+        ),
+    ):
+        result = processor_instance._post_to_stac_api(stac_item)
 
     assert result is False
 
@@ -3060,7 +3132,7 @@ def test_execute_full_flow_farm_id_queries_db_then_returns_response(
             os.environ, {"POSTGRES_HOST": "localhost", "POSTGRES_PASS": "testpass"}
         ),
     ):
-        mimetype, envelope = processor_instance.execute(data)
+        _mimetype, envelope = processor_instance.execute(data)
 
     mock_db.assert_called_once()
     result = envelope["value"]
@@ -3117,7 +3189,7 @@ def test_execute_full_flow_multiple_products(
         patch("requests.get", return_value=MagicMock(status_code=404)),
         patch("requests.post", return_value=MagicMock(status_code=201, text="")),
     ):
-        mimetype, envelope = processor_instance.execute(data)
+        _mimetype, envelope = processor_instance.execute(data)
 
     result = envelope["value"]
     assert "ndvi" in result["assets"]
@@ -3567,7 +3639,7 @@ def test_execute_republishes_when_marker_predates_the_render_assets(
             processor_instance, "_post_to_stac_api", return_value=True
         ) as mock_post,
     ):
-        _, envelope = processor_instance.execute(data)
+        _, _envelope = processor_instance.execute(data)
 
     mock_post.assert_called_once()
     published = mock_post.call_args[0][0]

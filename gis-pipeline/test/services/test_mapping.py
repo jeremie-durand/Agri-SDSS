@@ -3,6 +3,7 @@
 import re
 
 import pytest
+
 from gis_pipeline.services.mapping import (
     AttributeNullValues,
     ColumnMappings,

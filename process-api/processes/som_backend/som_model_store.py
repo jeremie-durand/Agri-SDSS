@@ -15,7 +15,7 @@ import math
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -166,7 +166,7 @@ class SOMModelStore:
                     "mismatch) — retraining.",
                     scenario,
                 )
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - bad bundle is retrained
                 logger.warning(
                     "Could not load cached model bundle at %s: %s — retraining.",
                     bundle_path,
@@ -227,7 +227,7 @@ class SOMModelStore:
             cv_predictions=artifacts["cv_predictions"],
             global_metrics=global_metrics,
             fingerprint=fingerprint,
-            trained_at=datetime.now(timezone.utc).isoformat(),
+            trained_at=datetime.now(UTC).isoformat(),
             sklearn_version=sklearn.__version__,
             format_version=BUNDLE_FORMAT_VERSION,
         )

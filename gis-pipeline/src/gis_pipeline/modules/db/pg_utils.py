@@ -13,6 +13,10 @@ import sqlalchemy
 import structlog
 from geoalchemy2 import Geometry
 from geopandas.array import GeometryDtype
+from pydantic import BaseModel
+from shapely.geometry import box
+from sqlalchemy.dialects.postgresql import JSONB
+
 from gis_pipeline.core.config import Config
 from gis_pipeline.core.logging_setup import handle_error
 from gis_pipeline.services.mapping import (
@@ -24,9 +28,6 @@ from gis_pipeline.services.mapping import (
     SqlAlchemyTypes,
     VectorSqlTypes,
 )
-from pydantic import BaseModel
-from shapely.geometry import box
-from sqlalchemy.dialects.postgresql import JSONB
 
 logger = structlog.get_logger()
 
@@ -68,7 +69,7 @@ class ConnectionManager:
                     f"postgresql+psycopg://{user}:{password}@{host}:{port}/{db}"
                 )
                 logger.info("postgis_connected", database=db)
-            except Exception:
+            except Exception:  # noqa: BLE001 - re-raised as RuntimeError
                 error_msg = f"Error connecting to PostGIS database '{db}'"
                 handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
 
@@ -101,7 +102,7 @@ class ConnectionManager:
                     logger.info("postgis_extension_enabled")
         except RuntimeError:
             raise
-        except Exception:
+        except Exception:  # noqa: BLE001 - re-raised as RuntimeError
             error_msg = "Error checking PostGIS extension"
             handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
 
@@ -245,7 +246,7 @@ class GIDValidator:
             else:
                 gdf["gid"] = gid_numeric.astype("int64")
                 logger.info("gid_from_source_column")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - falls back to a generated gid
             logger.warning("gid_conversion_failed", error=str(e))
             gdf["gid"] = range(1, len(gdf) + 1)
 
@@ -548,7 +549,7 @@ class SchemaBuilder:
 
             logger.info("table_created_from_mapping", table=table_name)
 
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - re-raised as RuntimeError
             error_msg = f"Error creating table '{table_name}' from mapping: {exc}"
             handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
 
@@ -754,7 +755,7 @@ class DataInserter:
                     child_table=child_table_quoted,
                     target_table=table_name,
                 )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - best effort before a replace
             logger.warning(
                 "fk_drop_before_replace_failed", table=table_name, error=str(exc)
             )
@@ -1092,7 +1093,7 @@ class PostGISManager:
 
             try:
                 self._write_table(gdf, table_name, override_method, gid_offset)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - engine reset, then re-raised
                 self._reset_engine_after_error()
                 error_msg = f"Error inserting GeoDataFrame/DataFrame into PostGIS: {e}"
                 handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
@@ -1130,7 +1131,8 @@ class PostGISManager:
         """Dispose the engine, so no later statement reuses a failed transaction."""
         try:
             self.engine.dispose()
-        except Exception as dispose_exc:
+        # Cleanup after an earlier error.
+        except Exception as dispose_exc:  # noqa: BLE001
             logger.warning("engine_dispose_failed", error=str(dispose_exc))
 
     def insert_cog_metadata(self, metadata: dict, table_name: str) -> None:
@@ -1158,7 +1160,7 @@ class PostGISManager:
 
         except ValueError:
             raise
-        except Exception:
+        except Exception:  # noqa: BLE001 - re-raised as RuntimeError
             error_msg = "Error inserting COG metadata into PostGIS"
             handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
 

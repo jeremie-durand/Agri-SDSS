@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import Dict, Generic, Optional, Tuple, TypeVar
+from typing import Generic, TypeVar
 
 T = TypeVar("T")
 
@@ -14,10 +14,10 @@ class TTLCache(Generic[T]):
 
     def __init__(self, ttl: int) -> None:
         self._ttl = ttl
-        self._store: Dict[str, Tuple[float, T]] = {}
+        self._store: dict[str, tuple[float, T]] = {}
         self._lock = threading.Lock()
 
-    def get(self, key: str) -> Optional[T]:
+    def get(self, key: str) -> T | None:
         with self._lock:
             entry = self._store.get(key)
             if entry is None:

@@ -7,8 +7,6 @@ Markers:
 
 from __future__ import annotations
 
-from typing import Optional
-
 import numpy as np
 import pytest
 import xarray as xr
@@ -27,10 +25,10 @@ class _Input(LocationValidatorMixin):
     """Minimal model that exercises all LocationValidatorMixin validators."""
 
     location_type: LocationType
-    farm_id: Optional[str] = None
-    point: Optional[list] = None
-    bbox: Optional[list] = None
-    polygon: Optional[dict] = None
+    farm_id: str | None = None
+    point: list | None = None
+    bbox: list | None = None
+    polygon: dict | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -132,7 +130,7 @@ class TestApplyVariableConversions:
         canonical_to_netcdf = {"tasmin": "tasmin_nc"}
         var_registry = {"tasmin": {"add_offset": -273.15, "output_units": "degC"}}
 
-        values, units = apply_variable_conversions(
+        values, _units = apply_variable_conversions(
             ds, canonical_to_netcdf, var_registry
         )
 
@@ -144,7 +142,7 @@ class TestApplyVariableConversions:
         canonical_to_netcdf = {"pr": "pr_nc"}
         var_registry = {"pr": {"scale_factor": 86400.0, "output_units": "mm/day"}}
 
-        values, units = apply_variable_conversions(
+        values, _units = apply_variable_conversions(
             ds, canonical_to_netcdf, var_registry
         )
 

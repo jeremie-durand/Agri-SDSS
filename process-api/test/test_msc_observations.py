@@ -8,7 +8,7 @@ Markers:
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -26,6 +26,7 @@ from processes.weather_backend.msc_backend import (
     _cache,
     _make_cache_key,
 )
+from pydantic import ValidationError
 from pygeoapi.process.base import ProcessorExecuteError
 
 import agri_i18n
@@ -56,7 +57,7 @@ def _make_climate_daily_feature(
     tasmax: float = 2.0,
     pr: float = 1.5,
     snow: float = 10.0,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Build a synthetic climate-daily GeoJSON Feature."""
     return {
         "type": "Feature",
@@ -85,7 +86,7 @@ def _make_swob_feature(
     *,
     air_temp: float = -3.0,
     pr: float = 0.0,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Build a synthetic swob-realtime GeoJSON Feature."""
     return {
         "type": "Feature",
@@ -267,7 +268,7 @@ class TestMSCObservationsInput:
         assert obj.variables == ["tasmin", "tasmax"]
 
     def test_limit_out_of_range_low(self) -> None:
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             MSCObservationsInput(
                 location_type="bbox",
                 bbox=[-74.0, 45.0, -73.0, 46.0],
@@ -279,7 +280,7 @@ class TestMSCObservationsInput:
             )
 
     def test_limit_out_of_range_high(self) -> None:
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             MSCObservationsInput(
                 location_type="bbox",
                 bbox=[-74.0, 45.0, -73.0, 46.0],
@@ -310,7 +311,7 @@ class TestMSCObservationsInput:
 @pytest.mark.mocked
 class TestMSCBackendFetchPage:
     def _mock_response(
-        self, features: List[Dict], number_matched: int = None
+        self, features: list[dict], number_matched: int | None = None
     ) -> MagicMock:
         resp = MagicMock()
         resp.raise_for_status = MagicMock()
@@ -363,33 +364,35 @@ class TestMSCBackendFetchPage:
             response=MagicMock(status_code=404),
         )
         resp.raise_for_status.side_effect = http_err
-        with patch.object(msc_backend._session, "get", return_value=resp):
-            with pytest.raises(
-                ProcessorExecuteError, match="HTTP error 404"
-            ) as excinfo:
-                msc_backend._fetch_page(
-                    collection="climate-daily",
-                    bbox=_BBOX_QC,
-                    datetime_interval="2024-01-01/2024-01-07",
-                    offset=0,
-                )
+        with (
+            patch.object(msc_backend._session, "get", return_value=resp),
+            pytest.raises(ProcessorExecuteError, match="HTTP error 404") as excinfo,
+        ):
+            msc_backend._fetch_page(
+                collection="climate-daily",
+                bbox=_BBOX_QC,
+                datetime_interval="2024-01-01/2024-01-07",
+                offset=0,
+            )
         assert "internal.example" not in str(excinfo.value)
 
     def test_timeout_raises(self, msc_backend: MSCBackend) -> None:
-        with patch.object(
-            msc_backend._session,
-            "get",
-            side_effect=requests.exceptions.Timeout(
-                "HTTPSConnectionPool(host='internal.example'): read timeout=30"
+        with (
+            patch.object(
+                msc_backend._session,
+                "get",
+                side_effect=requests.exceptions.Timeout(
+                    "HTTPSConnectionPool(host='internal.example'): read timeout=30"
+                ),
             ),
+            pytest.raises(ProcessorExecuteError, match="timed out") as excinfo,
         ):
-            with pytest.raises(ProcessorExecuteError, match="timed out") as excinfo:
-                msc_backend._fetch_page(
-                    collection="climate-daily",
-                    bbox=_BBOX_QC,
-                    datetime_interval="2024-01-01/2024-01-07",
-                    offset=0,
-                )
+            msc_backend._fetch_page(
+                collection="climate-daily",
+                bbox=_BBOX_QC,
+                datetime_interval="2024-01-01/2024-01-07",
+                offset=0,
+            )
         assert "HTTPSConnectionPool" not in str(excinfo.value)
 
     def test_pagination_second_page_offset(self, msc_backend: MSCBackend) -> None:
@@ -448,7 +451,7 @@ class TestMSCBackendFetchPage:
 
 @pytest.mark.mocked
 class TestMSCBackendBboxEdgeCases:
-    def _patch_fetch_all(self, msc_backend: MSCBackend, items: List[Dict]):
+    def _patch_fetch_all(self, msc_backend: MSCBackend, items: list[dict]):
         return patch.object(msc_backend, "_fetch_all_items", return_value=items)
 
     def test_normal_bbox_returns_feature_collection(
@@ -473,15 +476,17 @@ class TestMSCBackendBboxEdgeCases:
         assert len(geojson["features"][0]["properties"]["data"]["time"]) == 2
 
     def test_bbox_with_no_stations_raises(self, msc_backend: MSCBackend) -> None:
-        with self._patch_fetch_all(msc_backend, []):
-            with pytest.raises(ProcessorExecuteError, match="No data found"):
-                msc_backend.fetch(
-                    bbox=(-10.0, -10.0, -9.0, -9.0),
-                    collection="climate-daily",
-                    variables=["tasmin"],
-                    start_date="2024-01-01",
-                    end_date="2024-01-07",
-                )
+        with (
+            self._patch_fetch_all(msc_backend, []),
+            pytest.raises(ProcessorExecuteError, match="No data found"),
+        ):
+            msc_backend.fetch(
+                bbox=(-10.0, -10.0, -9.0, -9.0),
+                collection="climate-daily",
+                variables=["tasmin"],
+                start_date="2024-01-01",
+                end_date="2024-01-07",
+            )
 
     def test_bbox_multiple_stations(self, msc_backend: MSCBackend) -> None:
         items = [
@@ -585,10 +590,10 @@ class TestMSCBackendGroupByStation:
     def _group(
         self,
         backend: MSCBackend,
-        items: List[Dict],
-        variables: List[str],
+        items: list[dict],
+        variables: list[str],
         collection: str = "climate-daily",
-    ) -> List[MSCObservationFeature]:
+    ) -> list[MSCObservationFeature]:
         config = COLLECTION_CONFIG[collection]
         return backend._group_by_station(items, collection, config, variables)
 
@@ -832,22 +837,24 @@ class TestMSCObservationsProcessorExecute:
     def test_backend_error_propagates(
         self, processor_instance: MSCObservationsProcessor
     ) -> None:
-        with patch.object(
-            MSCObservationsProcessor._backend,  # type: ignore[union-attr]
-            "fetch",
-            side_effect=ProcessorExecuteError("No data found"),
+        with (
+            patch.object(
+                MSCObservationsProcessor._backend,  # type: ignore[union-attr]
+                "fetch",
+                side_effect=ProcessorExecuteError("No data found"),
+            ),
+            pytest.raises(ProcessorExecuteError, match="No data found"),
         ):
-            with pytest.raises(ProcessorExecuteError, match="No data found"):
-                processor_instance.execute(
-                    {
-                        "location_type": "bbox",
-                        "bbox": [-74.0, 45.0, -73.0, 46.0],
-                        "collection": "climate-daily",
-                        "variables": ["tasmin"],
-                        "start_date": "2024-01-01",
-                        "end_date": "2024-01-07",
-                    }
-                )
+            processor_instance.execute(
+                {
+                    "location_type": "bbox",
+                    "bbox": [-74.0, 45.0, -73.0, 46.0],
+                    "collection": "climate-daily",
+                    "variables": ["tasmin"],
+                    "start_date": "2024-01-01",
+                    "end_date": "2024-01-07",
+                }
+            )
 
     def test_model_round_trip(self) -> None:
         """MSCObservationCollection.to_geojson() must produce the correct dict structure."""

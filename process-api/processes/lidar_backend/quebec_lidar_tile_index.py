@@ -20,7 +20,6 @@ import json
 import logging
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 import requests
 from shapely.geometry import box, shape
@@ -52,7 +51,7 @@ class LidarTileIndex:
     ) -> None:
         self._cache_path = Path(cache_path)
         self._cache_ttl = cache_ttl
-        self._features: Optional[List[Dict]] = None
+        self._features: list[dict] | None = None
 
     # ------------------------------------------------------------------
     # Public API
@@ -60,9 +59,9 @@ class LidarTileIndex:
 
     def get_tile_urls(
         self,
-        bbox: Tuple[float, float, float, float],
-        products: List[str],
-    ) -> Dict[str, List[str]]:
+        bbox: tuple[float, float, float, float],
+        products: list[str],
+    ) -> dict[str, list[str]]:
         """
         Return download URLs for tiles that intersect the given bbox.
 
@@ -89,12 +88,12 @@ class LidarTileIndex:
         features = self._load_features()
         bbox_geom = box(*bbox)
 
-        result: Dict[str, List[str]] = {p: [] for p in products}
+        result: dict[str, list[str]] = {p: [] for p in products}
 
         for feature in features:
             try:
                 tile_geom = shape(feature["geometry"])
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - invalid tile is skipped
                 logger.warning("Skipping tile with invalid geometry: %s", exc)
                 continue
 
@@ -120,7 +119,7 @@ class LidarTileIndex:
     # Internal helpers
     # ------------------------------------------------------------------
 
-    def _load_features(self) -> List[Dict]:
+    def _load_features(self) -> list[dict]:
         """Return GeoJSON features, using disk cache when available."""
         if self._features is not None:
             return self._features
@@ -141,17 +140,17 @@ class LidarTileIndex:
         age = time.time() - self._cache_path.stat().st_mtime
         return age < self._cache_ttl
 
-    def _read_cache(self) -> List[Dict]:
+    def _read_cache(self) -> list[dict]:
         """Read and parse the cached GeoJSON file."""
         try:
             with self._cache_path.open("r", encoding="utf-8") as fh:
                 data = json.load(fh)
             return data["features"]
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - bad cache is downloaded again
             logger.warning("Cache read failed (%s), re-downloading.", exc)
             return self._download_and_cache()
 
-    def _download_and_cache(self) -> List[Dict]:
+    def _download_and_cache(self) -> list[dict]:
         """Download the tile index GeoJSON, persist to cache, and return features."""
         try:
             resp = requests.get(
@@ -166,7 +165,7 @@ class LidarTileIndex:
 
         try:
             data = resp.json()
-            features: List[Dict] = data["features"]
+            features: list[dict] = data["features"]
         except (ValueError, KeyError) as exc:
             raise RuntimeError(f"Unexpected tile index format: {exc}") from exc
 

@@ -40,9 +40,11 @@ def client(
     )
     app = FastAPI()
     app.include_router(parquet_router)
-    with patch("vector_api.parquet_router.get_shared_manager", return_value=manager):
-        with TestClient(app) as test_client:
-            yield test_client
+    with (
+        patch("vector_api.parquet_router.get_shared_manager", return_value=manager),
+        TestClient(app) as test_client,
+    ):
+        yield test_client
     manager.close()
 
 

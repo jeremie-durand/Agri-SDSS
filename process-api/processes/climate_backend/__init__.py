@@ -19,11 +19,11 @@ from .models import (
 
 __all__ = [
     "CMIPBackend",
+    "CMIPModel",
     "ClimateIndicatorsFeature",
     "ClimateIndicatorsInput",
     "ClimateTimeseriesFeature",
     "ClimateTimeseriesInput",
-    "CMIPModel",
     "Dataset",
     "Indicator",
     "calc_growing_degree_days",

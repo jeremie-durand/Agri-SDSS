@@ -5,8 +5,9 @@ from pathlib import Path
 import geopandas as gpd
 import pytest
 import responses
-from gis_pipeline.modules.db.materialize_trigger import trigger_materialize_and_notify
 from shapely.geometry import Point
+
+from gis_pipeline.modules.db.materialize_trigger import trigger_materialize_and_notify
 
 
 @pytest.fixture(autouse=True)

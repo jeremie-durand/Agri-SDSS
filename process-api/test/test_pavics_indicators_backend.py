@@ -134,8 +134,10 @@ def _inputs(**overrides: Any) -> dict[str, Any]:
         ("casr_v3_2", "datasets/reanalyses/day_NAM_GovCan_CaSR_v32_1968-2024.ncml"),
         (
             "nrcanmet_v2022",
-            "datasets/gridded_obs/NRCAN/"
-            "day_NAM_GovCan_NRCanMET-daily_v2022_1949-2020.ncml",
+            (
+                "datasets/gridded_obs/NRCAN/"
+                "day_NAM_GovCan_NRCanMET-daily_v2022_1949-2020.ncml"
+            ),
         ),
     ],
 )

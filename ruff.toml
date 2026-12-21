@@ -1,0 +1,13 @@
+# Shared by pre-commit and CI. target-version is the oldest Python among the
+# service Dockerfiles, so auto-fixes never write syntax a service cannot run.
+target-version = "py312"
+
+[lint]
+# PEP 695 syntax (class C[T], type X = ...) fails black's AST safety check
+# whenever pre-commit runs on Python < 3.12, as on contributors' machines.
+ignore = ["UP040", "UP046", "UP047"]
+
+[lint.isort]
+# Matches isort's --project flag in .pre-commit-config.yaml; without it ruff
+# sees gis_pipeline as first-party in src/ but third-party in test/.
+known-first-party = ["gis_pipeline"]

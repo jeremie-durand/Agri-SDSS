@@ -4,6 +4,7 @@ import os
 from datetime import UTC
 
 import pytest
+
 from gis_pipeline.core.config import (
     Config,
     public_cog_url,
@@ -37,7 +38,7 @@ def test_config_postgres_port_default_when_env_unset(
     # so we verify via the int() default in the source rather than re-importing).
     # Validate the documented default value directly.
 
-    default_port = int(os.getenv("POSTGRES_PORT", 5432))
+    default_port = int(os.getenv("POSTGRES_PORT", "5432"))
     assert default_port == 5432
 
 

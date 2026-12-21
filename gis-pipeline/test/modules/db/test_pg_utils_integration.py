@@ -15,9 +15,10 @@ import pandas as pd
 import psycopg
 import pytest
 import sqlalchemy
+from shapely.geometry import Point, box
+
 from gis_pipeline.core.config import Config
 from gis_pipeline.modules.db.pg_utils import PostGISManager
-from shapely.geometry import Point, box
 
 pytestmark = pytest.mark.integration
 

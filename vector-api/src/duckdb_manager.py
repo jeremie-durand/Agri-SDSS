@@ -18,7 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import IntEnum
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, TypedDict, TypeVar
+from typing import Any, ClassVar, TypedDict, TypeVar
 
 import anyio
 import duckdb
@@ -167,12 +167,12 @@ class ParquetSchemaInfo(TypedDict):
     Returned by get_parquet_schema() to describe a Parquet file's structure.
     """
 
-    columns: List[ColumnInfo]
-    id_column: Optional[str]
-    geometry_column: Optional[str]
+    columns: list[ColumnInfo]
+    id_column: str | None
+    geometry_column: str | None
     has_geometry: bool
     feature_count: int
-    bbox: Optional[List[float]]  # [minx, miny, maxx, maxy]
+    bbox: list[float] | None  # [minx, miny, maxx, maxy]
     binary_columns: list[str]
 
 
@@ -272,17 +272,21 @@ def property_columns(schema: ParquetSchemaInfo) -> list[ColumnInfo]:
 class DuckDBSpatialExtensionError(duckdb.Error):
     """Raised when the DuckDB spatial extension cannot be loaded."""
 
-    pass
-
 
 class DuckDBManager:
     """Manager for DuckDB operations on Parquet/GeoParquet files."""
 
     # Common ID column names to auto-detect (in priority order)
-    ID_COLUMN_CANDIDATES = ["gid", "id", "fid", "ogc_fid", "objectid"]
+    ID_COLUMN_CANDIDATES: ClassVar[list[str]] = [
+        "gid",
+        "id",
+        "fid",
+        "ogc_fid",
+        "objectid",
+    ]
 
     # Common geometry column names to auto-detect (in priority order)
-    GEOMETRY_COLUMN_CANDIDATES = [
+    GEOMETRY_COLUMN_CANDIDATES: ClassVar[list[str]] = [
         "geometry",
         "geom",
         "the_geom",
@@ -292,7 +296,7 @@ class DuckDBManager:
 
     def __init__(
         self,
-        data_dir: Optional[str] = None,
+        data_dir: str | None = None,
         memory_limit: str | None = None,
         max_open: int | None = None,
         max_queries: int | None = None,
@@ -395,7 +399,7 @@ class DuckDBManager:
         # gis-pipeline overwrites <id>.parquet on re-ingestion, then calls
         # /invalidate, which drops the entry (invalidate_materialized()).
         # Filled at start-up by warm_schema_cache() and on any later miss.
-        self._schema_cache: Dict[str, ParquetSchemaInfo] = {}
+        self._schema_cache: dict[str, ParquetSchemaInfo] = {}
         # Lazily-opened read-only connections to materialized, RTree-indexed
         # collections (see materialize.py), in least-recently-used order and
         # capped at max_open: each one is a separate DuckDB instance with its
@@ -496,16 +500,16 @@ class DuckDBManager:
 
     @staticmethod
     def _fetchone_unlocked(
-        conn: duckdb.DuckDBPyConnection, query: str, params: Optional[list] = None
-    ) -> Optional[tuple]:
+        conn: duckdb.DuckDBPyConnection, query: str, params: list | None = None
+    ) -> tuple | None:
         """Execute a query and return the first row. Caller must hold the connection's lock."""
         cursor = conn.execute(query, params) if params else conn.execute(query)
         return cursor.fetchone()
 
     @staticmethod
     def _fetchall_unlocked(
-        conn: duckdb.DuckDBPyConnection, query: str, params: Optional[list] = None
-    ) -> Tuple[List[tuple], List[str]]:
+        conn: duckdb.DuckDBPyConnection, query: str, params: list | None = None
+    ) -> tuple[list[tuple], list[str]]:
         """Execute a query and return (rows, column_names). Caller must hold the connection's lock."""
         conn.execute(query, params) if params else conn.execute(query)
         rows = conn.fetchall()
@@ -517,10 +521,10 @@ class DuckDBManager:
     def _fetchone(
         self,
         query: str,
-        params: Optional[list] = None,
-        conn: Optional[duckdb.DuckDBPyConnection] = None,
-        lock: Optional[threading.Lock] = None,
-    ) -> Optional[tuple]:
+        params: list | None = None,
+        conn: duckdb.DuckDBPyConnection | None = None,
+        lock: threading.Lock | None = None,
+    ) -> tuple | None:
         """Execute a query and return the first row with the connection lock held.
 
         Args:
@@ -540,10 +544,10 @@ class DuckDBManager:
     def _fetchall(
         self,
         query: str,
-        params: Optional[list] = None,
-        conn: Optional[duckdb.DuckDBPyConnection] = None,
-        lock: Optional[threading.Lock] = None,
-    ) -> Tuple[List[tuple], List[str]]:
+        params: list | None = None,
+        conn: duckdb.DuckDBPyConnection | None = None,
+        lock: threading.Lock | None = None,
+    ) -> tuple[list[tuple], list[str]]:
         """Execute a query and return (rows, column_names) with the connection lock held.
 
         conn.description reflects the *last* executed query on conn and must
@@ -565,9 +569,9 @@ class DuckDBManager:
 
     @staticmethod
     def _extract_geometry_from_row(
-        row_dict: Dict[str, Any],
+        row_dict: dict[str, Any],
         has_geometry: bool,
-        geometry_column: Optional[str],
+        geometry_column: str | None,
         raw_geometry: bool = False,
     ) -> dict[str, Any] | RawGeoJSON | None:
         """Extract the geometry from a row dictionary.
@@ -622,7 +626,7 @@ class DuckDBManager:
         logger.info("Found %s Parquet files in %s", len(collections), self.data_dir)
         return collections
 
-    def get_parquet_path(self, collection_id: str) -> Optional[Path]:
+    def get_parquet_path(self, collection_id: str) -> Path | None:
         """Get the full path to a Parquet file by collection ID.
 
         Args:
@@ -694,8 +698,8 @@ class DuckDBManager:
         return f"read_parquet('{self._escape_sql_string(str(path))}')"
 
     def query_rows(
-        self, query: str, params: Optional[list] = None
-    ) -> List[Dict[str, Any]]:
+        self, query: str, params: list | None = None
+    ) -> list[dict[str, Any]]:
         """Run a read query on the shared connection and return rows as dicts."""
         rows, columns = self._fetchall(query, params)
         return [dict(zip(columns, row)) for row in rows]
@@ -1161,9 +1165,9 @@ class DuckDBManager:
         collection_id: str,
         limit: int = 10,
         offset: int = 0,
-        bbox: Optional[Tuple[float, float, float, float]] = None,
+        bbox: tuple[float, float, float, float] | None = None,
         raw_geometry: bool = False,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Query items from a Parquet file.
 
         Args:
@@ -1404,7 +1408,7 @@ class DuckDBManager:
 
     def get_item_by_id(
         self, collection_id: str, item_id: Any, raw_geometry: bool = False
-    ) -> Optional[Dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         """Get a single item by ID from a Parquet file.
 
         Args:
@@ -1561,7 +1565,7 @@ class DuckDBManager:
 # Module-level singleton
 # ---------------------------------------------------------------------------
 
-_shared_manager: Optional[DuckDBManager] = None
+_shared_manager: DuckDBManager | None = None
 _manager_init_lock = threading.Lock()
 
 
@@ -1622,7 +1626,7 @@ async def warm_schema_cache() -> None:
     try:
         manager = await run_duckdb_request(get_shared_manager)
         parquet_files = await run_duckdb_request(manager.list_parquet_files)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - warm-up must not block start-up
         logger.warning("Parquet schema warm-up skipped: %s", e)
         return
 
@@ -1631,7 +1635,7 @@ async def warm_schema_cache() -> None:
         collection_id = parquet_file["id"]
         try:
             await run_duckdb_request(manager.get_parquet_schema, collection_id)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - warm-up must not block start-up
             failed += 1
             logger.warning("Parquet schema warm-up failed for %s: %s", collection_id, e)
 

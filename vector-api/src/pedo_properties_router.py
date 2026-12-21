@@ -9,7 +9,7 @@ hydrologic group (BDHP) and their bulk density by horizon.
 import json
 import logging
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import asyncpg
 from fastapi import APIRouter, HTTPException
@@ -59,7 +59,7 @@ _OVERLAP_SQL = f"""
 
 
 @router.post("/pedo-properties")
-async def pedo_properties(body: Dict[str, Any]) -> JSONResponse:
+async def pedo_properties(body: dict[str, Any]) -> JSONResponse:
     """Return the soil components, hydrologic group and bulk density of a parcel.
 
     Request body: ``{"geometry": <GeoJSON geometry object>}``
@@ -109,7 +109,7 @@ def _load_soil_tables(
     return components, densities
 
 
-def _geometry_json(body: Dict[str, Any]) -> str:
+def _geometry_json(body: dict[str, Any]) -> str:
     """Validate the request body and return its geometry as a JSON string."""
     geometry = body.get("geometry")
     if not geometry:
@@ -123,7 +123,7 @@ def _geometry_json(body: Dict[str, Any]) -> str:
         ) from exc
 
 
-async def _polygon_fractions(geom_json: str) -> Dict[str, float]:
+async def _polygon_fractions(geom_json: str) -> dict[str, float]:
     """Return {code_polygone: fraction of the parcel area it covers}."""
     try:
         pool = await get_pool()
@@ -149,7 +149,7 @@ def _manager():
         ) from exc
 
 
-def _load_components(manager, codes: List[str]) -> List[Dict[str, Any]]:
+def _load_components(manager, codes: list[str]) -> list[dict[str, Any]]:
     """Return the components of the given polygons, with their BDHP attributes."""
     if not codes:
         return []
@@ -163,7 +163,7 @@ def _load_components(manager, codes: List[str]) -> List[Dict[str, Any]]:
     return manager.query_rows(query, [codes])
 
 
-def _load_bulk_densities(manager, code_sols: List[str]) -> Dict[str, Dict[str, Any]]:
+def _load_bulk_densities(manager, code_sols: list[str]) -> dict[str, dict[str, Any]]:
     """Return {code_sol: bulk density entry}, preferring the eessaq horizons."""
     if not code_sols:
         return {}
@@ -192,10 +192,10 @@ def _load_bulk_densities(manager, code_sols: List[str]) -> Dict[str, Dict[str, A
 
 
 def _group_horizons(
-    rows: List[Dict[str, Any]], source: str
-) -> Dict[str, Dict[str, Any]]:
+    rows: list[dict[str, Any]], source: str
+) -> dict[str, dict[str, Any]]:
     """Group ordered horizon rows by soil, deriving each horizon's top depth."""
-    grouped: Dict[str, Dict[str, Any]] = {}
+    grouped: dict[str, dict[str, Any]] = {}
     for row in rows:
         entry = grouped.setdefault(row["code_sol"], {"source": source, "horizons": []})
         horizons = entry["horizons"]
@@ -212,12 +212,12 @@ def _group_horizons(
 
 
 def _aggregate(
-    fractions: Dict[str, float],
-    components: List[Dict[str, Any]],
-    densities: Dict[str, Dict[str, Any]],
-) -> Dict[str, Any]:
+    fractions: dict[str, float],
+    components: list[dict[str, Any]],
+    densities: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
     """Weight each component by the parcel area it covers and summarise."""
-    by_component: Dict[str, Dict[str, Any]] = {}
+    by_component: dict[str, dict[str, Any]] = {}
     for row in components:
         share = fractions.get(row["code_polygone"], 0.0) * row["pourcentage"]
         entry = by_component.setdefault(
@@ -243,14 +243,14 @@ def _aggregate(
     }
 
 
-def _hydro_group(value: Optional[str]) -> Optional[str]:
+def _hydro_group(value: str | None) -> str | None:
     """Return the NRCS group, or None for empty and 'NA' values."""
     return value if value in _VALID_HYDRO_GROUPS else None
 
 
-def _dominant_group(components: List[Dict[str, Any]]) -> Optional[str]:
+def _dominant_group(components: list[dict[str, Any]]) -> str | None:
     """Return the hydrologic group covering the largest share of the parcel."""
-    totals: Dict[str, float] = {}
+    totals: dict[str, float] = {}
     for component in components:
         group = component["hydrologic_group"]
         if group is not None:
@@ -258,6 +258,6 @@ def _dominant_group(components: List[Dict[str, Any]]) -> Optional[str]:
     return max(totals, key=totals.__getitem__) if totals else None
 
 
-def _round(value: Optional[float], digits: int = 2) -> Optional[float]:
+def _round(value: float | None, digits: int = 2) -> float | None:
     """Round a float, passing None through."""
     return None if value is None else round(float(value), digits)

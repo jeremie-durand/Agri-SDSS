@@ -57,9 +57,8 @@ def _serve(data_dir: Path) -> Iterator[tuple[TestClient, DuckDBManager]]:
     try:
         with patch(
             "vector_api.parquet_router.get_shared_manager", return_value=manager
-        ):
-            with TestClient(app, raise_server_exceptions=False) as client:
-                yield client, manager
+        ), TestClient(app, raise_server_exceptions=False) as client:
+            yield client, manager
     finally:
         manager.close()
 

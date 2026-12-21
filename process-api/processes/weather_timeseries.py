@@ -9,7 +9,7 @@ Returns a valid GeoJSON Feature.
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 from pydantic import ValidationError
 from pygeoapi.process.base import BaseProcessor, ProcessorExecuteError
@@ -31,16 +31,16 @@ class WeatherTimeseriesProcessor(BaseProcessor):
     """OGC API Process: retrieve weather timeseries from PAVICS THREDDS."""
 
     # Shared backend instance — stateless after __init__, safe to reuse.
-    _backend: Optional[PAVICSBackend] = None
+    _backend: PAVICSBackend | None = None
 
-    def __init__(self, processor_def: Dict[str, Any]) -> None:
+    def __init__(self, processor_def: dict[str, Any]) -> None:
         super().__init__(processor_def, PROCESS_METADATA)
         if WeatherTimeseriesProcessor._backend is None:
             WeatherTimeseriesProcessor._backend = PAVICSBackend()
 
     def execute(
-        self, data: Dict[str, Any], outputs: Optional[Any] = None
-    ) -> Tuple[str, Dict[str, Any]]:
+        self, data: dict[str, Any], outputs: Any | None = None
+    ) -> tuple[str, dict[str, Any]]:
         """Execute the weather timeseries process.
 
         Args:
@@ -79,9 +79,7 @@ class WeatherTimeseriesProcessor(BaseProcessor):
         except ProcessorExecuteError:
             raise
         except Exception as exc:
-            logger.error(
-                "Unexpected error in WeatherTimeseriesProcessor: %s", exc, exc_info=True
-            )
+            logger.exception("Unexpected error in WeatherTimeseriesProcessor")
             raise ProcessorExecuteError(
                 _("An unexpected error occurred while running this process.")
             ) from exc
@@ -94,7 +92,7 @@ class WeatherTimeseriesProcessor(BaseProcessor):
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _validate_inputs(data: Dict[str, Any]) -> WeatherTimeseriesInput:
+    def _validate_inputs(data: dict[str, Any]) -> WeatherTimeseriesInput:
         """Parse and validate all process inputs with pydantic.
 
         Args:

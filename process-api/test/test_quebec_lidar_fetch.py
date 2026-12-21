@@ -799,22 +799,24 @@ def test_gdal_gets_the_remaining_time_budget_as_timeout(processor_instance, tmp_
 def test_gdal_timeout_raises_a_clear_error(processor_instance, tmp_path, command):
     """subprocess.run kills the command on timeout; the caller gets a message
     naming the limit, not gunicorn's HTML error page after 600 s."""
-    with patch(
-        "processes.quebec_lidar_fetch.subprocess.run",
-        side_effect=subprocess.TimeoutExpired(command, 1.0),
+    with (
+        patch(
+            "processes.quebec_lidar_fetch.subprocess.run",
+            side_effect=subprocess.TimeoutExpired(command, 1.0),
+        ),
+        pytest.raises(ProcessorExecuteError, match="exceeded the time limit"),
     ):
-        with pytest.raises(ProcessorExecuteError, match="exceeded the time limit"):
-            if command == "gdalwarp":
-                processor_instance._clip_and_convert_to_cog(
-                    ["/vsicurl/https://example/Pentes.tif"],
-                    str(tmp_path / "slope.tif"),
-                    (-72.0, 45.98, -71.98, 46.0),
-                    _deadline(),
-                )
-            else:
-                processor_instance._compute_aspect_cog(
-                    str(tmp_path / "dtm.tif"), str(tmp_path / "aspect.tif"), _deadline()
-                )
+        if command == "gdalwarp":
+            processor_instance._clip_and_convert_to_cog(
+                ["/vsicurl/https://example/Pentes.tif"],
+                str(tmp_path / "slope.tif"),
+                (-72.0, 45.98, -71.98, 46.0),
+                _deadline(),
+            )
+        else:
+            processor_instance._compute_aspect_cog(
+                str(tmp_path / "dtm.tif"), str(tmp_path / "aspect.tif"), _deadline()
+            )
 
 
 @pytest.mark.unit
@@ -836,14 +838,16 @@ def test_run_gdal_kills_a_real_command_at_the_deadline(processor_instance, tmp_p
 @pytest.mark.unit
 def test_spent_budget_does_not_start_gdal(processor_instance, tmp_path):
     """Once the deadline has passed, the next product is not even started."""
-    with patch("processes.quebec_lidar_fetch.subprocess.run") as mock_run:
-        with pytest.raises(ProcessorExecuteError, match="exceeded the time limit"):
-            processor_instance._clip_and_convert_to_cog(
-                ["/vsicurl/https://example/MNT.tif"],
-                str(tmp_path / "dtm.tif"),
-                (-72.0, 45.98, -71.98, 46.0),
-                _deadline(-1.0),
-            )
+    with (
+        patch("processes.quebec_lidar_fetch.subprocess.run") as mock_run,
+        pytest.raises(ProcessorExecuteError, match="exceeded the time limit"),
+    ):
+        processor_instance._clip_and_convert_to_cog(
+            ["/vsicurl/https://example/MNT.tif"],
+            str(tmp_path / "dtm.tif"),
+            (-72.0, 45.98, -71.98, 46.0),
+            _deadline(-1.0),
+        )
 
     mock_run.assert_not_called()
 
@@ -857,14 +861,14 @@ def test_timeout_error_is_french_by_default(processor_instance, tmp_path):
             "processes.quebec_lidar_fetch.subprocess.run",
             side_effect=subprocess.TimeoutExpired("gdalwarp", 1.0),
         ),
+        pytest.raises(ProcessorExecuteError, match="limite de temps de 570"),
     ):
-        with pytest.raises(ProcessorExecuteError, match="limite de temps de 570"):
-            processor_instance._clip_and_convert_to_cog(
-                ["/vsicurl/https://example/MNT.tif"],
-                str(tmp_path / "dtm.tif"),
-                (-72.0, 45.98, -71.98, 46.0),
-                _deadline(),
-            )
+        processor_instance._clip_and_convert_to_cog(
+            ["/vsicurl/https://example/MNT.tif"],
+            str(tmp_path / "dtm.tif"),
+            (-72.0, 45.98, -71.98, 46.0),
+            _deadline(),
+        )
 
 
 @pytest.mark.unit
@@ -927,14 +931,16 @@ def test_get_geometry_from_db_rejects_unsafe_identifiers(
 ):
     """Farm table/column names outside their allowed pattern are never queried."""
     monkeypatch.setenv(env_var, value)
-    with patch(
-        "processes.quebec_lidar_fetch.psycopg.connect",
-        return_value=mock_db_connection,
-    ):
-        with pytest.raises(
+    with (
+        patch(
+            "processes.quebec_lidar_fetch.psycopg.connect",
+            return_value=mock_db_connection,
+        ),
+        pytest.raises(
             ProcessorExecuteError, match="Could not retrieve the farm geometry"
-        ):
-            LidarFetchProcessor._get_geometry_from_db(1)
+        ),
+    ):
+        LidarFetchProcessor._get_geometry_from_db(1)
 
     mock_db_connection.cursor.return_value.execute.assert_not_called()
 
@@ -983,13 +989,15 @@ def test_execute_area_limit_exceeded(processor_instance, sample_farm_geometry_la
 @pytest.mark.unit
 def test_execute_no_tiles_found(processor_instance, sample_farm_geometry):
     """Empty tile index result raises ProcessorExecuteError."""
-    with patch(
-        "processes.quebec_lidar_fetch.LidarTileIndex.get_tile_urls", return_value={}
+    with (
+        patch(
+            "processes.quebec_lidar_fetch.LidarTileIndex.get_tile_urls", return_value={}
+        ),
+        pytest.raises(ProcessorExecuteError, match="No LiDAR tiles found"),
     ):
-        with pytest.raises(ProcessorExecuteError, match="No LiDAR tiles found"):
-            processor_instance.execute(
-                {"farm_geometry": sample_farm_geometry, "products": ["dtm"]}
-            )
+        processor_instance.execute(
+            {"farm_geometry": sample_farm_geometry, "products": ["dtm"]}
+        )
 
 
 @pytest.mark.unit
@@ -999,17 +1007,19 @@ def test_execute_no_dtm_tiles_for_aspect_raises(
     """Aspect is requested but no DTM tiles are found (even though other
     requested products do have tiles) — raises a clear, specific error."""
     tile_urls = {"slope": ["https://example.com/Pentes_31H05NE.tif"]}
-    with patch(
-        "processes.quebec_lidar_fetch.LidarTileIndex.get_tile_urls",
-        return_value=tile_urls,
+    with (
+        patch(
+            "processes.quebec_lidar_fetch.LidarTileIndex.get_tile_urls",
+            return_value=tile_urls,
+        ),
+        pytest.raises(ProcessorExecuteError, match="DTM"),
     ):
-        with pytest.raises(ProcessorExecuteError, match="DTM"):
-            processor_instance.execute(
-                {
-                    "farm_geometry": sample_farm_geometry,
-                    "products": ["slope", "aspect"],
-                }
-            )
+        processor_instance.execute(
+            {
+                "farm_geometry": sample_farm_geometry,
+                "products": ["slope", "aspect"],
+            }
+        )
 
 
 def _fake_gdalwarp(cmd, **kwargs):
@@ -1077,7 +1087,7 @@ def test_execute_default_products_excludes_aspect(
     ):
         mock_run.side_effect = _fake_gdalwarp
 
-        mimetype, result = processor_instance.execute(
+        _mimetype, result = processor_instance.execute(
             {"farm_geometry": sample_farm_geometry}
         )
 
@@ -1138,7 +1148,7 @@ def test_execute_success_with_geometry(
     assert "dtm" in result["products"]
     assert len(result["stac_items"]) == 1
     assert "dtm" in result["assets"]
-    assert result["bbox"] == list((-71.5, 45.5, -71.4, 45.6))
+    assert result["bbox"] == [-71.5, 45.5, -71.4, 45.6]
 
 
 @pytest.mark.mocked
@@ -1239,7 +1249,7 @@ def test_execute_aspect_only_fetches_dtm_as_dependency(
     ):
         mock_run.side_effect = _fake_gdalwarp
 
-        mimetype, result = processor_instance.execute(
+        _mimetype, result = processor_instance.execute(
             {"farm_geometry": sample_farm_geometry, "products": ["aspect"]}
         )
 
@@ -1299,7 +1309,7 @@ def test_execute_dtm_and_aspect_both_explicitly_requested(
     ):
         mock_run.side_effect = _fake_gdalwarp
 
-        mimetype, result = processor_instance.execute(
+        _mimetype, result = processor_instance.execute(
             {"farm_geometry": sample_farm_geometry, "products": ["dtm", "aspect"]}
         )
 
@@ -1364,11 +1374,11 @@ def test_execute_timeout_caches_and_publishes_nothing(
         ) as mock_run,
         patch.object(processor_instance, "_post_to_stac_api") as mock_post,
         patch.object(processor_instance, "_ensure_collection_exists"),
+        pytest.raises(ProcessorExecuteError, match="exceeded the time limit"),
     ):
-        with pytest.raises(ProcessorExecuteError, match="exceeded the time limit"):
-            processor_instance.execute(
-                {"farm_geometry": sample_farm_geometry, "products": ["slope"]}
-            )
+        processor_instance.execute(
+            {"farm_geometry": sample_farm_geometry, "products": ["slope"]}
+        )
 
     timeout = mock_run.call_args.kwargs["timeout"]
     assert 0 < timeout <= LidarFetchProcessor.PROCESS_TIME_BUDGET_SECONDS < 600
@@ -1428,7 +1438,7 @@ def test_execute_second_call_skips_stac_publish_on_warm_cache(
         )
         assert mock_post.call_count == 1
 
-        mimetype, result = processor_instance.execute(
+        _mimetype, result = processor_instance.execute(
             {"farm_geometry": sample_farm_geometry, "products": ["dtm"]}
         )
 

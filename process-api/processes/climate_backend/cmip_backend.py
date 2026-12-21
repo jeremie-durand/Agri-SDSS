@@ -12,7 +12,7 @@ import hashlib
 import logging
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -53,8 +53,8 @@ _cache: TTLCache[ClimateTimeseriesFeature] = TTLCache(
 
 
 def _make_cache_key(
-    bbox: Tuple[float, float, float, float],
-    variables: Tuple[str, ...],
+    bbox: tuple[float, float, float, float],
+    variables: tuple[str, ...],
     start_date: str,
     end_date: str,
     aggregation: str,
@@ -75,8 +75,8 @@ def _make_cache_key(
 
 
 def _load_dataset_registry(
-    config_path: Optional[str] = None,
-) -> Dict[str, Any]:
+    config_path: str | None = None,
+) -> dict[str, Any]:
     """Load the climate_datasets.yaml dataset registry.
 
     Args:
@@ -104,11 +104,9 @@ def _load_dataset_registry(
             )
         ) from exc
     except yaml.YAMLError as exc:
-        logger.error(
-            "Failed to parse climate dataset registry at %s: %s",
+        logger.exception(
+            "Failed to parse climate dataset registry at %s",
             registry_path,
-            exc,
-            exc_info=True,
         )
         raise ProcessorExecuteError(
             _(
@@ -142,8 +140,8 @@ class CMIPBackend:
 
     def __init__(
         self,
-        tds_base_url: Optional[str] = None,
-        registry: Optional[Dict[str, Any]] = None,
+        tds_base_url: str | None = None,
+        registry: dict[str, Any] | None = None,
     ) -> None:
         """Initialise the CMIP backend.
 
@@ -159,7 +157,7 @@ class CMIPBackend:
             else os.getenv("CLIMATE_PAVICS_TDS_BASE_URL", self.DEFAULT_TDS_BASE_URL)
         )
         self._tds_base_url: str = url.rstrip("/")
-        self._registry: Dict[str, Any] = (
+        self._registry: dict[str, Any] = (
             registry if registry is not None else _load_dataset_registry()
         )
 
@@ -169,15 +167,15 @@ class CMIPBackend:
 
     def fetch(
         self,
-        bbox: Tuple[float, float, float, float],
-        variables: List[str],
+        bbox: tuple[float, float, float, float],
+        variables: list[str],
         start_date: str,
         end_date: str,
         aggregation: str,
         dataset: str,
         scenario: str,
         model: str,
-        polygon_geojson: Optional[Dict[str, Any]] = None,
+        polygon_geojson: dict[str, Any] | None = None,
     ) -> ClimateTimeseriesFeature:
         """Fetch CMIP6 timeseries; returns cached result if already cached.
 
@@ -209,7 +207,7 @@ class CMIPBackend:
             scenario,
             model,
         )
-        cached: Optional[ClimateTimeseriesFeature] = _cache.get(cache_key)
+        cached: ClimateTimeseriesFeature | None = _cache.get(cache_key)
         if cached is not None:
             logger.debug("Cache hit for key %s…", cache_key[:12])
             return cached
@@ -232,7 +230,7 @@ class CMIPBackend:
     # Internal helpers
     # ------------------------------------------------------------------
 
-    def _get_dataset_config(self, dataset: str) -> Dict[str, Any]:
+    def _get_dataset_config(self, dataset: str) -> dict[str, Any]:
         """Return registry entry for dataset.
 
         Raises:
@@ -250,8 +248,8 @@ class CMIPBackend:
 
     @staticmethod
     def _get_model_config(
-        dataset_config: Dict[str, Any], model: str, scenario: str
-    ) -> Dict[str, Any]:
+        dataset_config: dict[str, Any], model: str, scenario: str
+    ) -> dict[str, Any]:
         """Validate model + scenario and return per-model metadata.
 
         Args:
@@ -265,7 +263,7 @@ class CMIPBackend:
         Raises:
             ProcessorExecuteError: If model or scenario is not supported.
         """
-        models: Dict[str, Any] = dataset_config.get("models", {})
+        models: dict[str, Any] = dataset_config.get("models", {})
         if model not in models:
             available = sorted(models.keys())
             raise ProcessorExecuteError(
@@ -290,8 +288,8 @@ class CMIPBackend:
 
     def _build_opendap_url(
         self,
-        dataset_config: Dict[str, Any],
-        model_config: Dict[str, Any],
+        dataset_config: dict[str, Any],
+        model_config: dict[str, Any],
         model: str,
         scenario: str,
     ) -> str:
@@ -317,8 +315,8 @@ class CMIPBackend:
         return f"{self._tds_base_url}/{self.OPENDAP_PREFIX}/{catalog_path}/{filename}"
 
     def _resolve_variable_names(
-        self, variables: List[str], dataset_config: Dict[str, Any]
-    ) -> Dict[str, str]:
+        self, variables: list[str], dataset_config: dict[str, Any]
+    ) -> dict[str, str]:
         """Map canonical variable names to dataset-specific NetCDF names.
 
         Returns:
@@ -327,8 +325,8 @@ class CMIPBackend:
         Raises:
             ProcessorExecuteError: If a variable is not defined for this dataset.
         """
-        var_registry: Dict[str, Any] = dataset_config.get("variables", {})
-        mapping: Dict[str, str] = {}
+        var_registry: dict[str, Any] = dataset_config.get("variables", {})
+        mapping: dict[str, str] = {}
         for var in variables:
             if var not in var_registry:
                 available = sorted(var_registry.keys())
@@ -345,7 +343,7 @@ class CMIPBackend:
             mapping[var] = var_registry[var]["netcdf_name"]
         return mapping
 
-    def _open_dataset(self, opendap_url: str, netcdf_vars: List[str]) -> xr.Dataset:
+    def _open_dataset(self, opendap_url: str, netcdf_vars: list[str]) -> xr.Dataset:
         """Open remote OPeNDAP dataset lazily with pydap engine.
 
         Args:
@@ -366,11 +364,9 @@ class CMIPBackend:
             store = pydap_open_url(opendap_url, session=session, user_charset="utf-8")
             ds = xr.open_dataset(xr.backends.PydapDataStore(store))
         except UnicodeDecodeError as exc:
-            logger.error(
-                "Encoding error reading OPeNDAP metadata from %s: %s",
+            logger.exception(
+                "Encoding error reading OPeNDAP metadata from %s",
                 opendap_url,
-                exc,
-                exc_info=True,
             )
             raise ProcessorExecuteError(
                 _(
@@ -379,11 +375,9 @@ class CMIPBackend:
                 ).format(url=opendap_url)
             ) from exc
         except OSError as exc:
-            logger.error(
-                "Failed to open OPeNDAP dataset at %s: %s",
+            logger.exception(
+                "Failed to open OPeNDAP dataset at %s",
                 opendap_url,
-                exc,
-                exc_info=True,
             )
             raise ProcessorExecuteError(
                 _(
@@ -392,11 +386,9 @@ class CMIPBackend:
                 ).format(url=opendap_url)
             ) from exc
         except Exception as exc:
-            logger.error(
-                "Unexpected error opening OPeNDAP dataset %s: %s",
+            logger.exception(
+                "Unexpected error opening OPeNDAP dataset %s",
                 opendap_url,
-                exc,
-                exc_info=True,
             )
             raise ProcessorExecuteError(
                 _("An unexpected error occurred while opening the dataset.")
@@ -416,7 +408,7 @@ class CMIPBackend:
     def _subset_spatial_rotated(
         self,
         ds: xr.Dataset,
-        bbox: Tuple[float, float, float, float],
+        bbox: tuple[float, float, float, float],
         lat_2d: str,
         lon_2d: str,
         rlat_dim: str,
@@ -450,12 +442,12 @@ class CMIPBackend:
     def _subset_spatial(
         self,
         ds: xr.Dataset,
-        bbox: Tuple[float, float, float, float],
-        polygon_geojson: Optional[Dict[str, Any]],
+        bbox: tuple[float, float, float, float],
+        polygon_geojson: dict[str, Any] | None,
         lat_dim: str,
         lon_dim: str,
-        lat_2d: Optional[str] = None,
-        lon_2d: Optional[str] = None,
+        lat_2d: str | None = None,
+        lon_2d: str | None = None,
     ) -> xr.Dataset:
         """Spatially subset the dataset.
 
@@ -498,7 +490,7 @@ class CMIPBackend:
                     .rio.clip([polygon_geojson], crs="EPSG:4326", drop=True)
                 )
             except Exception as exc:
-                logger.error("Polygon spatial clip failed: %s", exc, exc_info=True)
+                logger.exception("Polygon spatial clip failed")
                 raise ProcessorExecuteError(
                     _(
                         "The polygon spatial clip failed. Check that the polygon "
@@ -528,7 +520,7 @@ class CMIPBackend:
         return ds
 
     def _build_geometry(
-        self, bbox: Tuple[float, float, float, float]
+        self, bbox: tuple[float, float, float, float]
     ) -> GeoJSONGeometry:
         """Construct a GeoJSON Polygon or Point geometry from a bounding box."""
         minx, miny, maxx, maxy = bbox
@@ -550,10 +542,10 @@ class CMIPBackend:
     def _build_result(
         self,
         ds: xr.Dataset,
-        variables: List[str],
-        canonical_to_netcdf: Dict[str, str],
-        dataset_config: Dict[str, Any],
-        bbox: Tuple[float, float, float, float],
+        variables: list[str],
+        canonical_to_netcdf: dict[str, str],
+        dataset_config: dict[str, Any],
+        bbox: tuple[float, float, float, float],
         aggregation: str,
         dataset: str,
         scenario: str,
@@ -566,17 +558,17 @@ class CMIPBackend:
         # cftime objects (e.g. noleap calendar) are not directly convertible
         # via pd.DatetimeIndex — use xarray's built-in conversion instead.
         try:
-            time_values: List[str] = (
+            time_values: list[str] = (
                 pd.DatetimeIndex(raw_time).strftime("%Y-%m-%d").tolist()
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - non-standard calendars fall back to str
             time_values = [str(t)[:10] for t in ds["time"].to_index()]
 
-        var_registry: Dict[str, Any] = dataset_config.get("variables", {})
+        var_registry: dict[str, Any] = dataset_config.get("variables", {})
         var_values, units = apply_variable_conversions(
             ds, canonical_to_netcdf, var_registry
         )
-        data: Dict[str, Any] = {"time": time_values, **var_values}
+        data: dict[str, Any] = {"time": time_values, **var_values}
 
         geometry = self._build_geometry(bbox)
         properties = ClimateTimeseriesProperties(
@@ -594,15 +586,15 @@ class CMIPBackend:
 
     def _fetch_uncached(
         self,
-        bbox: Tuple[float, float, float, float],
-        variables: List[str],
+        bbox: tuple[float, float, float, float],
+        variables: list[str],
         start_date: str,
         end_date: str,
         aggregation: str,
         dataset: str,
         scenario: str,
         model: str,
-        polygon_geojson: Optional[Dict[str, Any]],
+        polygon_geojson: dict[str, Any] | None,
     ) -> ClimateTimeseriesFeature:
         """Full fetch pipeline (cache miss path)."""
         dataset_config = self._get_dataset_config(dataset)
@@ -620,8 +612,8 @@ class CMIPBackend:
         )
         lat_dim: str = dataset_config.get("lat_dim", "lat")
         lon_dim: str = dataset_config.get("lon_dim", "lon")
-        lat_2d: Optional[str] = dataset_config.get("lat_2d_coord")
-        lon_2d: Optional[str] = dataset_config.get("lon_2d_coord")
+        lat_2d: str | None = dataset_config.get("lat_2d_coord")
+        lon_2d: str | None = dataset_config.get("lon_2d_coord")
 
         netcdf_vars = list(canonical_to_netcdf.values())
         ds = self._open_dataset(opendap_url=opendap_url, netcdf_vars=netcdf_vars)

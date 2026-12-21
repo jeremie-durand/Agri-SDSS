@@ -10,6 +10,10 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 import rasterio
+from rasterio.crs import CRS
+from rasterio.transform import from_origin
+from rasterio.warp import transform_bounds
+
 from gis_pipeline.core.config import (
     Config,
     public_cog_url,
@@ -17,9 +21,6 @@ from gis_pipeline.core.config import (
     public_tilejson_url,
 )
 from gis_pipeline.modules.processing.geoprocessing import GeoprocessingRaster
-from rasterio.crs import CRS
-from rasterio.transform import from_origin
-from rasterio.warp import transform_bounds
 
 
 # ------------------------------------------
@@ -42,7 +43,7 @@ def _to_mapping(model_or_mapping: object) -> Mapping[str, object]:
             for k in dir(model_or_mapping)
             if not k.startswith("_")
         }
-    except Exception:
+    except Exception:  # noqa: BLE001 - test helper fallback
         return {}
 
 
@@ -54,7 +55,7 @@ def _get_field(obj: object, key: str) -> object:
     # mapping access
     try:
         return obj[key]
-    except Exception:
+    except Exception:  # noqa: BLE001 - test helper fallback
         # try converting to mapping
         m = _to_mapping(obj)
         return m.get(key)
@@ -3027,7 +3028,7 @@ def test_process_raster_to_cog_with_nodata(
 
         # Verify nodata was passed to command builder
         mock_build_cmd.assert_called_once()
-        args, kwargs = mock_build_cmd.call_args
+        _args, kwargs = mock_build_cmd.call_args
         assert kwargs["reference_nodata"] == reference_nodata
 
 
@@ -3450,7 +3451,7 @@ def test_process_raster_to_cog_default_crs(
 
         # Verify default CRS was used
         mock_build_cmd.assert_called_once()
-        args, kwargs = mock_build_cmd.call_args
+        _args, kwargs = mock_build_cmd.call_args
         assert kwargs["target_crs"] == 3857
 
 
@@ -3631,7 +3632,7 @@ def test_process_raster_to_cog_various_crs(
 
         # Verify CRS was passed correctly
         mock_build_cmd.assert_called_once()
-        args, kwargs = mock_build_cmd.call_args
+        _args, kwargs = mock_build_cmd.call_args
         assert kwargs["target_crs"] == target_crs
 
 
@@ -3988,7 +3989,7 @@ def test_close_all_rasters_with_exception_handling(
         try:
             processing_raster.close_all_rasters()
             # If we reach here, exception was handled (which is expected behavior)
-        except Exception:
+        except Exception:  # noqa: BLE001 - any raise fails the test
             # If an exception is raised, the method should be improved to handle it
             pytest.fail("close_all_rasters should handle exceptions gracefully")
 

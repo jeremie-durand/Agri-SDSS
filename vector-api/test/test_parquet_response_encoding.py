@@ -107,9 +107,9 @@ def typed_client(tmp_path: Path) -> Iterator[TestClient]:
         patch("vector_api.app.close_db_connection", new=AsyncMock()),
         patch("vector_api.parquet_router.get_shared_manager", return_value=manager),
         patch("vector_api.config.EXTERNAL_ROOT", "/vector-api"),
+        TestClient(app) as client,
     ):
-        with TestClient(app) as client:
-            yield client
+        yield client
     manager.close()
 
 

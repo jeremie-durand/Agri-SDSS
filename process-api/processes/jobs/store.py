@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import psycopg
@@ -46,7 +46,7 @@ class NewJob:
 def _format_timestamp(value: datetime | None) -> str | None:
     if value is None:
         return None
-    return value.astimezone(timezone.utc).strftime(DATETIME_FORMAT)
+    return value.astimezone(UTC).strftime(DATETIME_FORMAT)
 
 
 def _to_job(row: dict[str, Any]) -> dict[str, Any]:

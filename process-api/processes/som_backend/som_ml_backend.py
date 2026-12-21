@@ -275,8 +275,8 @@ class SOMMLBackend:
                 all_summaries.append(summary)
                 all_preds.extend(preds)
                 all_artifacts[scenario_tag] = artifacts
-            except Exception as exc:
-                logger.error("Scenario %s failed: %s", scenario_tag, exc, exc_info=True)
+            except Exception:
+                logger.exception("Scenario %s failed", scenario_tag)
 
         return {
             "predictions": all_preds,

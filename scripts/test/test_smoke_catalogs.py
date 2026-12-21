@@ -80,8 +80,10 @@ def test_item_asset_failures_reports_path_key_cause_and_href() -> None:
     }
 
     assert item_asset_failures("/stac-api/collections/c/items", body, ORIGIN) == [
-        "/stac-api/collections/c/items: asset preview: "
-        "file:// href, a path on the publishing host (file:///data/x.png)"
+        (
+            "/stac-api/collections/c/items: asset preview: "
+            "file:// href, a path on the publishing host (file:///data/x.png)"
+        )
     ]
 
 
@@ -153,8 +155,10 @@ class TestCheckItems:
         failures = smoke_catalogs.check_items("/stac-api/collections", "c")
 
         assert failures == [
-            "/stac-api/collections/c/items?limit=1: asset a: "
-            "file:// href, a path on the publishing host (file:///data/x.tif)"
+            (
+                "/stac-api/collections/c/items?limit=1: asset a: "
+                "file:// href, a path on the publishing host (file:///data/x.tif)"
+            )
         ]
 
     def test_other_catalogs_do_not_check_asset_hrefs(
@@ -179,6 +183,8 @@ class TestCheckItems:
         failures = smoke_catalogs.check_items("/stac-api/collections", "c")
 
         assert failures == [
-            "/stac-api/collections/c/items?limit=1: next link /collections/c "
-            "is outside /stac-api/"
+            (
+                "/stac-api/collections/c/items?limit=1: next link /collections/c "
+                "is outside /stac-api/"
+            )
         ]

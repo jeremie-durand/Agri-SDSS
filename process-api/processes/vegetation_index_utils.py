@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 OFFSET_BASELINE: float = 4.0
-OFFSET_START: datetime = datetime(2022, 1, 25, tzinfo=timezone.utc)
+OFFSET_START: datetime = datetime(2022, 1, 25, tzinfo=UTC)
 BOA_OFFSET_DN: int = 1000
 
 
@@ -34,10 +34,10 @@ INDICES: dict[str, IndexDefinition] = {
 
 def parse_acquired(value: Any) -> datetime:
     """Return an ISO 8601 acquisition time as an aware UTC datetime."""
-    acquired = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    acquired = datetime.fromisoformat(str(value))
     if acquired.tzinfo is None:
-        return acquired.replace(tzinfo=timezone.utc)
-    return acquired.astimezone(timezone.utc)
+        return acquired.replace(tzinfo=UTC)
+    return acquired.astimezone(UTC)
 
 
 def read_baseline(value: Any) -> float | None:

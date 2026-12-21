@@ -129,7 +129,7 @@ def test_sync_failure_matches_dummy(manager, store):
 
 def test_async_request_on_async_process_is_queued(manager, store):
     with use_locale("en"):
-        job_id, mimetype, outputs, status, headers = manager.execute_process(
+        job_id, _mimetype, outputs, status, headers = manager.execute_process(
             "async-echo",
             {"x": 1},
             execution_mode=RESPOND_ASYNC,

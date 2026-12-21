@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import time
 from datetime import date, timedelta
-from typing import Any, Dict
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -32,6 +32,7 @@ from processes.weather_backend.pavics_backend import (
 )
 from processes.weather_timeseries import WeatherTimeseriesProcessor
 from processes.weather_timeseries_metadata import PROCESS_METADATA
+from pydantic import ValidationError
 from pygeoapi.process.base import ProcessorExecuteError
 
 import agri_i18n
@@ -48,7 +49,7 @@ def _english_messages():
 # Shared fixtures
 # ---------------------------------------------------------------------------
 
-SAMPLE_REGISTRY: Dict[str, Any] = {
+SAMPLE_REGISTRY: dict[str, Any] = {
     "era5_land": {
         "title": "ERA5-Land Daily Reanalysis",
         "provider": "pavics",
@@ -156,7 +157,7 @@ def mock_db_connection():
 
 
 @pytest.fixture
-def minimal_valid_data() -> Dict[str, Any]:
+def minimal_valid_data() -> dict[str, Any]:
     """Minimal valid process input dict for a bbox query."""
     return {
         "location_type": "bbox",
@@ -216,7 +217,7 @@ class TestWeatherTimeseriesInput:
         assert obj.dataset == "era5_land"
 
     def test_invalid_location_type(self):
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             WeatherTimeseriesInput(
                 location_type="country",  # type: ignore[arg-type]
                 bbox=[-72.0, 45.0, -71.0, 46.0],
@@ -226,7 +227,7 @@ class TestWeatherTimeseriesInput:
             )
 
     def test_empty_variables_rejected(self):
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             WeatherTimeseriesInput(
                 location_type="bbox",
                 bbox=[-72.0, 45.0, -71.0, 46.0],
@@ -236,7 +237,7 @@ class TestWeatherTimeseriesInput:
             )
 
     def test_invalid_date_format(self):
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             WeatherTimeseriesInput(
                 location_type="bbox",
                 bbox=[-72.0, 45.0, -71.0, 46.0],
@@ -246,7 +247,7 @@ class TestWeatherTimeseriesInput:
             )
 
     def test_start_after_end_rejected(self):
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             WeatherTimeseriesInput(
                 location_type="bbox",
                 bbox=[-72.0, 45.0, -71.0, 46.0],
@@ -256,7 +257,7 @@ class TestWeatherTimeseriesInput:
             )
 
     def test_bbox_minx_gte_maxx_rejected(self):
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             WeatherTimeseriesInput(
                 location_type="bbox",
                 bbox=[-71.0, 45.0, -72.0, 46.0],  # minx > maxx
@@ -266,7 +267,7 @@ class TestWeatherTimeseriesInput:
             )
 
     def test_missing_farm_id_field_rejected(self):
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             WeatherTimeseriesInput(
                 location_type="farm_id",
                 # farm_id not provided
@@ -276,7 +277,7 @@ class TestWeatherTimeseriesInput:
             )
 
     def test_missing_point_field_rejected(self):
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             WeatherTimeseriesInput(
                 location_type="point",
                 # point not provided
@@ -286,7 +287,7 @@ class TestWeatherTimeseriesInput:
             )
 
     def test_point_longitude_out_of_range(self):
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             WeatherTimeseriesInput(
                 location_type="point",
                 point=[200.0, 45.0],  # lon > 180
@@ -306,7 +307,7 @@ class TestWeatherTimeseriesInput:
         assert obj.variables == ["tasmin", "tasmax"]
 
     def test_invalid_aggregation_rejected(self):
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             WeatherTimeseriesInput(
                 location_type="bbox",
                 bbox=[-72.0, 45.0, -71.0, 46.0],
@@ -729,16 +730,15 @@ class TestPAVICSBackendFetch:
             side_effect=ProcessorExecuteError(
                 "Failed to open OPeNDAP dataset at ...: Connection refused"
             ),
-        ):
-            with pytest.raises(ProcessorExecuteError, match="Failed to open OPeNDAP"):
-                pavics_backend.fetch(
-                    bbox=(-72.0, 45.0, -71.0, 46.0),
-                    variables=["tasmin"],
-                    start_date="2020-01-01",
-                    end_date="2020-01-05",
-                    aggregation="daily",
-                    dataset="era5_land",
-                )
+        ), pytest.raises(ProcessorExecuteError, match="Failed to open OPeNDAP"):
+            pavics_backend.fetch(
+                bbox=(-72.0, 45.0, -71.0, 46.0),
+                variables=["tasmin"],
+                start_date="2020-01-01",
+                end_date="2020-01-05",
+                aggregation="daily",
+                dataset="era5_land",
+            )
 
     def test_fetch_point_returns_point_geometry(
         self, pavics_backend, sample_xr_dataset
@@ -881,17 +881,16 @@ class TestWeatherTimeseriesProcessorExecute:
         with patch(
             "processes.location_utils.psycopg.connect",
             return_value=mock_db_connection,
-        ):
-            with self._make_backend_fetch_mock(feature):
-                mime, result = processor_instance.execute(
-                    {
-                        "location_type": "farm_id",
-                        "farm_id": "42",
-                        "variables": ["tasmin"],
-                        "start_date": "2020-01-01",
-                        "end_date": "2020-01-05",
-                    }
-                )
+        ), self._make_backend_fetch_mock(feature):
+            mime, result = processor_instance.execute(
+                {
+                    "location_type": "farm_id",
+                    "farm_id": "42",
+                    "variables": ["tasmin"],
+                    "start_date": "2020-01-01",
+                    "end_date": "2020-01-05",
+                }
+            )
         assert mime == "application/geo+json"
         assert result["value"]["type"] == "Feature"
 
@@ -902,17 +901,16 @@ class TestWeatherTimeseriesProcessorExecute:
         with patch(
             "processes.location_utils.psycopg.connect",
             return_value=mock_db_connection,
-        ):
-            with pytest.raises(ProcessorExecuteError, match="not found"):
-                processor_instance.execute(
-                    {
-                        "location_type": "farm_id",
-                        "farm_id": "999",
-                        "variables": ["tasmin"],
-                        "start_date": "2020-01-01",
-                        "end_date": "2020-01-05",
-                    }
-                )
+        ), pytest.raises(ProcessorExecuteError, match="not found"):
+            processor_instance.execute(
+                {
+                    "location_type": "farm_id",
+                    "farm_id": "999",
+                    "variables": ["tasmin"],
+                    "start_date": "2020-01-01",
+                    "end_date": "2020-01-05",
+                }
+            )
 
     def test_execute_invalid_farm_id_zero_raises(self, processor_instance):
         with pytest.raises(ProcessorExecuteError):
@@ -931,7 +929,7 @@ class TestWeatherTimeseriesProcessorExecute:
         feature.geometry.type = "Point"
         feature.geometry.coordinates = [-72.0, 45.0]
         with self._make_backend_fetch_mock(feature):
-            mime, result = processor_instance.execute(
+            mime, _result = processor_instance.execute(
                 {
                     "location_type": "point",
                     "point": [-72.0, 45.0],
@@ -957,7 +955,7 @@ class TestWeatherTimeseriesProcessorExecute:
             ],
         }
         with self._make_backend_fetch_mock(feature):
-            mime, result = processor_instance.execute(
+            mime, _result = processor_instance.execute(
                 {
                     "location_type": "polygon",
                     "polygon": polygon_geojson,

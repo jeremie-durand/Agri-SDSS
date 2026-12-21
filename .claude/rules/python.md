@@ -29,6 +29,15 @@ where it differs.
 - Use `pathlib.Path` for filesystem paths (`base / "file.txt"`, `.exists()`,
   `.iterdir()`), converting with `str()` only where an API needs a string.
 - Open files, connections and locks in a `with` block.
+- Catch the specific exception. Keep a broad `except Exception` only where it
+  is deliberate (keep going after one item fails, or wrap into a domain error).
+  ruff accepts one that re-raises or logs with `logger.exception`; mark any
+  other `# noqa: BLE001`, with the reason on that line or on a comment line
+  just above. `ruff.toml` keeps the rule on globally.
+- Log a caught exception at error level with `logger.exception("...")`,
+  instead of `logger.error(..., exc_info=True)`, and leave the exception out
+  of the message arguments: the traceback already carries it, and ruff flags
+  both forms. Lower levels keep `exc_info=True`.
 - Prefer comprehensions, built-ins (`sum`, `any`, `zip`) and `enumerate()` to
   manual loops and index counters (`range(len(...))`).
 - Service code reports through logging; `print()` is for the output of CLI

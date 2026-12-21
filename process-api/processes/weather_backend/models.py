@@ -5,7 +5,7 @@ Pydantic models for weather-timeseries process input validation and GeoJSON outp
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -27,11 +27,11 @@ class WeatherTimeseriesInput(LocationValidatorMixin):
     """Validated input for the weather-timeseries process."""
 
     location_type: LocationType
-    farm_id: Optional[str] = None
-    point: Optional[List[float]] = Field(default=None, min_length=2, max_length=2)
-    bbox: Optional[List[float]] = Field(default=None, min_length=4, max_length=4)
-    polygon: Optional[Dict[str, Any]] = None
-    variables: List[Literal["tasmin", "tasmax", "tas", "pr"]] = Field(min_length=1)
+    farm_id: str | None = None
+    point: list[float] | None = Field(default=None, min_length=2, max_length=2)
+    bbox: list[float] | None = Field(default=None, min_length=4, max_length=4)
+    polygon: dict[str, Any] | None = None
+    variables: list[Literal["tasmin", "tasmax", "tas", "pr"]] = Field(min_length=1)
     start_date: str
     end_date: str
     aggregation: Literal["daily", "monthly"] = "daily"
@@ -39,7 +39,7 @@ class WeatherTimeseriesInput(LocationValidatorMixin):
 
     @field_validator("variables")
     @classmethod
-    def deduplicate_variables(cls, v: List[str]) -> List[str]:
+    def deduplicate_variables(cls, v: list[str]) -> list[str]:
         """Remove duplicate variables while preserving order."""
         return list(dict.fromkeys(v))
 
@@ -66,7 +66,7 @@ class WeatherTimeseriesInput(LocationValidatorMixin):
         return v
 
     @model_validator(mode="after")
-    def check_date_order(self) -> "WeatherTimeseriesInput":
+    def check_date_order(self) -> WeatherTimeseriesInput:
         """Ensure start_date <= end_date."""
         start = date.fromisoformat(self.start_date)
         end = date.fromisoformat(self.end_date)
@@ -96,11 +96,11 @@ class WeatherTimeseriesProperties(BaseModel):
 
     provider: str
     dataset: str
-    variables: List[str]
+    variables: list[str]
     aggregation: str
-    temporal_extent: List[str] = Field(min_length=2, max_length=2)
-    data: Dict[str, List[Any]]
-    units: Dict[str, str]
+    temporal_extent: list[str] = Field(min_length=2, max_length=2)
+    data: dict[str, list[Any]]
+    units: dict[str, str]
 
 
 class WeatherTimeseriesFeature(BaseModel):
@@ -110,6 +110,6 @@ class WeatherTimeseriesFeature(BaseModel):
     geometry: GeoJSONGeometry
     properties: WeatherTimeseriesProperties
 
-    def to_geojson(self) -> Dict[str, Any]:
+    def to_geojson(self) -> dict[str, Any]:
         """Serialise to a plain dict suitable for JSON encoding."""
         return self.model_dump()

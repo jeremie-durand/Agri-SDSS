@@ -39,10 +39,12 @@ def nearest_water_distance(
         The distance, or None when there is no feature within *max_distance_m*.
     """
     table = checked_table_name(SpatialTablesConfig().WATER_TABLE_NAME)
-    with psycopg.connect(**DatabaseConfig().to_conn_params()) as conn:
-        with conn.cursor() as cur:
-            cur.execute(_SQL.format(table=table), {"geom": json.dumps(geometry)})
-            row = cur.fetchone()
+    with (
+        psycopg.connect(**DatabaseConfig().to_conn_params()) as conn,
+        conn.cursor() as cur,
+    ):
+        cur.execute(_SQL.format(table=table), {"geom": json.dumps(geometry)})
+        row = cur.fetchone()
 
     distance_m = row[0] if row else None
     if distance_m is None or distance_m > max_distance_m:

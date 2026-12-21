@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import MagicMock, patch
 
 import duckdb
@@ -11,6 +11,10 @@ import fiona
 import geopandas as gpd
 import pandas as pd
 import pytest
+from pyproj import CRS
+from shapely.geometry import MultiPolygon, Point, Polygon
+from structlog.testing import capture_logs
+
 from gis_pipeline.core.config import Config
 from gis_pipeline.core.exceptions import VectorProcessingError
 from gis_pipeline.core.utils import harmonize_name
@@ -27,9 +31,6 @@ from gis_pipeline.modules.processing.geoprocessing import (
     stamp_gee_flags_on_field_boundaries,
 )
 from gis_pipeline.services.mapping import NamingPatterns
-from pyproj import CRS
-from shapely.geometry import MultiPolygon, Point, Polygon
-from structlog.testing import capture_logs
 
 _GDF_PATTERN = NamingPatterns.PATTERN_GDF_NAME.value
 _MAX = Config.POSTGRES_MAX_NAME_LENGTH
@@ -669,7 +670,7 @@ def test_read_csv_as_gdf_uses_registry_crs(tmp_path: Path) -> None:
 
     # Fake registry object compatible with lookup in the function
     class FakeRegistry:
-        __members__ = {"testcsv": True}
+        __members__: ClassVar[dict[str, bool]] = {"testcsv": True}
 
         def __getitem__(self, key: str) -> SimpleNamespace:
             # emulate Enum member with .value, where value is a tuple and CRS is at index 1
@@ -944,26 +945,22 @@ def test_validate_vector_data_with_different_crs_formats() -> None:
 
     for crs in crs_formats:
         gdf = gpd.GeoDataFrame({"attr": [1, 2]}, geometry=geometries)
-        try:
-            gdf.crs = crs
-            geoprocessing_vector = GeoprocessingVector(
-                gdf=gdf,
-                target_crs=Config.GLOBAL_CRS,
-                collection_id=Config.STAC_COLLECTION_ID,
-            )
+        gdf.crs = crs
+        geoprocessing_vector = GeoprocessingVector(
+            gdf=gdf,
+            target_crs=Config.GLOBAL_CRS,
+            collection_id=Config.STAC_COLLECTION_ID,
+        )
 
-            if gdf.crs.to_epsg() is not None:
+        if gdf.crs.to_epsg() is not None:
+            geoprocessing_vector.validate_vector_data()
+            assert isinstance(geoprocessing_vector.gdf, gpd.GeoDataFrame)
+        else:
+            with pytest.raises(
+                ValueError,
+                match="GeoDataFrame must have a CRS set before harmonizing",
+            ):
                 geoprocessing_vector.validate_vector_data()
-                assert isinstance(geoprocessing_vector.gdf, gpd.GeoDataFrame)
-            else:
-                with pytest.raises(
-                    ValueError,
-                    match="GeoDataFrame must have a CRS set before harmonizing",
-                ):
-                    geoprocessing_vector.validate_vector_data()
-        except Exception:
-            # Skip invalid CRS formats
-            continue
 
 
 def test_validate_vector_data_edge_case_single_row() -> None:
@@ -1497,7 +1494,7 @@ def test_convert_vector_files_to_gdf_preserves_gdf_properties(
 
     result = GeoprocessingVector.convert_vector_files_to_gdf(vector_files=vector_files)
 
-    name, result_gdf = result[0]
+    _name, result_gdf = result[0]
 
     # Check that important properties are preserved
     assert result_gdf.crs is not None

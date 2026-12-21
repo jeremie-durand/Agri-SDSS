@@ -117,6 +117,7 @@ def _source_msgids() -> tuple[set[str | tuple[str, ...]], list[str]]:
                 str(pot),
                 ".",
             ],
+            check=False,
             cwd=ROOT,
             capture_output=True,
             text=True,

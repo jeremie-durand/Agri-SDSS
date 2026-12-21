@@ -13,7 +13,7 @@ import json
 import logging
 import math
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import duckdb
 import pandas as pd
@@ -60,15 +60,15 @@ def _sanitize_nan(obj: Any) -> Any:
 class SOMPredictSoilProcessor(BaseProcessor):
     """OGC API Process: predict Soil Organic Matter for selected field IDs."""
 
-    def __init__(self, processor_def: Dict[str, Any]) -> None:
+    def __init__(self, processor_def: dict[str, Any]) -> None:
         super().__init__(processor_def, PROCESS_METADATA)
         self._ml_backend = SOMMLBackend()
         model_dir = Path(StorageConfig().DUCKDB_DATA_DIR) / "som_models"
         self._model_store = SOMModelStore(self._ml_backend, model_dir)
 
     def execute(
-        self, data: Dict[str, Any], outputs: Optional[Any] = None
-    ) -> Tuple[str, Dict[str, Any]]:
+        self, data: dict[str, Any], outputs: Any | None = None
+    ) -> tuple[str, dict[str, Any]]:
         """Execute the SOM prediction process.
 
         Args:
@@ -93,16 +93,16 @@ class SOMPredictSoilProcessor(BaseProcessor):
             requested = {float(fid) for fid in gee_field_ids}
             requested_data = all_data[all_data["FIELD_ID"].isin(requested)]
 
-            all_preds: List[Dict[str, Any]] = []
-            field_summary: List[Dict[str, Any]] = []
+            all_preds: list[dict[str, Any]] = []
+            field_summary: list[dict[str, Any]] = []
             for scenario in scenarios:
                 try:
                     bundle = self._model_store.get_or_train(
                         scenario, all_data, data_dir
                     )
                     preds = self._model_store.predict(bundle, requested_data)
-                except Exception as exc:
-                    logger.error("Scenario %s failed: %s", scenario, exc, exc_info=True)
+                except Exception:
+                    logger.exception("Scenario %s failed", scenario)
                     continue
                 all_preds.extend(preds)
                 field_summary.append(bundle.global_metrics)
@@ -130,9 +130,7 @@ class SOMPredictSoilProcessor(BaseProcessor):
         except ProcessorExecuteError:
             raise
         except Exception as exc:
-            logger.error(
-                "Unexpected error in SOMPredictSoilProcessor: %s", exc, exc_info=True
-            )
+            logger.exception("Unexpected error in SOMPredictSoilProcessor")
             raise ProcessorExecuteError(
                 _("An unexpected error occurred while running this process.")
             ) from exc
@@ -143,7 +141,7 @@ class SOMPredictSoilProcessor(BaseProcessor):
 
     @staticmethod
     def _validate_inputs(
-        data: Dict[str, Any],
+        data: dict[str, Any],
     ) -> tuple[list[int] | None, SpatialLocationInput | None, list[str]]:
         """Validate and extract field_ids or a location, and scenarios.
 
@@ -210,7 +208,7 @@ class SOMPredictSoilProcessor(BaseProcessor):
     # ------------------------------------------------------------------
 
     def _load_features_from_duckdb(
-        self, field_ids: List[int], reported_ids: list[int] | None = None
+        self, field_ids: list[int], reported_ids: list[int] | None = None
     ) -> pd.DataFrame:
         """Query all BareSoil_TOPCLI_*.parquet files in DUCKDB_DATA_DIR for the given field IDs.
 
@@ -251,10 +249,8 @@ class SOMPredictSoilProcessor(BaseProcessor):
             df = con.execute(query).df()
             con.close()
         except duckdb.Error as exc:
-            logger.error(
-                "DuckDB query on GEE feature Parquet files failed: %s",
-                exc,
-                exc_info=True,
+            logger.exception(
+                "DuckDB query on GEE feature Parquet files failed",
             )
             raise ProcessorExecuteError(
                 _("Could not read the GEE feature data.")
@@ -317,18 +313,18 @@ class SOMPredictSoilProcessor(BaseProcessor):
         )
         fields: dict[int, tuple[int, Any]] = {}
         try:
-            with psycopg.connect(**conn_params) as conn:
-                with conn.cursor() as cur:
-                    cur.execute(sql, (gids,))
-                    for gid, field_id, geom_json in cur.fetchall():
-                        fields[int(gid)] = (
-                            int(field_id),
-                            json.loads(geom_json) if geom_json else None,
-                        )
+            with (
+                psycopg.connect(**conn_params) as conn,
+                conn.cursor() as cur,
+            ):
+                cur.execute(sql, (gids,))
+                for gid, field_id, geom_json in cur.fetchall():
+                    fields[int(gid)] = (
+                        int(field_id),
+                        json.loads(geom_json) if geom_json else None,
+                    )
         except psycopg.Error as exc:
-            logger.error(
-                "Could not resolve SOM fields from PostGIS: %s", exc, exc_info=True
-            )
+            logger.exception("Could not resolve SOM fields from PostGIS")
             raise ProcessorExecuteError(
                 _("Could not read the SOM field boundaries.")
             ) from exc
@@ -352,8 +348,8 @@ class SOMPredictSoilProcessor(BaseProcessor):
     def _build_feature_collection(
         preds_df: pd.DataFrame,
         by_field_id: dict[int, tuple[int, Any]],
-        field_metrics: List[Dict[str, Any]],
-    ) -> Dict[str, Any]:
+        field_metrics: list[dict[str, Any]],
+    ) -> dict[str, Any]:
         """Assemble a GeoJSON FeatureCollection from image-level predictions.
 
         Args:

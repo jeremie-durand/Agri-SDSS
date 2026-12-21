@@ -12,7 +12,7 @@ import hashlib
 import logging
 import os
 from datetime import date
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Any, Literal
 
 import requests
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 # Collection configuration
 # ---------------------------------------------------------------------------
 
-COLLECTION_CONFIG: Dict[str, Dict[str, Any]] = {
+COLLECTION_CONFIG: dict[str, dict[str, Any]] = {
     "climate-daily": {
         "station_id_field": "CLIMATE_IDENTIFIER",
         "station_name_field": "STATION_NAME",
@@ -61,7 +61,7 @@ COLLECTION_CONFIG: Dict[str, Dict[str, Any]] = {
     },
 }
 
-COLLECTION_VARIABLES: Dict[str, frozenset] = {
+COLLECTION_VARIABLES: dict[str, frozenset] = {
     k: frozenset(v["variables"].keys()) for k, v in COLLECTION_CONFIG.items()
 }
 
@@ -74,19 +74,19 @@ class MSCObservationsInput(LocationValidatorMixin):
     """Validated input for the msc-observations process."""
 
     location_type: LocationType
-    farm_id: Optional[str] = None
-    point: Optional[List[float]] = Field(default=None, min_length=2, max_length=2)
-    bbox: Optional[List[float]] = Field(default=None, min_length=4, max_length=4)
-    polygon: Optional[Dict[str, Any]] = None
+    farm_id: str | None = None
+    point: list[float] | None = Field(default=None, min_length=2, max_length=2)
+    bbox: list[float] | None = Field(default=None, min_length=4, max_length=4)
+    polygon: dict[str, Any] | None = None
     collection: Literal["climate-daily", "swob-realtime"] = "climate-daily"
-    variables: List[str] = Field(min_length=1)
+    variables: list[str] = Field(min_length=1)
     start_date: str
     end_date: str
     limit: int = Field(default=500, ge=1, le=5000)
 
     @field_validator("variables")
     @classmethod
-    def deduplicate_variables(cls, v: List[str]) -> List[str]:
+    def deduplicate_variables(cls, v: list[str]) -> list[str]:
         """Remove duplicate variables while preserving order."""
         return list(dict.fromkeys(v))
 
@@ -105,7 +105,7 @@ class MSCObservationsInput(LocationValidatorMixin):
         return v
 
     @model_validator(mode="after")
-    def check_date_order(self) -> "MSCObservationsInput":
+    def check_date_order(self) -> MSCObservationsInput:
         """Ensure start_date <= end_date."""
         start = date.fromisoformat(self.start_date)
         end = date.fromisoformat(self.end_date)
@@ -118,7 +118,7 @@ class MSCObservationsInput(LocationValidatorMixin):
         return self
 
     @model_validator(mode="after")
-    def check_variables_for_collection(self) -> "MSCObservationsInput":
+    def check_variables_for_collection(self) -> MSCObservationsInput:
         """Ensure all requested variables are available for the selected collection."""
         valid = COLLECTION_VARIABLES.get(self.collection, frozenset())
         invalid = [v for v in self.variables if v not in valid]
@@ -147,10 +147,10 @@ class MSCObservationProperties(BaseModel):
     provider: Literal["msc-geomet"] = "msc-geomet"
     station_name: str
     station_id: str
-    province: Optional[str] = None
-    variables: List[str]
-    data: Dict[str, List[Any]]
-    units: Dict[str, str]
+    province: str | None = None
+    variables: list[str]
+    data: dict[str, list[Any]]
+    units: dict[str, str]
 
 
 class MSCObservationFeature(BaseModel):
@@ -167,11 +167,11 @@ class MSCObservationCollection(BaseModel):
     type: Literal["FeatureCollection"] = "FeatureCollection"
     provider: Literal["msc-geomet"] = "msc-geomet"
     collection: str
-    temporal_extent: List[str] = Field(min_length=2, max_length=2)
-    variables: List[str]
-    features: List[MSCObservationFeature]
+    temporal_extent: list[str] = Field(min_length=2, max_length=2)
+    variables: list[str]
+    features: list[MSCObservationFeature]
 
-    def to_geojson(self) -> Dict[str, Any]:
+    def to_geojson(self) -> dict[str, Any]:
         """Serialise to a plain dict suitable for JSON encoding."""
         return self.model_dump()
 
@@ -212,7 +212,7 @@ class MSCBackend:
     # too small to contain any station. ~1° ≈ 100 km gives a reliable search radius.
     MIN_BBOX_DEG: float = 1.0
 
-    def __init__(self, base_url: Optional[str] = None) -> None:
+    def __init__(self, base_url: str | None = None) -> None:
         """Initialise the MSC backend.
 
         Args:
@@ -234,9 +234,9 @@ class MSCBackend:
 
     def fetch(
         self,
-        bbox: Tuple[float, float, float, float],
+        bbox: tuple[float, float, float, float],
         collection: str,
-        variables: List[str],
+        variables: list[str],
         start_date: str,
         end_date: str,
         limit: int = 500,
@@ -261,7 +261,7 @@ class MSCBackend:
         cache_key: str = _make_cache_key(
             bbox, collection, tuple(variables), start_date, end_date, limit
         )
-        cached: Optional[MSCObservationCollection] = _cache.get(cache_key)
+        cached: MSCObservationCollection | None = _cache.get(cache_key)
         if cached is not None:
             logger.debug("Cache hit for MSC query %s…", cache_key[:12])
             return cached
@@ -282,8 +282,8 @@ class MSCBackend:
     # ------------------------------------------------------------------
 
     def _ensure_min_bbox(
-        self, bbox: Tuple[float, float, float, float]
-    ) -> Tuple[float, float, float, float]:
+        self, bbox: tuple[float, float, float, float]
+    ) -> tuple[float, float, float, float]:
         """Guarantee a minimum bbox extent before sending to the MSC OGC API.
 
         Weather stations are sparse — a point (zero area) or a small farm polygon
@@ -308,7 +308,7 @@ class MSCBackend:
         half = self.MIN_BBOX_DEG / 2
         return (cx - half, cy - half, cx + half, cy + half)
 
-    def _get_collection_config(self, collection: str) -> Dict[str, Any]:
+    def _get_collection_config(self, collection: str) -> dict[str, Any]:
         """Return the collection configuration entry.
 
         Raises:
@@ -346,10 +346,10 @@ class MSCBackend:
     def _fetch_page(
         self,
         collection: str,
-        bbox: Tuple[float, float, float, float],
+        bbox: tuple[float, float, float, float],
         datetime_interval: str,
         offset: int,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Fetch one page of items from the MSC OGC API Features endpoint.
 
         Args:
@@ -365,7 +365,7 @@ class MSCBackend:
             ProcessorExecuteError: On HTTP error or network failure.
         """
         url = f"{self._base_url}/collections/{collection}/items"
-        params: Dict[str, Any] = {
+        params: dict[str, Any] = {
             "f": "json",
             "bbox": f"{bbox[0]},{bbox[1]},{bbox[2]},{bbox[3]}",
             "datetime": datetime_interval,
@@ -403,11 +403,9 @@ class MSCBackend:
                 ).format(status=exc.response.status_code, collection=collection)
             ) from exc
         except requests.exceptions.RequestException as exc:
-            logger.error(
-                "MSC GeoMet API request failed for collection %s: %s",
+            logger.exception(
+                "MSC GeoMet API request failed for collection %s",
                 collection,
-                exc,
-                exc_info=True,
             )
             raise ProcessorExecuteError(
                 _(
@@ -419,9 +417,9 @@ class MSCBackend:
     def _fetch_all_items(
         self,
         collection: str,
-        bbox: Tuple[float, float, float, float],
+        bbox: tuple[float, float, float, float],
         datetime_interval: str,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """Fetch all matching items via offset pagination, capped at MAX_TOTAL_ITEMS.
 
         Args:
@@ -432,7 +430,7 @@ class MSCBackend:
         Returns:
             List of GeoJSON Feature dicts.
         """
-        all_items: List[Dict[str, Any]] = []
+        all_items: list[dict[str, Any]] = []
         offset = 0
         while True:
             page = self._fetch_page(collection, bbox, datetime_interval, offset)
@@ -471,11 +469,11 @@ class MSCBackend:
 
     @staticmethod
     def _group_by_station(
-        items: List[Dict[str, Any]],
+        items: list[dict[str, Any]],
         collection: str,
-        config: Dict[str, Any],
-        variables: List[str],
-    ) -> List[MSCObservationFeature]:
+        config: dict[str, Any],
+        variables: list[str],
+    ) -> list[MSCObservationFeature]:
         """Group raw API items by station and build a timeseries per station.
 
         Args:
@@ -491,16 +489,16 @@ class MSCBackend:
         station_name_field = config["station_name_field"]
         province_field = config.get("province_field")
         time_field = config["time_field"]
-        var_config: Dict[str, Any] = config["variables"]
+        var_config: dict[str, Any] = config["variables"]
 
         # Only keep variables that are registered for this collection
-        var_mapping: Dict[str, Dict[str, str]] = {
+        var_mapping: dict[str, dict[str, str]] = {
             v: var_config[v] for v in variables if v in var_config
         }
-        units: Dict[str, str] = {v: meta["units"] for v, meta in var_mapping.items()}
+        units: dict[str, str] = {v: meta["units"] for v, meta in var_mapping.items()}
 
         # Accumulate rows per station
-        stations: Dict[str, Dict[str, Any]] = {}
+        stations: dict[str, dict[str, Any]] = {}
 
         for feature in items:
             props = feature.get("properties", {})
@@ -525,7 +523,7 @@ class MSCBackend:
             raw_time = str(props.get(time_field, ""))
             time_str = MSCBackend._parse_time(raw_time, collection)
 
-            row: Dict[str, Any] = {"time": time_str}
+            row: dict[str, Any] = {"time": time_str}
             for canonical, meta in var_mapping.items():
                 raw_val = props.get(meta["field"])
                 row[canonical] = (
@@ -534,17 +532,17 @@ class MSCBackend:
             stations[station_id]["rows"].append(row)
 
         # Build Pydantic features sorted by time within each station
-        features: List[MSCObservationFeature] = []
+        features: list[MSCObservationFeature] = []
         for station_data in stations.values():
-            rows: List[Dict[str, Any]] = sorted(
+            rows: list[dict[str, Any]] = sorted(
                 station_data["rows"], key=lambda r: r["time"]
             )
-            data: Dict[str, List[Any]] = {"time": [r["time"] for r in rows]}
+            data: dict[str, list[Any]] = {"time": [r["time"] for r in rows]}
             for canonical in variables:
                 if canonical in var_mapping:
                     data[canonical] = [r.get(canonical) for r in rows]
 
-            coords: List[float] = station_data["geometry"]["coordinates"]
+            coords: list[float] = station_data["geometry"]["coordinates"]
             features.append(
                 MSCObservationFeature(
                     geometry=GeoJSONGeometry(type="Point", coordinates=coords),
@@ -563,9 +561,9 @@ class MSCBackend:
 
     def _fetch_uncached(
         self,
-        bbox: Tuple[float, float, float, float],
+        bbox: tuple[float, float, float, float],
         collection: str,
-        variables: List[str],
+        variables: list[str],
         start_date: str,
         end_date: str,
         limit: int,

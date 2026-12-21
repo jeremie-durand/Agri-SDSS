@@ -83,10 +83,12 @@ def main() -> None:
 
     total_inserted = 0
     for i, table in enumerate(tables, 1):
-        with psycopg.connect(CONN_STR, autocommit=True) as conn:
-            with conn.cursor() as cur:
-                cur.execute(f"SELECT COUNT(*) FROM public.{table};")
-                row_count = cur.fetchone()[0]
+        with (
+            psycopg.connect(CONN_STR, autocommit=True) as conn,
+            conn.cursor() as cur,
+        ):
+            cur.execute(f"SELECT COUNT(*) FROM public.{table};")
+            row_count = cur.fetchone()[0]
 
         if row_count == 0:
             print(f"  [{i}/{len(tables)}] {table}: empty, skipping", flush=True)
@@ -107,7 +109,8 @@ def main() -> None:
                     f"    batch {batch_idx + 1}/{batches} +{inserted} rows (total={total_inserted:,})",
                     flush=True,
                 )
-            except Exception as e:
+            # One batch failing must not stop the others.
+            except Exception as e:  # noqa: BLE001
                 print(
                     f"    ERROR batch {batch_idx + 1} offset={offset}: {e}",
                     file=sys.stderr,

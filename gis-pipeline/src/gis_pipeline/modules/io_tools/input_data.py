@@ -9,6 +9,7 @@ import geopandas as gpd
 import pandas as pd
 import pyogrio
 import structlog
+
 from gis_pipeline.core.config import Config
 from gis_pipeline.core.utils import harmonize_name
 from gis_pipeline.services.mapping import (
@@ -39,7 +40,7 @@ def _is_esri_network_table(vector_file: Path, layer: str) -> bool:
         return False
     try:
         return pyogrio.read_info(vector_file, layer=layer)["geometry_type"] is None
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - unreadable layer is skipped
         logger.warning(
             "layer_metadata_unreadable",
             file=vector_file.name,
@@ -181,7 +182,7 @@ def read_csv_file(
             )
             logger.debug("csv_read", path=str(vector_file), encoding=enc)
             return df
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - next encoding is tried
             logger.debug(
                 "csv_read_encoding_failed",
                 path=str(vector_file),
@@ -277,7 +278,8 @@ def extract_gpkg_fk_schema(
                     _append_layer_fk_defs(
                         cursor, sqlite_table, layer_name_map, gpkg_path, fk_defs
                     )
-                except Exception as exc:
+                # One layer's FKs must not drop the others.
+                except Exception as exc:  # noqa: BLE001
                     failed_layers.append(sqlite_table)
                     logger.warning(
                         "gpkg_fk_layer_failed",
@@ -285,7 +287,7 @@ def extract_gpkg_fk_schema(
                         path=str(gpkg_path),
                         error=str(exc),
                     )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - FKs are optional
         logger.warning("gpkg_fk_extraction_failed", path=str(gpkg_path), error=str(exc))
 
     if failed_layers:
@@ -327,7 +329,7 @@ def detect_non_spatial_csv(csv_files: list[Path]) -> list[Path]:
                 ):
                     non_spatial_files.append(csv_file)
 
-            except Exception:
+            except Exception:  # noqa: BLE001 - unreadable CSV counts as non-spatial
                 # If the CSV is unreadable, consider it non-spatial
                 non_spatial_files.append(csv_file)
 

@@ -167,10 +167,8 @@ async def lifespan(app: FastAPI):
             logger.info("TiPg DB connection and collection catalog initialised")
             break
         except Exception as exc:
-            try:
+            with suppress(Exception):
                 await close_db_connection(tipg_app)
-            except Exception:
-                pass
             if attempt < _DB_INIT_RETRIES:
                 logger.warning(
                     "DB init attempt %s/%s failed: %s. Retrying in %ss...",

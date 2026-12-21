@@ -86,24 +86,25 @@ def ensure_bdppad_parcel(
         ProcessorExecuteError: When no parcel matches or PostGIS cannot answer.
     """
     try:
-        with psycopg.connect(**DatabaseConfig().to_conn_params()) as conn:
-            with conn.cursor() as cur:
-                cur.execute(_TABLES_SQL, {"prefix": table_prefix})
-                tables = [
-                    (str(name), str(geom), int(srid))
-                    for name, geom, srid in cur.fetchall()
-                ]
-                if not tables:
-                    logger.warning(
-                        "No PostGIS table starts with %s: refusing the polygon",
-                        table_prefix,
-                    )
-                    raise _refusal()
-                cur.execute(
-                    _probe_query(tables),
-                    {"geom": json.dumps(geometry), "ratio": MIN_OVERLAP_RATIO},
+        with (
+            psycopg.connect(**DatabaseConfig().to_conn_params()) as conn,
+            conn.cursor() as cur,
+        ):
+            cur.execute(_TABLES_SQL, {"prefix": table_prefix})
+            tables = [
+                (str(name), str(geom), int(srid)) for name, geom, srid in cur.fetchall()
+            ]
+            if not tables:
+                logger.warning(
+                    "No PostGIS table starts with %s: refusing the polygon",
+                    table_prefix,
                 )
-                row = cur.fetchone()
+                raise _refusal()
+            cur.execute(
+                _probe_query(tables),
+                {"geom": json.dumps(geometry), "ratio": MIN_OVERLAP_RATIO},
+            )
+            row = cur.fetchone()
     except psycopg.Error as exc:
         logger.error("BDPPAD parcel lookup failed: %s", exc)
         raise ProcessorExecuteError(

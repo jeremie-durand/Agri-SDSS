@@ -8,8 +8,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import structlog
-from gis_pipeline.core.logging_setup import handle_error, setup_logging
 from structlog.testing import capture_logs
+
+from gis_pipeline.core.logging_setup import handle_error, setup_logging
 
 ROOT_LEVEL_AT_IMPORT: int = logging.getLogger().level
 

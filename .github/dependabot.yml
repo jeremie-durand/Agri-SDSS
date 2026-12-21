@@ -292,3 +292,17 @@ updates:
     commit-message:
       prefix: "chore"
       include: "scope"
+
+  # ── pre-commit: hook revs in .pre-commit-config.yaml, one PR per hook bump ──
+  - package-ecosystem: "pre-commit"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "America/Montreal"
+    cooldown:
+      default-days: 5
+    commit-message:
+      prefix: "chore"
+      include: "scope"

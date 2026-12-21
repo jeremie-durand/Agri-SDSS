@@ -150,9 +150,11 @@ def test_execute_cutoff_out_of_range(processor):
 
 @pytest.mark.unit
 def test_execute_validation_error_is_french_by_default(processor):
-    with agri_i18n.use_locale("fr"):
-        with pytest.raises(ProcessorExecuteError) as excinfo:
-            processor.execute({"location_type": "polygon"})
+    with (
+        agri_i18n.use_locale("fr"),
+        pytest.raises(ProcessorExecuteError) as excinfo,
+    ):
+        processor.execute({"location_type": "polygon"})
 
     assert "Invalid inputs" not in str(excinfo.value)
 

@@ -68,7 +68,9 @@ def _compose_default(env_name: str) -> str:
 
 def _module_constant(constant: str) -> str:
     """Return a ``NAME: type = value`` constant's value, unquoted."""
-    pattern = re.compile(rf"^{constant}:\s*\w+\s*=\s*(['\"]?)([^'\"\n]+)\1\s*$", re.M)
+    pattern = re.compile(
+        rf"^{constant}:\s*\w+\s*=\s*(['\"]?)([^'\"\n]+)\1\s*$", re.MULTILINE
+    )
     match = pattern.search(DUCKDB_MANAGER_PY.read_text())
     assert match, f"{constant} not found in {DUCKDB_MANAGER_PY}"
     return match.group(2)

@@ -15,10 +15,11 @@ import math
 import re
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple, cast
+from typing import Any, ClassVar, cast
 
 import numpy as np
 import psycopg
@@ -40,7 +41,7 @@ from .quebec_lidar_fetch_metadata import PROCESS_METADATA
 logger = logging.getLogger(__name__)
 
 
-def _finite_range(band: "np.ma.MaskedArray") -> Optional[str]:
+def _finite_range(band: "np.ma.MaskedArray") -> str | None:
     """Return the ``min,max`` of a band's real pixels, or None if unusable.
 
     NaN is not covered by the nodata mask, so a single NaN pixel would make a
@@ -119,7 +120,7 @@ class LidarFetchProcessor(BaseProcessor):
     PREVIEW_ASSET_KEY: str = "preview"
     TILEJSON_ASSET_KEY: str = "tilejson"
     # Quebec bounding box (west, south, east, north)
-    STAC_SPATIAL_EXTENT_BBOX: List[float] = [-79.75, 41.75, -56.0, 63.0]
+    STAC_SPATIAL_EXTENT_BBOX: ClassVar[list[float]] = [-79.75, 41.75, -56.0, 63.0]
     # Approximate acquisition start; MRNF campaigns began ~2015
     STAC_TEMPORAL_START: str = "2015-01-01T00:00:00Z"
 
@@ -130,7 +131,7 @@ class LidarFetchProcessor(BaseProcessor):
     # Default products when the caller omits 'products' — matches
     # PROCESS_METADATA["inputs"]["products"]["schema"]["default"]; excludes
     # aspect (opt-in only, since it triggers an extra gdaldem computation).
-    DEFAULT_PRODUCTS: List[str] = ["dtm", "chm", "hillshade", "slope"]
+    DEFAULT_PRODUCTS: ClassVar[list[str]] = ["dtm", "chm", "hillshade", "slope"]
 
     # Geographic calculation constants
     KM_PER_DEGREE: float = 111.32
@@ -150,7 +151,7 @@ class LidarFetchProcessor(BaseProcessor):
     # publishing to another collection never inherits this class's flag.
     _collection_checked: bool = False
 
-    def __init__(self, processor_def: Dict[str, Any]) -> None:
+    def __init__(self, processor_def: dict[str, Any]) -> None:
         super().__init__(processor_def, self.PROCESS_METADATA_DEF)
         self.output_dir: Path = Path(StorageConfig().LIDAR_OUTPUT_DIR)
 
@@ -159,8 +160,8 @@ class LidarFetchProcessor(BaseProcessor):
     # ------------------------------------------------------------------
 
     def execute(
-        self, data: Dict[str, Any], outputs: Optional[Any] = None
-    ) -> Tuple[str, Dict[str, Any]]:
+        self, data: dict[str, Any], outputs: Any | None = None
+    ) -> tuple[str, dict[str, Any]]:
         """
         Execute the LiDAR fetch and processing workflow.
 
@@ -179,9 +180,7 @@ class LidarFetchProcessor(BaseProcessor):
         except ProcessorExecuteError:
             raise
         except Exception as exc:
-            logger.error(
-                "Unexpected error in LidarFetchProcessor: %s", exc, exc_info=True
-            )
+            logger.exception("Unexpected error in LidarFetchProcessor")
             raise ProcessorExecuteError(
                 _("Unexpected error processing LiDAR data.")
             ) from exc
@@ -353,8 +352,8 @@ class LidarFetchProcessor(BaseProcessor):
             self._get_or_build_cog(
                 cog_path,
                 product,
-                lambda output_path: self._clip_and_convert_to_cog(
-                    vsicurl_paths, output_path, target.bbox, deadline
+                lambda output_path, paths=vsicurl_paths: self._clip_and_convert_to_cog(
+                    paths, output_path, target.bbox, deadline
                 ),
             )
             cog_paths[product] = cog_path
@@ -410,69 +409,69 @@ class LidarFetchProcessor(BaseProcessor):
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _get_geometry_from_db(farm_id: int) -> Dict:
+    def _get_geometry_from_db(farm_id: int) -> dict:
         """Retrieve farm geometry from PostGIS database."""
         try:
             conn_params = DatabaseConfig().to_conn_params()
             farm = FarmConfig()
 
-            with psycopg.connect(**conn_params) as conn:
-                with conn.cursor() as cur:
-                    table_name: str = farm.FARM_TABLE_NAME
-                    geom_column: str = farm.FARM_GEOMETRY_COLUMN
-                    id_column: str = farm.FARM_ID_COLUMN
+            with (
+                psycopg.connect(**conn_params) as conn,
+                conn.cursor() as cur,
+            ):
+                table_name: str = farm.FARM_TABLE_NAME
+                geom_column: str = farm.FARM_GEOMETRY_COLUMN
+                id_column: str = farm.FARM_ID_COLUMN
 
-                    for _var, _value, _pattern in (
-                        ("FARM_TABLE_NAME", table_name, r"^[a-zA-Z0-9_.-]+$"),
-                        ("FARM_GEOMETRY_COLUMN", geom_column, r"^[a-zA-Z0-9_]+$"),
-                        ("FARM_ID_COLUMN", id_column, r"^[a-zA-Z0-9_]+$"),
-                    ):
-                        if not re.match(_pattern, _value):
-                            logger.error(
-                                "%s contains disallowed characters: %s", _var, _value
-                            )
-                            raise ProcessorExecuteError(
-                                _("Could not retrieve the farm geometry.")
-                            )
-
-                    query: str = f"""
-                        SELECT ST_AsGeoJSON({geom_column}) as geom
-                        FROM {table_name}
-                        WHERE {id_column} = %s
-                    """
-                    cur.execute(query, (farm_id,))
-                    result = cur.fetchone()
-
-                    if not result:
-                        raise ProcessorExecuteError(
-                            _("Farm ID {farm_id} not found in database").format(
-                                farm_id=farm_id
-                            )
-                        )
-
-                    try:
-                        return json.loads(result[0])
-                    except json.JSONDecodeError as exc:
+                for _var, _value, _pattern in (
+                    ("FARM_TABLE_NAME", table_name, r"^[a-zA-Z0-9_.-]+$"),
+                    ("FARM_GEOMETRY_COLUMN", geom_column, r"^[a-zA-Z0-9_]+$"),
+                    ("FARM_ID_COLUMN", id_column, r"^[a-zA-Z0-9_]+$"),
+                ):
+                    if not re.match(_pattern, _value):
                         logger.error(
-                            "Stored geometry for farm %s is not valid JSON: %s",
-                            farm_id,
-                            exc,
-                            exc_info=True,
+                            "%s contains disallowed characters: %s", _var, _value
                         )
                         raise ProcessorExecuteError(
-                            _("Invalid geometry data for farm ID {farm_id}").format(
-                                farm_id=farm_id
-                            )
-                        ) from exc
+                            _("Could not retrieve the farm geometry.")
+                        )
+
+                query: str = f"""
+                    SELECT ST_AsGeoJSON({geom_column}) as geom
+                    FROM {table_name}
+                    WHERE {id_column} = %s
+                """
+                cur.execute(query, (farm_id,))
+                result = cur.fetchone()
+
+                if not result:
+                    raise ProcessorExecuteError(
+                        _("Farm ID {farm_id} not found in database").format(
+                            farm_id=farm_id
+                        )
+                    )
+
+                try:
+                    return json.loads(result[0])
+                except json.JSONDecodeError as exc:
+                    logger.exception(
+                        "Stored geometry for farm %s is not valid JSON",
+                        farm_id,
+                    )
+                    raise ProcessorExecuteError(
+                        _("Invalid geometry data for farm ID {farm_id}").format(
+                            farm_id=farm_id
+                        )
+                    ) from exc
 
         except psycopg.Error as exc:
-            logger.error("Farm geometry lookup failed: %s", exc, exc_info=True)
+            logger.exception("Farm geometry lookup failed")
             raise ProcessorExecuteError(
                 _("Could not retrieve the farm geometry.")
             ) from exc
 
     @staticmethod
-    def _calculate_area_km2(bounds: Tuple[float, float, float, float]) -> float:
+    def _calculate_area_km2(bounds: tuple[float, float, float, float]) -> float:
         """Calculate approximate area in km² from a bounding box in EPSG:4326."""
         lon_span: float = bounds[2] - bounds[0]
         lat_span: float = bounds[3] - bounds[1]
@@ -533,9 +532,9 @@ class LidarFetchProcessor(BaseProcessor):
 
     def _clip_and_convert_to_cog(
         self,
-        input_paths: List[str],
+        input_paths: list[str],
         output_path: str,
-        bbox: Tuple[float, float, float, float],
+        bbox: tuple[float, float, float, float],
         deadline: float,
     ) -> None:
         """
@@ -547,7 +546,7 @@ class LidarFetchProcessor(BaseProcessor):
         killed at deadline (a time.monotonic() value).
         """
         west, south, east, north = bbox
-        cmd: List[str] = [
+        cmd: list[str] = [
             "gdalwarp",
             "-te",
             str(west),
@@ -595,7 +594,7 @@ class LidarFetchProcessor(BaseProcessor):
         nodata (-9999) by default, which _masked_zonal_values excludes.
         gdaldem is killed at deadline (a time.monotonic() value).
         """
-        cmd: List[str] = [
+        cmd: list[str] = [
             "gdaldem",
             "aspect",
             dtm_path,
@@ -620,7 +619,7 @@ class LidarFetchProcessor(BaseProcessor):
                 _("Could not compute the aspect raster from the terrain model.")
             )
 
-    def _run_gdal(self, cmd: List[str], deadline: float) -> subprocess.CompletedProcess:
+    def _run_gdal(self, cmd: list[str], deadline: float) -> subprocess.CompletedProcess:
         """
         Run a GDAL command with whatever is left of the request's time budget.
         subprocess.run kills the command when that runs out, so no GDAL
@@ -630,7 +629,7 @@ class LidarFetchProcessor(BaseProcessor):
         if remaining > 0:
             try:
                 return subprocess.run(
-                    cmd, capture_output=True, text=True, timeout=remaining
+                    cmd, capture_output=True, text=True, timeout=remaining, check=False
                 )
             except subprocess.TimeoutExpired:
                 pass
@@ -651,7 +650,7 @@ class LidarFetchProcessor(BaseProcessor):
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _masked_zonal_values(cog_path: Path, geometry: Dict[str, Any]) -> np.ndarray:
+    def _masked_zonal_values(cog_path: Path, geometry: dict[str, Any]) -> np.ndarray:
         """
         Return raster values at pixels that are both valid (not nodata) and
         inside the exact polygon geometry — not just its bounding box, which
@@ -670,8 +669,8 @@ class LidarFetchProcessor(BaseProcessor):
         return band.data[valid]
 
     def _slope_statistics(
-        self, cog_path: Path, geometry: Dict[str, Any]
-    ) -> Dict[str, Optional[float]]:
+        self, cog_path: Path, geometry: dict[str, Any]
+    ) -> dict[str, float | None]:
         """Mean slope in percent and degrees, over the exact farm polygon.
 
         MRNF's Pentes product stores slope in percent (rise / run × 100), so
@@ -688,8 +687,8 @@ class LidarFetchProcessor(BaseProcessor):
         return {"mean_degrees": mean_degrees, "mean_percent": mean_percent}
 
     def _aspect_statistics(
-        self, cog_path: Path, geometry: Dict[str, Any]
-    ) -> Dict[str, Optional[float]]:
+        self, cog_path: Path, geometry: dict[str, Any]
+    ) -> dict[str, float | None]:
         """
         Circular mean aspect in degrees (compass bearing, 0=North), over the
         exact farm polygon. Aspect wraps at 360/0, so a naive arithmetic
@@ -712,13 +711,13 @@ class LidarFetchProcessor(BaseProcessor):
 
     def _add_product_asset(
         self,
-        assets: Dict[str, Dict[str, Any]],
-        stac_items: List[Dict[str, Any]],
+        assets: dict[str, dict[str, Any]],
+        stac_items: list[dict[str, Any]],
         summaries: dict[str, dict[str, float | None]],
         product: str,
         cog_path: Path,
-        geometry_geojson: Dict[str, Any],
-        bbox: Tuple[float, float, float, float],
+        geometry_geojson: dict[str, Any],
+        bbox: tuple[float, float, float, float],
         farm_identifier: str,
     ) -> None:
         """
@@ -798,7 +797,7 @@ class LidarFetchProcessor(BaseProcessor):
         stac_items.append(stac_item)
 
     @staticmethod
-    def _preview_rescale(cog_path: Path) -> Optional[str]:
+    def _preview_rescale(cog_path: Path) -> str | None:
         """Return the ``min,max`` rescale for a COG's rendered assets, or None.
 
         TiTiler casts a float band straight to uint8 when no rescale is given,
@@ -823,14 +822,14 @@ class LidarFetchProcessor(BaseProcessor):
     def _create_stac_item(
         self,
         item_id: str,
-        geometry: Dict[str, Any],
-        bbox: Tuple[float, float, float, float],
+        geometry: dict[str, Any],
+        bbox: tuple[float, float, float, float],
         product: str,
-        asset: Dict[str, Any],
+        asset: dict[str, Any],
         cog_path: Path,
         marker_path: Path,
         extra_properties: dict[str, Any] | None = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Build a STAC item and publish it to the STAC API. On success, a
         cache marker is written next to the COG so subsequent calls can
@@ -850,7 +849,7 @@ class LidarFetchProcessor(BaseProcessor):
                 common ones (datetime, product, proj:code, ...).
         """
         rescale = self._preview_rescale(cog_path)
-        stac_item: Dict[str, Any] = {
+        stac_item: dict[str, Any] = {
             "type": "Feature",
             "stac_version": self.STAC_VERSION,
             "stac_extensions": [
@@ -861,12 +860,8 @@ class LidarFetchProcessor(BaseProcessor):
             "bbox": list(bbox),
             "properties": {
                 **(extra_properties or {}),
-                "datetime": datetime.now(timezone.utc)
-                .isoformat()
-                .replace("+00:00", "Z"),
-                "created": datetime.now(timezone.utc)
-                .isoformat()
-                .replace("+00:00", "Z"),
+                "datetime": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+                "created": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
                 "platform": "lidar-mrnf",
                 "instruments": ["lidar"],
                 "agri_sdss:product": product,
@@ -906,7 +901,7 @@ class LidarFetchProcessor(BaseProcessor):
         LidarFetchProcessor._stac_marker_path(cog_path).unlink(missing_ok=True)
 
     @classmethod
-    def _load_cached_stac_item(cls, marker_path: Path) -> Optional[Dict[str, Any]]:
+    def _load_cached_stac_item(cls, marker_path: Path) -> dict[str, Any] | None:
         """Return the previously-published STAC item, or None if unpublished.
 
         A marker written under another STAC version describes an item in an
@@ -925,7 +920,7 @@ class LidarFetchProcessor(BaseProcessor):
         return item
 
     @staticmethod
-    def _write_stac_marker(marker_path: Path, stac_item: Dict[str, Any]) -> None:
+    def _write_stac_marker(marker_path: Path, stac_item: dict[str, Any]) -> None:
         """Persist a successfully-published STAC item as a cache marker."""
         try:
             with marker_path.open("w") as f:
@@ -955,7 +950,7 @@ class LidarFetchProcessor(BaseProcessor):
                 )
                 return
 
-            collection: Dict[str, Any] = {
+            collection: dict[str, Any] = {
                 "type": "Collection",
                 "id": collection_id,
                 "stac_version": self.STAC_VERSION,
@@ -988,12 +983,10 @@ class LidarFetchProcessor(BaseProcessor):
 
         except requests.exceptions.RequestException as exc:
             logger.warning("Could not connect to STAC API to check collection: %s", exc)
-        except Exception as exc:
-            logger.error(
-                "Error ensuring STAC collection exists: %s", exc, exc_info=True
-            )
+        except Exception:
+            logger.exception("Error ensuring STAC collection exists")
 
-    def _post_to_stac_api(self, stac_item: Dict[str, Any]) -> bool:
+    def _post_to_stac_api(self, stac_item: dict[str, Any]) -> bool:
         """Post a STAC item to the STAC API, updating if it already exists.
 
         Returns False without any request when STAC_PUBLISH_ENABLED is false.
@@ -1046,10 +1039,8 @@ class LidarFetchProcessor(BaseProcessor):
         except requests.exceptions.RequestException as exc:
             logger.error("Network error posting STAC item %s: %s", item_id, exc)
             return False
-        except Exception as exc:
-            logger.error(
-                "Unexpected error posting STAC item %s: %s", item_id, exc, exc_info=True
-            )
+        except Exception:
+            logger.exception("Unexpected error posting STAC item %s", item_id)
             return False
 
     # ------------------------------------------------------------------
@@ -1059,7 +1050,7 @@ class LidarFetchProcessor(BaseProcessor):
     @staticmethod
     def _get_product_title(product: str) -> str:
         """Return a human-readable title for a product key."""
-        titles: Dict[str, str] = {
+        titles: dict[str, str] = {
             "dtm": "Digital Terrain Model (DTM)",
             "chm": "Canopy Height Model (CHM)",
             "hillshade": "Hillshade (Shaded Relief)",
@@ -1077,7 +1068,7 @@ class LidarFetchProcessor(BaseProcessor):
     @staticmethod
     def _get_product_description(product: str) -> str:
         """Return a short description for a product key."""
-        descriptions: Dict[str, str] = {
+        descriptions: dict[str, str] = {
             "dtm": "Bare-ground elevation in metres above sea level (1 m resolution)",
             "chm": "Vegetation height in metres derived as DSM − DTM (1 m resolution)",
             "hillshade": "Shaded relief computed from DTM (2 m resolution)",

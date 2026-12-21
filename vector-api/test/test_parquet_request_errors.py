@@ -45,8 +45,10 @@ ROUTE_FAILURES: list[tuple[str, str]] = [
 ]
 
 BBOX_FORMAT: tuple[str, str] = (
-    "bbox invalide : quatre nombres séparés par des virgules sont attendus, "
-    "minx,miny,maxx,maxy.",
+    (
+        "bbox invalide : quatre nombres séparés par des virgules sont attendus, "
+        "minx,miny,maxx,maxy."
+    ),
     "Invalid bbox: expected four comma-separated numbers minx,miny,maxx,maxy.",
 )
 BBOX_LONGITUDE: tuple[str, str] = (

@@ -20,7 +20,7 @@ def _patch_ndvi_rendering() -> None:
                 cfg = EXPLICIT_RENDER_CONFIGS[cid]
                 cfg.rescale = (0.0, 9000.0)
                 cfg.colormap = "rdylgn"
-    except Exception:
+    except Exception:  # noqa: BLE001, S110
         pass
 
 

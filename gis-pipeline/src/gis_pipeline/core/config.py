@@ -6,8 +6,9 @@ from pathlib import Path
 from urllib.parse import quote
 
 import yaml
-from gis_pipeline.core.exceptions import ConfigurationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from gis_pipeline.core.exceptions import ConfigurationError
 
 config_paths = [
     Path(__file__).resolve().parents[2] / "config.yaml",  # Docker context

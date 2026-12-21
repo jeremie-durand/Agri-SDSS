@@ -12,7 +12,7 @@ import os
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar, Self
 
 
 class FakeConnection:
@@ -20,7 +20,7 @@ class FakeConnection:
 
     broken: bool = False
 
-    def __enter__(self) -> FakeConnection:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *exc: object) -> None:
@@ -38,7 +38,7 @@ class FileJobStore:
     """Jobs in a JSON file, with the store's terminal-write rule."""
 
     table: str = "public.fake_jobs"
-    conn_params: dict[str, Any] = {}
+    conn_params: ClassVar[dict[str, Any]] = {}
 
     def __init__(self, path: Path) -> None:
         self.path = path

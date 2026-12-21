@@ -13,6 +13,15 @@ import geopandas as gpd
 import numpy as np
 import structlog
 from dateutil.parser import parse
+from pydantic import BaseModel, Field, ValidationError
+from pystac import Asset, Collection, Extent, Item, SpatialExtent, TemporalExtent
+from requests import RequestException, Response, Session
+from requests.adapters import HTTPAdapter, Retry
+from shapely.geometry import box
+from stac_pydantic.collection import Collection as PydanticCollection
+from stac_pydantic.item import Item as PydanticItem
+from structlog.typing import FilteringBoundLogger
+
 from gis_pipeline.core.config import Config
 from gis_pipeline.core.logging_setup import handle_error
 from gis_pipeline.services.mapping import (
@@ -22,14 +31,6 @@ from gis_pipeline.services.mapping import (
     DatePatterns,
     DefaultMetadata,
 )
-from pydantic import BaseModel, Field, ValidationError
-from pystac import Asset, Collection, Extent, Item, SpatialExtent, TemporalExtent
-from requests import RequestException, Response, Session
-from requests.adapters import HTTPAdapter, Retry
-from shapely.geometry import box
-from stac_pydantic.collection import Collection as PydanticCollection
-from stac_pydantic.item import Item as PydanticItem
-from structlog.typing import FilteringBoundLogger
 
 logger = structlog.get_logger()
 
@@ -60,7 +61,7 @@ def _ensure_datetime_with_tz(dt: object) -> datetime | None:
     if isinstance(dt, str):
         try:
             dt = parse(dt)
-        except Exception:
+        except Exception:  # noqa: BLE001 - unparseable date means no date
             return None
 
     # Handle date and datetime objects
@@ -140,7 +141,7 @@ def _parse_xml_metadata(xml_path: Path) -> dict:
     except PermissionError as e:
         logger.error("aux_xml_permission_denied", path=str(xml_path), error=str(e))
         return DefaultMetadata.get_defaults()
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - falls back to default metadata
         logger.error("aux_xml_read_failed", path=str(xml_path), error=str(e))
         return DefaultMetadata.get_defaults()
 
@@ -557,7 +558,7 @@ def build_stac_items_from_cog(
     for idx, raster_dict in enumerate(raster_metadata_list):
         try:
             items.append(_build_single_stac_item(raster_dict, idx, source_name))
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - one bad item must not drop the others
             logger.error("stac_item_failed", index=idx, error=str(e))
             errors.append(f"Error creating STAC item {idx}: {e}")
 
@@ -688,10 +689,10 @@ def validate_stac(stac_obj: dict, stac_type: str) -> None:
             PydanticCollection(**stac_obj)
         logger.info("stac_validated", stac_type=stac_type)
     except ValidationError as e:
-        error_msg = f"STAC {stac_type} validation error: {str(e)}"
+        error_msg = f"STAC {stac_type} validation error: {e!s}"
         handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
-    except Exception as e:
-        error_msg = f"Unexpected error during STAC {stac_type} validation: {str(e)}"
+    except Exception as e:  # noqa: BLE001 - re-raised as ValueError
+        error_msg = f"Unexpected error during STAC {stac_type} validation: {e!s}"
         handle_error(logger=logger, error_msg=error_msg, exc_class=ValueError)
 
 

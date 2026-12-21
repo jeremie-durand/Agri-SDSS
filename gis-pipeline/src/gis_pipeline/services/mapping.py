@@ -358,17 +358,17 @@ class NamingPatterns(Enum):
     """Naming convention patterns."""
 
     PATTERN_GDF_NAME = r"[^0-9a-zA-Z_]+"
-    PATTERN_RASTER_NAME = r"[^0-9a-zA-Z_]+"
+    PATTERN_RASTER_NAME = r"[^0-9a-zA-Z_]+"  # noqa: PIE796 - alias, same rule as tables
     VALID_PG_IDENTIFIER = r"^[A-Za-z_][A-Za-z0-9_]*$"
 
 
 class DatePatterns(Enum):
     """Date patterns searched in raster file names, most precise first."""
 
-    PATTERNS = [
+    PATTERNS = (
         re.compile(r"(?P<ymdhms>\d{8}[_T-]?\d{6})"),
         re.compile(r"(?P<ymd>\d{8})"),
-    ]
+    )
     YEAR_PATTERN = re.compile(r"(?P<year>(19|20)\d{2})(?!\d)")
 
 
