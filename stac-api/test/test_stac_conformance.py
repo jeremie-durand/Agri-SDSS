@@ -318,8 +318,10 @@ def test_conformance_problems_reports_new_and_stale_errors() -> None:
     )
     assert problems == [
         "new error: [Core] : brand new",
-        "listed in KNOWN_NONCONFORMANT but did not occur, remove it: "
-        r"\[Core\] : fixed",
+        (
+            "listed in KNOWN_NONCONFORMANT but did not occur, remove it: "
+            r"\[Core\] : fixed"
+        ),
     ]
 
 
