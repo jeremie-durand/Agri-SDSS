@@ -9,7 +9,7 @@ Markers:
 from __future__ import annotations
 
 import json
-from typing import Any, Dict
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import psycopg
@@ -82,7 +82,7 @@ class TestCalcBboxFromGeoJSON:
         assert bbox == (-71.5, 45.5, -71.4, 45.6)
 
     def test_multipolygon_returns_union_bbox(self) -> None:
-        geojson: Dict[str, Any] = {
+        geojson: dict[str, Any] = {
             "type": "MultiPolygon",
             "coordinates": [
                 [
@@ -129,7 +129,7 @@ class TestCalcBboxFromGeoJSON:
 @pytest.mark.unit
 class TestResolveLocationPoint:
     def test_point_returns_collapsed_bbox(self) -> None:
-        bbox, poly = resolve_location(
+        bbox, _poly = resolve_location(
             LocationType.POINT, None, [-73.5, 45.5], None, None
         )
         assert bbox == (-73.5, 45.5, -73.5, 45.5)
@@ -151,7 +151,7 @@ class TestResolveLocationPoint:
 @pytest.mark.unit
 class TestResolveLocationBbox:
     def test_bbox_returns_tuple(self) -> None:
-        bbox, poly = resolve_location(
+        bbox, _poly = resolve_location(
             LocationType.BBOX, None, None, [-74.0, 45.0, -73.0, 46.0], None
         )
         assert bbox == (-74.0, 45.0, -73.0, 46.0)
@@ -218,9 +218,8 @@ class TestGetGeometryFromDb:
         mock_db_connection.cursor.return_value.fetchone.return_value = None
         with patch(
             "processes.location_utils.psycopg.connect", return_value=mock_db_connection
-        ):
-            with pytest.raises(ProcessorExecuteError, match="not found"):
-                get_geometry_from_db("999")
+        ), pytest.raises(ProcessorExecuteError, match="not found"):
+            get_geometry_from_db("999")
 
     def test_db_error_raises(self, mock_db_connection) -> None:
         mock_db_connection.__enter__.side_effect = psycopg.OperationalError(
@@ -228,11 +227,10 @@ class TestGetGeometryFromDb:
         )
         with patch(
             "processes.location_utils.psycopg.connect", return_value=mock_db_connection
-        ):
-            with pytest.raises(
-                ProcessorExecuteError, match="Could not retrieve the farm geometry"
-            ) as excinfo:
-                get_geometry_from_db("1")
+        ), pytest.raises(
+            ProcessorExecuteError, match="Could not retrieve the farm geometry"
+        ) as excinfo:
+            get_geometry_from_db("1")
 
         assert "conn refused" not in str(
             excinfo.value

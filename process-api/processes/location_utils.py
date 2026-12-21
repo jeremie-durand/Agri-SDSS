@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 import psycopg
 from pygeoapi.process.base import ProcessorExecuteError
@@ -26,11 +26,11 @@ logger = logging.getLogger(__name__)
 
 def resolve_location(
     location_type: LocationType,
-    farm_id: Optional[str],
-    point: Optional[list],
-    bbox: Optional[list],
-    polygon: Optional[Dict[str, Any]],
-) -> Tuple[Tuple[float, float, float, float], Optional[Dict[str, Any]]]:
+    farm_id: str | None,
+    point: list | None,
+    bbox: list | None,
+    polygon: dict[str, Any] | None,
+) -> tuple[tuple[float, float, float, float], dict[str, Any] | None]:
     """Resolve a location specification to (bbox, optional_polygon_geojson).
 
     Args:
@@ -70,8 +70,8 @@ def resolve_location(
 
 
 def calc_bbox_from_geojson(
-    geojson: Dict[str, Any],
-) -> Tuple[float, float, float, float]:
+    geojson: dict[str, Any],
+) -> tuple[float, float, float, float]:
     """Derive a bounding box from a GeoJSON geometry using shapely.
 
     Args:
@@ -95,7 +95,7 @@ def calc_bbox_from_geojson(
     return minx, miny, maxx, maxy
 
 
-def get_geometry_from_db(farm_id: str) -> Dict[str, Any]:
+def get_geometry_from_db(farm_id: str) -> dict[str, Any]:
     """Retrieve farm geometry from PostGIS database.
 
     Uses environment variables for connection parameters and table/column
@@ -144,24 +144,26 @@ def get_geometry_from_db(farm_id: str) -> Dict[str, Any]:
     conn_params = DatabaseConfig().to_conn_params()
 
     try:
-        with psycopg.connect(**conn_params) as conn:  # type: ignore[call-overload]
-            with conn.cursor() as cur:
-                query = (
-                    f"SELECT ST_AsGeoJSON({geom_column}) AS geom "
-                    f"FROM {table_name} "
-                    f"WHERE {id_column} = %s"
-                )
-                cur.execute(query, (farm_id_int,))
-                row = cur.fetchone()
-                if row is None:
-                    raise ProcessorExecuteError(
-                        _("Farm ID {farm_id} not found in database").format(
-                            farm_id=farm_id_int
-                        )
+        with (
+            psycopg.connect(**conn_params) as conn,  # type: ignore[call-overload]
+            conn.cursor() as cur,
+        ):
+            query = (
+                f"SELECT ST_AsGeoJSON({geom_column}) AS geom "
+                f"FROM {table_name} "
+                f"WHERE {id_column} = %s"
+            )
+            cur.execute(query, (farm_id_int,))
+            row = cur.fetchone()
+            if row is None:
+                raise ProcessorExecuteError(
+                    _("Farm ID {farm_id} not found in database").format(
+                        farm_id=farm_id_int
                     )
-                return json.loads(row[0])
+                )
+            return json.loads(row[0])
     except ProcessorExecuteError:
         raise
     except psycopg.Error as exc:
-        logger.error("Farm geometry lookup failed: %s", exc, exc_info=True)
+        logger.exception("Farm geometry lookup failed")
         raise ProcessorExecuteError(_("Could not retrieve the farm geometry.")) from exc

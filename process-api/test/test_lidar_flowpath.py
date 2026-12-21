@@ -768,7 +768,8 @@ def test_unexpected_error_is_generic_and_logged_in_english(
         message = _error(processor, _inputs(), "en")
 
     assert message == "An unexpected error occurred while running this process."
-    assert "Unexpected error in LidarFlowpathProcessor: kaboom" in caplog.text
+    assert "Unexpected error in LidarFlowpathProcessor" in caplog.text
+    assert "RuntimeError: kaboom" in caplog.text
 
 
 @pytest.mark.unit

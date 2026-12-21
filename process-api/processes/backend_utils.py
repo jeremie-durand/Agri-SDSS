@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Dict, List, Optional, Self, Tuple
+from typing import Any, Self
 
 import numpy as np
 from pydantic import BaseModel, field_validator, model_validator
@@ -25,7 +25,7 @@ class LocationValidatorMixin(BaseModel):
 
     @field_validator("point", check_fields=False)
     @classmethod
-    def validate_point_coords(cls, v: Optional[List[float]]) -> Optional[List[float]]:
+    def validate_point_coords(cls, v: list[float] | None) -> list[float] | None:
         """Validate longitude and latitude ranges for point coordinates."""
         if v is None:
             return v
@@ -42,7 +42,7 @@ class LocationValidatorMixin(BaseModel):
 
     @field_validator("bbox", check_fields=False)
     @classmethod
-    def validate_bbox_order(cls, v: Optional[List[float]]) -> Optional[List[float]]:
+    def validate_bbox_order(cls, v: list[float] | None) -> list[float] | None:
         """Validate that minx < maxx and miny < maxy."""
         if v is None:
             return v
@@ -79,9 +79,9 @@ class LocationValidatorMixin(BaseModel):
 
 def apply_variable_conversions(
     ds: Any,
-    canonical_to_netcdf: Dict[str, str],
-    var_registry: Dict[str, Any],
-) -> Tuple[Dict[str, Any], Dict[str, str]]:
+    canonical_to_netcdf: dict[str, str],
+    var_registry: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, str]]:
     """Apply scale/offset conversions and extract per-variable data from a dataset.
 
     Args:
@@ -94,10 +94,10 @@ def apply_variable_conversions(
         Tuple of (values, units) where values maps canonical name → converted list
         or scalar, and units maps canonical name → output unit string.
     """
-    values: Dict[str, Any] = {}
-    units: Dict[str, str] = {}
+    values: dict[str, Any] = {}
+    units: dict[str, str] = {}
     for canonical, netcdf_name in canonical_to_netcdf.items():
-        var_meta: Dict[str, Any] = var_registry[canonical]
+        var_meta: dict[str, Any] = var_registry[canonical]
         scale: float = float(var_meta.get("scale_factor", 1.0))
         offset: float = float(var_meta.get("add_offset", 0.0))
         arr = ds[netcdf_name].values

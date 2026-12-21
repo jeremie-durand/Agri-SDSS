@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Iterator
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from typing import Any
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlparse
@@ -268,8 +268,8 @@ def test_max_cloud_pct_bounds(value: float) -> None:
 # Index expressions and the offset correction
 # ---------------------------------------------------------------------------
 
-SUMMER_2025 = datetime(2025, 7, 30, tzinfo=timezone.utc)
-SUMMER_2021 = datetime(2021, 6, 1, tzinfo=timezone.utc)
+SUMMER_2025 = datetime(2025, 7, 30, tzinfo=UTC)
+SUMMER_2021 = datetime(2021, 6, 1, tzinfo=UTC)
 
 
 @pytest.mark.unit

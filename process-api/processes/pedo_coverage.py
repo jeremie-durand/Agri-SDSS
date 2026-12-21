@@ -57,9 +57,7 @@ class PedoCoverageProcessor(BaseProcessor):
         except ProcessorExecuteError:
             raise
         except Exception as exc:
-            logger.error(
-                "Unexpected error in PedoCoverageProcessor: %s", exc, exc_info=True
-            )
+            logger.exception("Unexpected error in PedoCoverageProcessor")
             raise ProcessorExecuteError(
                 _("An unexpected error occurred while running this process.")
             ) from exc

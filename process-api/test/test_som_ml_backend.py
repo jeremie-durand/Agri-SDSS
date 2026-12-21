@@ -202,7 +202,7 @@ class TestSOMMLBackendPreprocess:
         columns as the training data itself (transform, not fit_transform)."""
         df = self._make_df()
         backend = SOMMLBackend()
-        data, mlb, bounds = backend._preprocess(df)
+        _data, mlb, bounds = backend._preprocess(df)
 
         one_field_raw = df[df["FIELD_ID"] == 0.0]
         predicted = backend.preprocess_for_predict(one_field_raw, mlb, bounds)
@@ -354,7 +354,7 @@ class TestRunScenarioProductionArtifacts:
             "TILL Bon",
         ]
 
-        summary, preds, artifacts = backend._run_scenario(
+        _summary, _preds, artifacts = backend._run_scenario(
             train_data, test_data, feats, "S1_spec_soil"
         )
 
@@ -621,7 +621,7 @@ class TestRunScenarioProductionArtifacts:
         assert artifacts["smearing_factor"] != pytest.approx(in_sample_factor, abs=1e-9)
 
     def test_grouped_cv_rejects_a_single_field(self):
-        artifacts, data = self._scenario_artifacts()
+        _artifacts, data = self._scenario_artifacts()
         one_field = data[data["FIELD_ID"] == data["FIELD_ID"].iloc[0]]
         with pytest.raises(ValueError, match="at least two fields"):
             SOMMLBackend._grouped_cv_predictions(

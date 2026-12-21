@@ -133,12 +133,14 @@ def test_sql_site_guard_refuses_an_id_column_that_skipped_validation(
 ) -> None:
     unvalidated = SpatialTablesConfig.model_construct(SOM_ID_COLUMN="gid; DROP TABLE x")
 
-    with patch(
-        "processes.spatial_backend.som_fields.SpatialTablesConfig",
-        return_value=unvalidated,
+    with (
+        patch(
+            "processes.spatial_backend.som_fields.SpatialTablesConfig",
+            return_value=unvalidated,
+        ),
+        pytest.raises(ValueError, match="not a lowercase SQL identifier"),
     ):
-        with pytest.raises(ValueError, match="not a lowercase SQL identifier"):
-            match(_SQUARE, 20)
+        match(_SQUARE, 20)
     mock_connect.execute.assert_not_called()
 
 
@@ -221,9 +223,11 @@ def test_execute_bbox_rejected(processor):
 
 @pytest.mark.unit
 def test_execute_validation_error_is_french_by_default(processor):
-    with agri_i18n.use_locale("fr"):
-        with pytest.raises(ProcessorExecuteError) as excinfo:
-            processor.execute({"location_type": "polygon"})
+    with (
+        agri_i18n.use_locale("fr"),
+        pytest.raises(ProcessorExecuteError) as excinfo,
+    ):
+        processor.execute({"location_type": "polygon"})
 
     assert "Invalid inputs" not in str(excinfo.value)
 

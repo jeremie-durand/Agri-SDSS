@@ -70,9 +70,8 @@ def test_bbox_location_rejected():
 
 @pytest.mark.unit
 def test_bbox_rejection_is_french_by_default():
-    with agri_i18n.use_locale("fr"):
-        with pytest.raises(ValidationError) as excinfo:
-            PedoCoverageInput(location_type="bbox")
+    with agri_i18n.use_locale("fr"), pytest.raises(ValidationError) as excinfo:
+        PedoCoverageInput(location_type="bbox")
 
     assert "bbox" in str(excinfo.value)
     assert "is not supported" not in str(excinfo.value)
@@ -197,9 +196,11 @@ def test_non_polygonal_geometry_rejection_is_french_by_default():
         polygon={"type": "LineString", "coordinates": [[-72.0, 45.0], [-71.99, 45.01]]},
     )
 
-    with agri_i18n.use_locale("fr"):
-        with pytest.raises(ProcessorExecuteError) as excinfo:
-            prepare_geometry(location)
+    with (
+        agri_i18n.use_locale("fr"),
+        pytest.raises(ProcessorExecuteError) as excinfo,
+    ):
+        prepare_geometry(location)
 
     assert "Géométrie invalide" in str(excinfo.value)
 
@@ -208,12 +209,14 @@ def test_non_polygonal_geometry_rejection_is_french_by_default():
 def test_non_polygonal_farm_geometry_rejected():
     location = PedoCoverageInput(location_type="farm_id", farm_id="42")
 
-    with patch(
-        "processes.spatial_backend.geometry.get_geometry_from_db",
-        return_value={"type": "Point", "coordinates": [-72.0, 45.0]},
+    with (
+        patch(
+            "processes.spatial_backend.geometry.get_geometry_from_db",
+            return_value={"type": "Point", "coordinates": [-72.0, 45.0]},
+        ),
+        pytest.raises(ProcessorExecuteError, match="Polygon or MultiPolygon"),
     ):
-        with pytest.raises(ProcessorExecuteError, match="Polygon or MultiPolygon"):
-            prepare_geometry(location)
+        prepare_geometry(location)
 
 
 @pytest.mark.mocked

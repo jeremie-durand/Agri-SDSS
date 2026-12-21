@@ -22,7 +22,7 @@ try:
     print("OpenAPI document generated successfully")
     print(f"File size: {openapi_path.stat().st_size} bytes")
 
-except Exception as e:
+except Exception as e:  # noqa: BLE001 - CLI: prints the traceback and exits 1
     print(f"Error generating OpenAPI: {e}")
     traceback.print_exc()
     sys.exit(1)

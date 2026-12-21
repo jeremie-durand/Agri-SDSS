@@ -32,6 +32,7 @@ from processes.weather_backend.models import GeoJSONGeometry as WTGeometry
 from processes.weather_backend.models import WeatherTimeseriesFeature as WTFeature
 from processes.weather_backend.models import WeatherTimeseriesProperties as WTProps
 from processes.weather_backend.pavics_backend import PAVICSBackend
+from pydantic import ValidationError
 from pygeoapi.process.base import ProcessorExecuteError
 
 import agri_i18n
@@ -190,7 +191,7 @@ class TestClimateIndicatorsInput:
         assert obj.scenario == "ssp245"
 
     def test_cmip6_without_scenario_raises(self):
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             ClimateIndicatorsInput(
                 location_type="bbox",
                 bbox=[-72.0, 45.0, -71.0, 46.0],
@@ -203,7 +204,7 @@ class TestClimateIndicatorsInput:
             )
 
     def test_cmip6_without_model_raises(self):
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             ClimateIndicatorsInput(
                 location_type="bbox",
                 bbox=[-72.0, 45.0, -71.0, 46.0],
@@ -216,7 +217,7 @@ class TestClimateIndicatorsInput:
             )
 
     def test_base_temp_out_of_range_rejected(self):
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             ClimateIndicatorsInput(
                 location_type="bbox",
                 bbox=[-72.0, 45.0, -71.0, 46.0],
@@ -227,7 +228,7 @@ class TestClimateIndicatorsInput:
             )
 
     def test_start_after_end_rejected(self):
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             ClimateIndicatorsInput(
                 location_type="bbox",
                 bbox=[-72.0, 45.0, -71.0, 46.0],
@@ -334,7 +335,7 @@ class TestClimateIndicatorsProcessorHistorical:
         proc._weather_backend = MagicMock()
         proc._weather_backend.fetch.return_value = feature
 
-        mime, result = proc.execute(
+        _mime, result = proc.execute(
             {
                 "location_type": "bbox",
                 "bbox": [-72.0, 45.0, -71.0, 46.0],
@@ -548,7 +549,7 @@ class TestNewIndicatorsProcessor:
             proc = ClimateIndicatorsProcessor({"name": "climate-indicators"})
         return proc
 
-    def _exec(self, proc, indicator: str, extra: dict = None) -> dict:
+    def _exec(self, proc, indicator: str, extra: dict | None = None) -> dict:
         payload = {
             "location_type": "bbox",
             "bbox": [-72.0, 45.0, -71.0, 46.0],

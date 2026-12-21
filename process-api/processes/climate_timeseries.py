@@ -9,7 +9,7 @@ Returns a valid GeoJSON Feature.
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 from pydantic import ValidationError
 from pygeoapi.process.base import BaseProcessor, ProcessorExecuteError
@@ -31,16 +31,16 @@ class ClimateTimeseriesProcessor(BaseProcessor):
     """OGC API Process: retrieve CMIP6 climate projection timeseries from PAVICS."""
 
     # Shared backend instance — safe to reuse across requests.
-    _backend: Optional[CMIPBackend] = None
+    _backend: CMIPBackend | None = None
 
-    def __init__(self, processor_def: Dict[str, Any]) -> None:
+    def __init__(self, processor_def: dict[str, Any]) -> None:
         super().__init__(processor_def, PROCESS_METADATA)
         if ClimateTimeseriesProcessor._backend is None:
             ClimateTimeseriesProcessor._backend = CMIPBackend()
 
     def execute(
-        self, data: Dict[str, Any], outputs: Optional[Any] = None
-    ) -> Tuple[str, Dict[str, Any]]:
+        self, data: dict[str, Any], outputs: Any | None = None
+    ) -> tuple[str, dict[str, Any]]:
         """Execute the climate timeseries process.
 
         Args:
@@ -81,9 +81,7 @@ class ClimateTimeseriesProcessor(BaseProcessor):
         except ProcessorExecuteError:
             raise
         except Exception as exc:
-            logger.error(
-                "Unexpected error in ClimateTimeseriesProcessor: %s", exc, exc_info=True
-            )
+            logger.exception("Unexpected error in ClimateTimeseriesProcessor")
             raise ProcessorExecuteError(
                 _("An unexpected error occurred while running this process.")
             ) from exc
@@ -92,7 +90,7 @@ class ClimateTimeseriesProcessor(BaseProcessor):
         return f"<ClimateTimeseriesProcessor> {self.name}"
 
     @staticmethod
-    def _validate_inputs(data: Dict[str, Any]) -> ClimateTimeseriesInput:
+    def _validate_inputs(data: dict[str, Any]) -> ClimateTimeseriesInput:
         """Parse and validate all process inputs with pydantic.
 
         Args:

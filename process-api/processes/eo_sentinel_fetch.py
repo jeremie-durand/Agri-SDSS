@@ -17,9 +17,9 @@ import subprocess
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, cast
+from typing import Any, ClassVar, cast
 
 import numpy as np
 import openeo
@@ -114,7 +114,7 @@ class SentinelFetchProcessor(BaseProcessor):
     TOKEN_SCRIPT_PATH: str = "./process-api/scripts/get_openeo_token.sh"
     OPENEO_CONFIG_HOME_DEFAULT: str = "~/.local/share/openeo-python-client"
     # Placeholder patterns to detect unconfigured tokens (case-insensitive)
-    TOKEN_PLACEHOLDER_PATTERNS: Tuple[str, ...] = (
+    TOKEN_PLACEHOLDER_PATTERNS: tuple[str, ...] = (
         "default_refresh_token_value_here",
         "your_refresh_token_here",
         "placeholder",
@@ -151,7 +151,7 @@ class SentinelFetchProcessor(BaseProcessor):
     # STAC configuration
     STAC_COLLECTION_ID: str = "sentinel2_eo_products"
     STAC_VERSION: str = "1.1.0"
-    STAC_SPATIAL_EXTENT_BBOX: List[float] = [
+    STAC_SPATIAL_EXTENT_BBOX: ClassVar[list[float]] = [
         -79.75,
         41.75,
         -56.0,
@@ -175,7 +175,7 @@ class SentinelFetchProcessor(BaseProcessor):
     # Class state
     _collection_checked: bool = False  # Cache for collection existence check
 
-    def __init__(self, processor_def: Dict[str, Any]) -> None:
+    def __init__(self, processor_def: dict[str, Any]) -> None:
         super().__init__(processor_def, PROCESS_METADATA)
         self.output_dir: Path = Path(StorageConfig().SENTINEL_OUTPUT_DIR)
 
@@ -213,7 +213,7 @@ class SentinelFetchProcessor(BaseProcessor):
         return True
 
     @staticmethod
-    def _get_geometry_from_db(farm_id: int) -> Dict:
+    def _get_geometry_from_db(farm_id: int) -> dict:
         """
         Retrieve farm geometry from PostGIS database
 
@@ -227,63 +227,63 @@ class SentinelFetchProcessor(BaseProcessor):
             conn_params = DatabaseConfig().to_conn_params()
             farm = FarmConfig()
 
-            with psycopg.connect(**conn_params) as conn:
-                with conn.cursor() as cur:
-                    table_name: str = farm.FARM_TABLE_NAME
-                    geom_column: str = farm.FARM_GEOMETRY_COLUMN
-                    id_column: str = farm.FARM_ID_COLUMN
+            with (
+                psycopg.connect(**conn_params) as conn,
+                conn.cursor() as cur,
+            ):
+                table_name: str = farm.FARM_TABLE_NAME
+                geom_column: str = farm.FARM_GEOMETRY_COLUMN
+                id_column: str = farm.FARM_ID_COLUMN
 
-                    for _var, _value, _pattern in (
-                        ("FARM_TABLE_NAME", table_name, r"^[a-zA-Z0-9_.-]+$"),
-                        ("FARM_GEOMETRY_COLUMN", geom_column, r"^[a-zA-Z0-9_]+$"),
-                        ("FARM_ID_COLUMN", id_column, r"^[a-zA-Z0-9_]+$"),
-                    ):
-                        if not re.match(_pattern, _value):
-                            logger.error(
-                                "%s contains disallowed characters: %s", _var, _value
-                            )
-                            raise ProcessorExecuteError(
-                                _("Could not retrieve the farm geometry.")
-                            )
-
-                    query: str = f"""
-                        SELECT ST_AsGeoJSON({geom_column}) as geom
-                        FROM {table_name}
-                        WHERE {id_column} = %s
-                    """
-                    cur.execute(query, (farm_id,))
-                    result = cur.fetchone()
-
-                    if not result:
-                        raise ProcessorExecuteError(
-                            _("Farm ID {farm_id} not found in database").format(
-                                farm_id=farm_id
-                            )
-                        )
-
-                    try:
-                        return json.loads(result[0])
-                    except json.JSONDecodeError as e:
+                for _var, _value, _pattern in (
+                    ("FARM_TABLE_NAME", table_name, r"^[a-zA-Z0-9_.-]+$"),
+                    ("FARM_GEOMETRY_COLUMN", geom_column, r"^[a-zA-Z0-9_]+$"),
+                    ("FARM_ID_COLUMN", id_column, r"^[a-zA-Z0-9_]+$"),
+                ):
+                    if not re.match(_pattern, _value):
                         logger.error(
-                            "Stored geometry for farm %s is not valid JSON: %s",
-                            farm_id,
-                            e,
-                            exc_info=True,
+                            "%s contains disallowed characters: %s", _var, _value
                         )
                         raise ProcessorExecuteError(
-                            _("Invalid geometry data for farm ID {farm_id}").format(
-                                farm_id=farm_id
-                            )
-                        ) from e
+                            _("Could not retrieve the farm geometry.")
+                        )
+
+                query: str = f"""
+                    SELECT ST_AsGeoJSON({geom_column}) as geom
+                    FROM {table_name}
+                    WHERE {id_column} = %s
+                """
+                cur.execute(query, (farm_id,))
+                result = cur.fetchone()
+
+                if not result:
+                    raise ProcessorExecuteError(
+                        _("Farm ID {farm_id} not found in database").format(
+                            farm_id=farm_id
+                        )
+                    )
+
+                try:
+                    return json.loads(result[0])
+                except json.JSONDecodeError as e:
+                    logger.exception(
+                        "Stored geometry for farm %s is not valid JSON",
+                        farm_id,
+                    )
+                    raise ProcessorExecuteError(
+                        _("Invalid geometry data for farm ID {farm_id}").format(
+                            farm_id=farm_id
+                        )
+                    ) from e
 
         except psycopg.Error as e:
-            logger.error("Farm geometry lookup failed: %s", e, exc_info=True)
+            logger.exception("Farm geometry lookup failed")
             raise ProcessorExecuteError(
                 _("Could not retrieve the farm geometry.")
             ) from e
 
     @staticmethod
-    def _calculate_area_km2(bounds: Tuple[float, float, float, float]) -> float:
+    def _calculate_area_km2(bounds: tuple[float, float, float, float]) -> float:
         """Calculate area in km² using simple approximation
 
         Args:
@@ -306,7 +306,7 @@ class SentinelFetchProcessor(BaseProcessor):
         return longitude_span * km_per_deg_lon * latitude_span * km_per_deg_lat
 
     @staticmethod
-    def _get_required_bands(output_products: List[str]) -> set:
+    def _get_required_bands(output_products: list[str]) -> set:
         """Determine required Sentinel-2 bands based on requested products
 
         Args:
@@ -331,8 +331,8 @@ class SentinelFetchProcessor(BaseProcessor):
     def _load_sentinel2_cube(
         self,
         connection: Any,
-        bbox: Tuple[float, float, float, float],
-        temporal_extent: List[str],
+        bbox: tuple[float, float, float, float],
+        temporal_extent: list[str],
         required_bands: set,
         cloud_cover_max: float,
         cloud_mask: bool = True,
@@ -384,7 +384,7 @@ class SentinelFetchProcessor(BaseProcessor):
             return s2_cube
 
         except Exception as e:
-            logger.error(f"Failed to load Sentinel-2 data: {str(e)}", exc_info=True)
+            logger.exception("Failed to load Sentinel-2 data")
             raise ProcessorExecuteError(
                 _(
                     "Failed to load Sentinel-2 data from OpenEO. "
@@ -407,12 +407,12 @@ class SentinelFetchProcessor(BaseProcessor):
     def _generate_assets(
         self,
         s2_cube: Any,
-        geometry: Dict[str, Any],
-        output_products: List[str],
+        geometry: dict[str, Any],
+        output_products: list[str],
         aggregation_method: str,
-        temporal_extent: List[str],
+        temporal_extent: list[str],
         farm_identifier: str,
-    ) -> Dict[str, Dict[str, Any]]:
+    ) -> dict[str, dict[str, Any]]:
         """Generate output assets from Sentinel-2 data cube
 
         Args:
@@ -429,7 +429,7 @@ class SentinelFetchProcessor(BaseProcessor):
         Raises:
             ProcessorExecuteError: If no output products could be generated
         """
-        assets: Dict[str, Dict[str, Any]] = {}
+        assets: dict[str, dict[str, Any]] = {}
         temp_dir = Path(tempfile.mkdtemp())
 
         try:
@@ -467,32 +467,28 @@ class SentinelFetchProcessor(BaseProcessor):
                     assets[product] = self._product_asset(product, cog_path)
 
                 except (ValueError, KeyError) as e:
-                    logger.warning(f"Data error processing {product}: {str(e)}")
+                    logger.warning("Data error processing %s: %s", product, e)
                     continue
-                except (OSError, IOError) as e:
-                    logger.error(
-                        f"File system error processing {product}: {str(e)}",
-                        exc_info=True,
+                except OSError:
+                    logger.exception(
+                        "File system error processing %s",
+                        product,
                     )
                     continue
-                except rasterio.errors.RasterioIOError as e:
-                    logger.error(
-                        f"Raster I/O error processing {product}: {str(e)}",
-                        exc_info=True,
+                except rasterio.errors.RasterioIOError:
+                    logger.exception(
+                        "Raster I/O error processing %s",
+                        product,
                     )
                     continue
-                except subprocess.CalledProcessError as e:
-                    logger.error(
-                        f"GDAL conversion failed for {product}: {str(e)}", exc_info=True
-                    )
+                except subprocess.CalledProcessError:
+                    logger.exception("GDAL conversion failed for %s", product)
                     continue
-                except JobFailedException as e:
-                    logger.error(
-                        "OpenEO job failed for %s: %s", product, e, exc_info=True
-                    )
+                except JobFailedException:
+                    logger.exception("OpenEO job failed for %s", product)
                     continue
-                except Exception as e:
-                    logger.error("Error processing %s: %s", product, e, exc_info=True)
+                except Exception:
+                    logger.exception("Error processing %s", product)
                     continue
 
             if not assets:
@@ -524,8 +520,9 @@ class SentinelFetchProcessor(BaseProcessor):
             )
         except Exception as env_auth_error:
             logger.warning(
-                f"Authentication failed with OPENEO_REFRESH_TOKEN (token may be expired): "
-                f"{str(env_auth_error)}. Falling back to refresh-tokens.json config file.",
+                "Authentication failed with OPENEO_REFRESH_TOKEN (token may be expired): "
+                "%s. Falling back to refresh-tokens.json config file.",
+                env_auth_error,
                 exc_info=True,
             )
             try:
@@ -535,9 +532,8 @@ class SentinelFetchProcessor(BaseProcessor):
                     "(fallback after expired env var token)"
                 )
             except Exception as config_auth_error:
-                logger.error(
-                    f"Authentication failed with config file fallback: {str(config_auth_error)}",
-                    exc_info=True,
+                logger.exception(
+                    "Authentication failed with config file fallback",
                 )
                 error_msg = _(
                     "OpenEO authentication failed. The OPENEO_REFRESH_TOKEN env "
@@ -570,9 +566,8 @@ class SentinelFetchProcessor(BaseProcessor):
                 "Successfully authenticated using stored refresh token from config file"
             )
         except Exception as config_auth_error:
-            logger.error(
-                f"Authentication failed with config file: {str(config_auth_error)}",
-                exc_info=True,
+            logger.exception(
+                "Authentication failed with config file",
             )
             config_home = os.getenv(
                 "OPENEO_CONFIG_HOME", self.OPENEO_CONFIG_HOME_DEFAULT
@@ -592,15 +587,15 @@ class SentinelFetchProcessor(BaseProcessor):
 
     def _process_sentinel_data(
         self,
-        bbox: Tuple[float, float, float, float],
-        geometry: Dict[str, Any],
-        temporal_extent: List[str],
-        output_products: List[str],
+        bbox: tuple[float, float, float, float],
+        geometry: dict[str, Any],
+        temporal_extent: list[str],
+        output_products: list[str],
         aggregation_method: str,
         cloud_cover_max: float,
         farm_identifier: str,
         cloud_mask: bool = True,
-    ) -> Tuple[Dict[str, Dict[str, Any]], bool]:
+    ) -> tuple[dict[str, dict[str, Any]], bool]:
         """
         Fetch Sentinel-2 data from openEO and generate requested products
 
@@ -627,7 +622,7 @@ class SentinelFetchProcessor(BaseProcessor):
             be served from its own cache marker instead of republished)
         """
         # Early-exit: serve all products from cache without connecting to OpenEO
-        cached_assets: Dict[str, Dict[str, Any]] = {}
+        cached_assets: dict[str, dict[str, Any]] = {}
         for product in output_products:
             cog_filename = f"sentinel2_{farm_identifier}_{product}_{temporal_extent[0]}_{temporal_extent[1]}.tif"
             cog_path = self.output_dir / cog_filename
@@ -635,7 +630,8 @@ class SentinelFetchProcessor(BaseProcessor):
                 try:
                     cached_assets[product] = self._product_asset(product, cog_path)
                     logger.info(f"Early cache hit: {cog_filename}, skipping OpenEO")
-                except Exception as e:
+                # Bad cache entry is fetched again.
+                except Exception as e:  # noqa: BLE001
                     logger.warning(
                         f"Cache read failed for {cog_filename}, will re-fetch: {e}"
                     )
@@ -649,7 +645,7 @@ class SentinelFetchProcessor(BaseProcessor):
             connection = openeo.connect(self.OPENEO_BACKEND_URL)
 
             # Primary: Try OPENEO_REFRESH_TOKEN environment variable
-            refresh_token: Optional[str] = os.getenv("OPENEO_REFRESH_TOKEN")
+            refresh_token: str | None = os.getenv("OPENEO_REFRESH_TOKEN")
             refresh_token = refresh_token.strip() if refresh_token else None
 
             if refresh_token and self._is_valid_token(refresh_token):
@@ -660,7 +656,7 @@ class SentinelFetchProcessor(BaseProcessor):
         except ProcessorExecuteError:
             raise
         except Exception as e:
-            logger.error(f"Failed to connect to openEO: {str(e)}", exc_info=True)
+            logger.exception("Failed to connect to openEO")
             raise ProcessorExecuteError(
                 _("Could not connect to the openEO backend. Please try again later.")
             ) from e
@@ -757,7 +753,7 @@ class SentinelFetchProcessor(BaseProcessor):
 
     def _run_gdalwarp_to_cog(self, input_path: str, output_path: str) -> None:
         """Run gdalwarp -of COG, raising ProcessorExecuteError on failure."""
-        cmd: List[str] = [
+        cmd: list[str] = [
             "gdalwarp",
             "-of",
             "COG",
@@ -779,7 +775,7 @@ class SentinelFetchProcessor(BaseProcessor):
         ]
 
         result: subprocess.CompletedProcess = subprocess.run(
-            cmd, capture_output=True, text=True
+            cmd, capture_output=True, text=True, check=False
         )
         if result.returncode != 0:
             logger.error("GDAL COG conversion failed: %s", result.stderr)
@@ -789,7 +785,7 @@ class SentinelFetchProcessor(BaseProcessor):
 
     def _get_product_title(self, product: str) -> str:
         """Get human-readable title for product"""
-        titles: Dict[str, str] = {
+        titles: dict[str, str] = {
             "ndvi": "Normalized Difference Vegetation Index (NDVI)",
             "evi": "Enhanced Vegetation Index (EVI)",
             "savi": "Soil Adjusted Vegetation Index (SAVI)",
@@ -860,7 +856,7 @@ class SentinelFetchProcessor(BaseProcessor):
         }
 
     @staticmethod
-    def _render_params(asset: Dict[str, Any]) -> Tuple[Optional[int], Optional[str]]:
+    def _render_params(asset: dict[str, Any]) -> tuple[int | None, str | None]:
         """Return the ``(bidx, rescale)`` TiTiler needs to render an asset.
 
         Both come from the band statistics already extracted for the asset
@@ -891,8 +887,8 @@ class SentinelFetchProcessor(BaseProcessor):
         return bidx, f"{low},{high}"
 
     def _render_assets(
-        self, assets: Dict[str, Dict[str, Any]]
-    ) -> Dict[str, Dict[str, Any]]:
+        self, assets: dict[str, dict[str, Any]]
+    ) -> dict[str, dict[str, Any]]:
         """Return the raster-api renderings of each product COG.
 
         The COG assets are byte-range downloads; these are the URLs that let a
@@ -903,7 +899,7 @@ class SentinelFetchProcessor(BaseProcessor):
         Args:
             assets: Product assets, each holding the public href of its COG.
         """
-        rendered: Dict[str, Dict[str, Any]] = {}
+        rendered: dict[str, dict[str, Any]] = {}
         for product, asset in assets.items():
             href = asset.get("href")
             if not href:
@@ -927,14 +923,14 @@ class SentinelFetchProcessor(BaseProcessor):
     def _create_stac_item(
         self,
         item_id: str,
-        geometry: Dict[str, Any],
-        bbox: Tuple[float, float, float, float],
-        temporal_extent: List[str],
-        assets: Dict[str, Dict[str, Any]],
+        geometry: dict[str, Any],
+        bbox: tuple[float, float, float, float],
+        temporal_extent: list[str],
+        assets: dict[str, dict[str, Any]],
         cloud_cover_max: float,
         marker_path: Path,
         cloud_mask: bool = True,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Build the STAC item, publish it, and mark a successful publish.
 
         Args:
@@ -1035,7 +1031,7 @@ class SentinelFetchProcessor(BaseProcessor):
             "datetime": midpoint.isoformat() + "Z",
             "start_datetime": temporal_extent[0] + "T00:00:00Z",
             "end_datetime": temporal_extent[1] + "T23:59:59Z",
-            "created": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "created": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
             "platform": "sentinel-2",
             "instruments": ["msi"],
             "constellation": "sentinel-2",
@@ -1054,7 +1050,7 @@ class SentinelFetchProcessor(BaseProcessor):
         return self.output_dir / f"{stac_item_id}.stac.json"
 
     @classmethod
-    def _load_cached_stac_item(cls, marker_path: Path) -> Optional[Dict[str, Any]]:
+    def _load_cached_stac_item(cls, marker_path: Path) -> dict[str, Any] | None:
         """Return the previously-published STAC item, or None if unpublished.
 
         A marker written under another STAC version describes an item in an
@@ -1073,7 +1069,7 @@ class SentinelFetchProcessor(BaseProcessor):
         return item
 
     @staticmethod
-    def _write_stac_marker(marker_path: Path, stac_item: Dict[str, Any]) -> None:
+    def _write_stac_marker(marker_path: Path, stac_item: dict[str, Any]) -> None:
         """Persist a successfully-published STAC item as a cache marker."""
         try:
             with marker_path.open("w") as f:
@@ -1104,7 +1100,7 @@ class SentinelFetchProcessor(BaseProcessor):
                 return
 
             # Collection doesn't exist, create it
-            collection: Dict[str, Any] = {
+            collection: dict[str, Any] = {
                 "type": "Collection",
                 "id": collection_id,
                 "stac_version": self.STAC_VERSION,
@@ -1135,10 +1131,10 @@ class SentinelFetchProcessor(BaseProcessor):
 
         except requests.exceptions.RequestException as e:
             logger.warning(f"Could not connect to STAC API to check collection: {e}")
-        except Exception as e:
-            logger.error(f"Error ensuring STAC collection exists: {e}", exc_info=True)
+        except Exception:
+            logger.exception("Error ensuring STAC collection exists")
 
-    def _post_to_stac_api(self, stac_item: Dict[str, Any]) -> bool:
+    def _post_to_stac_api(self, stac_item: dict[str, Any]) -> bool:
         """Post STAC item to STAC API
 
         Args:
@@ -1200,13 +1196,11 @@ class SentinelFetchProcessor(BaseProcessor):
         except requests.exceptions.RequestException as e:
             logger.error(f"Network error posting STAC item {item_id}: {e}")
             return False
-        except Exception as e:
-            logger.error(
-                f"Unexpected error posting STAC item {item_id}: {e}", exc_info=True
-            )
+        except Exception:
+            logger.exception("Unexpected error posting STAC item %s", item_id)
             return False
 
-    def _generate_preview_url(self, asset: Dict[str, Any]) -> str:
+    def _generate_preview_url(self, asset: dict[str, Any]) -> str:
         """Return the public TiTiler preview URL for a product asset.
 
         Rendered with the same band and value range as the item's own preview
@@ -1220,8 +1214,8 @@ class SentinelFetchProcessor(BaseProcessor):
         return preview_href(asset["href"], rescale=rescale, bidx=bidx)
 
     def execute(
-        self, data: Dict[str, Any], outputs: Optional[Any] = None
-    ) -> Tuple[str, Dict[str, Any]]:
+        self, data: dict[str, Any], outputs: Any | None = None
+    ) -> tuple[str, dict[str, Any]]:
         """
         Execute the Sentinel-2 data fetch and processing workflow
 
@@ -1240,20 +1234,18 @@ class SentinelFetchProcessor(BaseProcessor):
         except ProcessorExecuteError:
             # Re-raise our own errors without wrapping
             raise
-        except (KeyError, TypeError) as e:
-            logger.error("Invalid input parameters: %s", e, exc_info=True)
+        except (KeyError, TypeError):
+            logger.exception("Invalid input parameters")
             raise ProcessorExecuteError(
                 _("Invalid input parameters — check required fields and types.")
             )
-        except (ValueError, AttributeError) as e:
-            logger.error("Data validation error: %s", e, exc_info=True)
+        except (ValueError, AttributeError):
+            logger.exception("Data validation error")
             raise ProcessorExecuteError(
                 _("Data validation error — check input values.")
             )
-        except Exception as e:
-            logger.error(
-                "Unexpected error processing Sentinel-2 data: %s", e, exc_info=True
-            )
+        except Exception:
+            logger.exception("Unexpected error processing Sentinel-2 data")
             raise ProcessorExecuteError(
                 _("Unexpected error processing Sentinel-2 data.")
             )
@@ -1477,7 +1469,9 @@ class SentinelFetchProcessor(BaseProcessor):
     ) -> dict[str, Any]:
         """Return the process result, with a TiTiler preview of one product."""
         preview_asset: dict[str, Any] = (
-            assets.get("ndvi") or assets.get("true_color") or list(assets.values())[0]
+            assets.get("ndvi")
+            or assets.get("true_color")
+            or next(iter(assets.values()))
         )
         return {
             "stac_item_id": stac_item_id,

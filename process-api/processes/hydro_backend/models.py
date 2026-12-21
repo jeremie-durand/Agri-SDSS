@@ -86,6 +86,6 @@ def _is_polygonal(feature: Any) -> bool:
         return False
     try:
         geometry = shape(feature["geometry"])
-    except Exception:
+    except Exception:  # noqa: BLE001 - invalid geometry is reported as False
         return False
     return isinstance(geometry, (Polygon, MultiPolygon)) and not geometry.is_empty

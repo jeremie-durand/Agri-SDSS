@@ -49,13 +49,15 @@ def match(geometry: dict[str, Any], tolerance_m: float) -> list[dict[str, Any]]:
         ``[{"gid": int, "has_gee_data": bool, "dist_m": float}, ...]``
     """
     table, id_column = som_table_and_id_column()
-    with psycopg.connect(**DatabaseConfig().to_conn_params()) as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                _SQL.format(table=table, id_column=id_column),
-                {"geom": json.dumps(geometry), "tolerance_m": tolerance_m},
-            )
-            rows = cur.fetchall()
+    with (
+        psycopg.connect(**DatabaseConfig().to_conn_params()) as conn,
+        conn.cursor() as cur,
+    ):
+        cur.execute(
+            _SQL.format(table=table, id_column=id_column),
+            {"geom": json.dumps(geometry), "tolerance_m": tolerance_m},
+        )
+        rows = cur.fetchall()
 
     return [
         {

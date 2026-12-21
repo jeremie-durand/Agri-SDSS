@@ -11,7 +11,6 @@ document.
 """
 
 from pathlib import PurePath, PurePosixPath
-from typing import Optional
 from urllib.parse import quote, unquote
 
 from processes.config import PublicUrlConfig
@@ -51,14 +50,14 @@ def cog_href(cog_path: str | PurePath) -> str:
     return f"{PublicUrlConfig().base_url}{COG_ROUTE}/{_filename(cog_path)}"
 
 
-def _render_query(rescale: Optional[str], bidx: Optional[int]) -> str:
+def _render_query(rescale: str | None, bidx: int | None) -> str:
     """Return the query suffix telling TiTiler how to render a COG."""
     suffix = f"&bidx={bidx}" if bidx else ""
     return f"{suffix}&rescale={rescale}" if rescale else suffix
 
 
 def preview_href(
-    cog_path: str | PurePath, rescale: Optional[str] = None, bidx: Optional[int] = None
+    cog_path: str | PurePath, rescale: str | None = None, bidx: int | None = None
 ) -> str:
     """Return the public TiTiler PNG preview URL for a COG.
 
@@ -79,7 +78,7 @@ def preview_href(
 
 
 def tilejson_href(
-    cog_path: str | PurePath, rescale: Optional[str] = None, bidx: Optional[int] = None
+    cog_path: str | PurePath, rescale: str | None = None, bidx: int | None = None
 ) -> str:
     """Return the public TiTiler TileJSON URL for a COG.
 

@@ -10,7 +10,7 @@ Returns a valid GeoJSON Feature.
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, ClassVar
 
 import numpy as np
 from pydantic import ValidationError
@@ -44,10 +44,10 @@ logger = logging.getLogger(__name__)
 class ClimateIndicatorsProcessor(BaseProcessor):
     """OGC API Process: compute agronomic climate indicators from PAVICS data."""
 
-    _weather_backend: Optional[PAVICSBackend] = None
-    _climate_backend: Optional[CMIPBackend] = None
+    _weather_backend: PAVICSBackend | None = None
+    _climate_backend: CMIPBackend | None = None
 
-    def __init__(self, processor_def: Dict[str, Any]) -> None:
+    def __init__(self, processor_def: dict[str, Any]) -> None:
         super().__init__(processor_def, PROCESS_METADATA)
         if ClimateIndicatorsProcessor._weather_backend is None:
             ClimateIndicatorsProcessor._weather_backend = PAVICSBackend()
@@ -55,8 +55,8 @@ class ClimateIndicatorsProcessor(BaseProcessor):
             ClimateIndicatorsProcessor._climate_backend = CMIPBackend()
 
     def execute(
-        self, data: Dict[str, Any], outputs: Optional[Any] = None
-    ) -> Tuple[str, Dict[str, Any]]:
+        self, data: dict[str, Any], outputs: Any | None = None
+    ) -> tuple[str, dict[str, Any]]:
         """Execute the climate indicators process.
 
         Args:
@@ -87,9 +87,7 @@ class ClimateIndicatorsProcessor(BaseProcessor):
         except ProcessorExecuteError:
             raise
         except Exception as exc:
-            logger.error(
-                "Unexpected error in ClimateIndicatorsProcessor: %s", exc, exc_info=True
-            )
+            logger.exception("Unexpected error in ClimateIndicatorsProcessor")
             raise ProcessorExecuteError(
                 _("An unexpected error occurred while running this process.")
             ) from exc
@@ -98,7 +96,7 @@ class ClimateIndicatorsProcessor(BaseProcessor):
         return f"<ClimateIndicatorsProcessor> {self.name}"
 
     @staticmethod
-    def _validate_inputs(data: Dict[str, Any]) -> ClimateIndicatorsInput:
+    def _validate_inputs(data: dict[str, Any]) -> ClimateIndicatorsInput:
         """Parse and validate all process inputs with pydantic."""
         try:
             return ClimateIndicatorsInput(**data)
@@ -112,7 +110,7 @@ class ClimateIndicatorsProcessor(BaseProcessor):
             ) from exc
 
     # Map each indicator to the variables it requires from the backend.
-    _INDICATOR_VARIABLES: Dict[Indicator, List[str]] = {
+    _INDICATOR_VARIABLES: ClassVar[dict[Indicator, list[str]]] = {
         Indicator.GDD: ["tasmin", "tasmax"],
         Indicator.FROST_DAYS: ["tasmin"],
         Indicator.HEAT_STRESS_DAYS: ["tasmax"],
@@ -123,10 +121,10 @@ class ClimateIndicatorsProcessor(BaseProcessor):
     def _fetch_raw(
         self,
         validated: ClimateIndicatorsInput,
-        variables: List[str],
-        bbox: Tuple[float, float, float, float],
-        polygon_geojson: Optional[Dict[str, Any]],
-    ) -> Union[WeatherTimeseriesFeature, ClimateTimeseriesFeature]:
+        variables: list[str],
+        bbox: tuple[float, float, float, float],
+        polygon_geojson: dict[str, Any] | None,
+    ) -> WeatherTimeseriesFeature | ClimateTimeseriesFeature:
         """Dispatch fetch to PAVICSBackend or CMIPBackend based on dataset."""
         if validated.dataset == Dataset.CMIP6_ESPO_G6_R2:
             return self._climate_backend.fetch(  # type: ignore[union-attr]
@@ -153,8 +151,8 @@ class ClimateIndicatorsProcessor(BaseProcessor):
     def _compute_indicator(
         self,
         validated: ClimateIndicatorsInput,
-        bbox: Tuple[float, float, float, float],
-        polygon_geojson: Optional[Dict[str, Any]],
+        bbox: tuple[float, float, float, float],
+        polygon_geojson: dict[str, Any] | None,
     ) -> ClimateIndicatorsFeature:
         """Fetch required variables and compute the requested indicator."""
         required_vars = self._INDICATOR_VARIABLES.get(validated.indicator)
@@ -169,7 +167,7 @@ class ClimateIndicatorsProcessor(BaseProcessor):
         provider = raw.properties.provider
         data_props = raw.properties.data
         geometry = GeoJSONGeometry(**raw.geometry.model_dump())
-        time_values: List[str] = data_props["time"]
+        time_values: list[str] = data_props["time"]
 
         def _arr(key: str) -> np.ndarray:
             return np.array(
@@ -177,9 +175,9 @@ class ClimateIndicatorsProcessor(BaseProcessor):
                 dtype=np.float64,
             )
 
-        result: Dict[str, Any]
-        indicator_units: Dict[str, str]
-        threshold_out: Optional[float] = None
+        result: dict[str, Any]
+        indicator_units: dict[str, str]
+        threshold_out: float | None = None
 
         if validated.indicator == Indicator.GDD:
             daily_gdd = calc_growing_degree_days(

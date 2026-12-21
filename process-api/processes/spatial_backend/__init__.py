@@ -22,8 +22,8 @@ __all__ = [
     "WaterDistanceInput",
     "match_som_fields",
     "nearest_water_distance",
-    "pedo_coverage",
     "parse_inputs",
+    "pedo_coverage",
     "prepare_geometry",
     "som_table_and_id_column",
 ]

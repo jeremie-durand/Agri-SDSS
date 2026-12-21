@@ -18,7 +18,7 @@ import re
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, ClassVar, NoReturn
 
 import numpy as np
 import rasterio
@@ -111,14 +111,18 @@ class LidarFlowpathProcessor(LidarFetchProcessor):
     )
     MNT_SHEET_PATTERN: re.Pattern[str] = re.compile(r"MNT_([^/]+)\.tif$")
 
-    LAYER_TITLES: dict[str, str] = {
+    LAYER_TITLES: ClassVar[dict[str, str]] = {
         "filled_dtm": "Filled DTM (depressions filled)",
         "sca": "Specific catchment area (MFD)",
         "slope": "Slope (percent)",
         "ls": "RUSLE LS factor",
     }
-    LAYER_UNITS: dict[str, str] = {"filled_dtm": "m", "sca": "m", "slope": "%"}
-    LAYER_DESCRIPTIONS: dict[str, str] = {
+    LAYER_UNITS: ClassVar[dict[str, str]] = {
+        "filled_dtm": "m",
+        "sca": "m",
+        "slope": "%",
+    }
+    LAYER_DESCRIPTIONS: ClassVar[dict[str, str]] = {
         "filled_dtm": "2 m DTM with closed depressions filled (Priority-Flood+e)",
         "sca": "Upslope area per unit contour width, Freeman MFD (m2/m)",
         "slope": "Horn slope of the unfilled 2 m DTM, rise / run x 100",
@@ -220,9 +224,7 @@ class LidarFlowpathProcessor(LidarFetchProcessor):
         except ProcessorExecuteError:
             raise
         except Exception as exc:
-            logger.error(
-                "Unexpected error in LidarFlowpathProcessor: %s", exc, exc_info=True
-            )
+            logger.exception("Unexpected error in LidarFlowpathProcessor")
             raise ProcessorExecuteError(
                 _("An unexpected error occurred while running this process.")
             ) from exc

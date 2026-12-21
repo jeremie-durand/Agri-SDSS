@@ -97,11 +97,13 @@ class TestSOMPredictSoilProcessorValidation:
 
     def test_invalid_scenario_raises(self):
         proc = _make_processor()
-        with patch.object(
-            proc, "_load_features_from_duckdb", return_value=_minimal_feature_df()
+        with (
+            patch.object(
+                proc, "_load_features_from_duckdb", return_value=_minimal_feature_df()
+            ),
+            pytest.raises(ProcessorExecuteError, match="Unknown scenarios"),
         ):
-            with pytest.raises(ProcessorExecuteError, match="Unknown scenarios"):
-                proc.execute({"field_ids": [195], "scenarios": ["invalid"]})
+            proc.execute({"field_ids": [195], "scenarios": ["invalid"]})
 
     def test_non_integer_field_ids_raises(self):
         proc = _make_processor()
@@ -122,22 +124,27 @@ class TestSOMPredictSoilProcessorDuckDB:
 
     def test_missing_parquet_files_raises(self, tmp_path):
         proc = _make_processor()
-        with patch.dict("os.environ", {"DUCKDB_DATA_DIR": str(tmp_path)}):
-            with pytest.raises(ProcessorExecuteError, match="No GEE feature Parquet"):
-                proc.execute({"field_ids": [195]})
+        with (
+            patch.dict("os.environ", {"DUCKDB_DATA_DIR": str(tmp_path)}),
+            pytest.raises(ProcessorExecuteError, match="No GEE feature Parquet"),
+        ):
+            proc.execute({"field_ids": [195]})
 
     def test_duckdb_error_does_not_leak_internal_detail(self, tmp_path):
         """A DuckDB failure yields a generic message, not the raw driver error."""
         proc = _make_processor()
         (tmp_path / "BareSoil_TOPCLI_2019_Part01.parquet").write_bytes(b"not parquet")
-        with patch.dict("os.environ", {"DUCKDB_DATA_DIR": str(tmp_path)}), patch(
-            "processes.som_predict_soil.duckdb.connect",
-            side_effect=duckdb.Error("magic bytes 0xdeadbeef mismatch"),
-        ):
-            with pytest.raises(
+        with (
+            patch.dict("os.environ", {"DUCKDB_DATA_DIR": str(tmp_path)}),
+            patch(
+                "processes.som_predict_soil.duckdb.connect",
+                side_effect=duckdb.Error("magic bytes 0xdeadbeef mismatch"),
+            ),
+            pytest.raises(
                 ProcessorExecuteError, match="Could not read the GEE feature data"
-            ) as excinfo:
-                proc.execute({"field_ids": [195]})
+            ) as excinfo,
+        ):
+            proc.execute({"field_ids": [195]})
 
         assert "0xdeadbeef" not in str(
             excinfo.value
@@ -153,9 +160,11 @@ class TestSOMPredictSoilProcessorDuckDB:
             f"TO '{tmp_path}/BareSoil_TOPCLI_2019_Part01.parquet' (FORMAT PARQUET)"
         )
         con.close()
-        with patch.dict("os.environ", {"DUCKDB_DATA_DIR": str(tmp_path)}):
-            with pytest.raises(ProcessorExecuteError, match="No feature data found"):
-                proc.execute({"field_ids": [195]})
+        with (
+            patch.dict("os.environ", {"DUCKDB_DATA_DIR": str(tmp_path)}),
+            pytest.raises(ProcessorExecuteError, match="No feature data found"),
+        ):
+            proc.execute({"field_ids": [195]})
 
 
 @pytest.mark.mocked
@@ -184,14 +193,13 @@ class TestSOMPredictSoilProcessorHappyPath:
         preds = _minimal_preds_df().to_dict(orient="records")
         bundle = self._mock_bundle()
 
-        with patch.object(
-            proc, "_load_features_from_duckdb", return_value=_minimal_feature_df()
-        ), patch.object(
-            proc._model_store, "get_or_train", return_value=bundle
-        ), patch.object(
-            proc._model_store, "predict", return_value=preds
-        ), patch.object(
-            proc, "_resolve_fields", return_value={195: (416, None)}
+        with (
+            patch.object(
+                proc, "_load_features_from_duckdb", return_value=_minimal_feature_df()
+            ),
+            patch.object(proc._model_store, "get_or_train", return_value=bundle),
+            patch.object(proc._model_store, "predict", return_value=preds),
+            patch.object(proc, "_resolve_fields", return_value={195: (416, None)}),
         ):
 
             mime, result = proc.execute(
@@ -211,14 +219,13 @@ class TestSOMPredictSoilProcessorHappyPath:
         preds = _minimal_preds_df().to_dict(orient="records")
         bundle = self._mock_bundle()
 
-        with patch.object(
-            proc, "_load_features_from_duckdb", return_value=_minimal_feature_df()
-        ), patch.object(
-            proc._model_store, "get_or_train", return_value=bundle
-        ), patch.object(
-            proc._model_store, "predict", return_value=preds
-        ), patch.object(
-            proc, "_resolve_fields", return_value={195: (416, None)}
+        with (
+            patch.object(
+                proc, "_load_features_from_duckdb", return_value=_minimal_feature_df()
+            ),
+            patch.object(proc._model_store, "get_or_train", return_value=bundle),
+            patch.object(proc._model_store, "predict", return_value=preds),
+            patch.object(proc, "_resolve_fields", return_value={195: (416, None)}),
         ):
 
             _, result = proc.execute(
@@ -232,14 +239,15 @@ class TestSOMPredictSoilProcessorHappyPath:
         preds = _minimal_preds_df().to_dict(orient="records")
         bundle = self._mock_bundle()
 
-        with patch.object(
-            proc, "_load_features_from_duckdb", return_value=_minimal_feature_df()
-        ), patch.object(
-            proc._model_store, "get_or_train", return_value=bundle
-        ) as mock_get_or_train, patch.object(
-            proc._model_store, "predict", return_value=preds
-        ), patch.object(
-            proc, "_resolve_fields", return_value={195: (416, None)}
+        with (
+            patch.object(
+                proc, "_load_features_from_duckdb", return_value=_minimal_feature_df()
+            ),
+            patch.object(
+                proc._model_store, "get_or_train", return_value=bundle
+            ) as mock_get_or_train,
+            patch.object(proc._model_store, "predict", return_value=preds),
+            patch.object(proc, "_resolve_fields", return_value={195: (416, None)}),
         ):
 
             proc.execute({"field_ids": [195], "scenarios": ["S1_spec_soil"]})
@@ -256,14 +264,15 @@ class TestSOMPredictSoilProcessorHappyPath:
         def fake_get_or_train(scenario, all_data, data_dir):
             return bundle_s1 if scenario == "S1_spec_soil" else bundle_s2
 
-        with patch.object(
-            proc, "_load_features_from_duckdb", return_value=_minimal_feature_df()
-        ), patch.object(
-            proc._model_store, "get_or_train", side_effect=fake_get_or_train
-        ) as mock_get_or_train, patch.object(
-            proc._model_store, "predict", return_value=preds
-        ), patch.object(
-            proc, "_resolve_fields", return_value={195: (416, None)}
+        with (
+            patch.object(
+                proc, "_load_features_from_duckdb", return_value=_minimal_feature_df()
+            ),
+            patch.object(
+                proc._model_store, "get_or_train", side_effect=fake_get_or_train
+            ) as mock_get_or_train,
+            patch.object(proc._model_store, "predict", return_value=preds),
+            patch.object(proc, "_resolve_fields", return_value={195: (416, None)}),
         ):
 
             _, result = proc.execute(
@@ -293,14 +302,15 @@ class TestSOMPredictSoilProcessorHappyPath:
                 raise ValueError("S1_spec_soil has insufficient labeled data")
             return bundle_s2
 
-        with patch.object(
-            proc, "_load_features_from_duckdb", return_value=_minimal_feature_df()
-        ), patch.object(
-            proc._model_store, "get_or_train", side_effect=fake_get_or_train
-        ), patch.object(
-            proc._model_store, "predict", return_value=preds
-        ), patch.object(
-            proc, "_resolve_fields", return_value={195: (416, None)}
+        with (
+            patch.object(
+                proc, "_load_features_from_duckdb", return_value=_minimal_feature_df()
+            ),
+            patch.object(
+                proc._model_store, "get_or_train", side_effect=fake_get_or_train
+            ),
+            patch.object(proc._model_store, "predict", return_value=preds),
+            patch.object(proc, "_resolve_fields", return_value={195: (416, None)}),
         ):
 
             _, result = proc.execute(
@@ -319,37 +329,37 @@ class TestSOMPredictSoilProcessorHappyPath:
     def test_all_scenarios_failing_raises_processor_execute_error(self):
         proc = _make_processor()
 
-        with patch.object(
-            proc, "_load_features_from_duckdb", return_value=_minimal_feature_df()
-        ), patch.object(
-            proc._model_store,
-            "get_or_train",
-            side_effect=ValueError("no data for any scenario"),
-        ), patch.object(
-            proc, "_resolve_fields", return_value={195: (416, None)}
+        with (
+            patch.object(
+                proc, "_load_features_from_duckdb", return_value=_minimal_feature_df()
+            ),
+            patch.object(
+                proc._model_store,
+                "get_or_train",
+                side_effect=ValueError("no data for any scenario"),
+            ),
+            patch.object(proc, "_resolve_fields", return_value={195: (416, None)}),
+            pytest.raises(ProcessorExecuteError, match="No predictions"),
         ):
-
-            with pytest.raises(ProcessorExecuteError, match="No predictions"):
-                proc.execute(
-                    {
-                        "field_ids": [195],
-                        "scenarios": ["S1_spec_soil", "S2_spec_soil_topo"],
-                    }
-                )
+            proc.execute(
+                {
+                    "field_ids": [195],
+                    "scenarios": ["S1_spec_soil", "S2_spec_soil_topo"],
+                }
+            )
 
     def test_feature_properties_shape(self):
         proc = _make_processor()
         preds = _minimal_preds_df().to_dict(orient="records")
         bundle = self._mock_bundle()
 
-        with patch.object(
-            proc, "_load_features_from_duckdb", return_value=_minimal_feature_df()
-        ), patch.object(
-            proc._model_store, "get_or_train", return_value=bundle
-        ), patch.object(
-            proc._model_store, "predict", return_value=preds
-        ), patch.object(
-            proc, "_resolve_fields", return_value={195: (416, None)}
+        with (
+            patch.object(
+                proc, "_load_features_from_duckdb", return_value=_minimal_feature_df()
+            ),
+            patch.object(proc._model_store, "get_or_train", return_value=bundle),
+            patch.object(proc._model_store, "predict", return_value=preds),
+            patch.object(proc, "_resolve_fields", return_value={195: (416, None)}),
         ):
 
             _, result = proc.execute(
@@ -422,9 +432,11 @@ class TestSOMPredictSoilFieldResolution:
     ) -> None:
         monkeypatch.setenv("SOM_ID_COLUMN", "gid; DROP TABLE x")
         proc = _make_processor()
-        with patch("processes.som_predict_soil.psycopg.connect") as mock_connect:
-            with pytest.raises(ValidationError, match="SOM_ID_COLUMN"):
-                proc._resolve_fields([853])
+        with (
+            patch("processes.som_predict_soil.psycopg.connect") as mock_connect,
+            pytest.raises(ValidationError, match="SOM_ID_COLUMN"),
+        ):
+            proc._resolve_fields([853])
         mock_connect.assert_not_called()
 
     def test_no_gid_with_gee_data_raises(self):
@@ -436,14 +448,16 @@ class TestSOMPredictSoilFieldResolution:
 
     def test_database_error_does_not_leak_internal_detail(self):
         proc = _make_processor()
-        with patch(
-            "processes.som_predict_soil.psycopg.connect",
-            side_effect=psycopg.OperationalError("password authentication failed"),
-        ):
-            with pytest.raises(
+        with (
+            patch(
+                "processes.som_predict_soil.psycopg.connect",
+                side_effect=psycopg.OperationalError("password authentication failed"),
+            ),
+            pytest.raises(
                 ProcessorExecuteError, match="Could not read the SOM field boundaries"
-            ) as excinfo:
-                proc._resolve_fields([195])
+            ) as excinfo,
+        ):
+            proc._resolve_fields([195])
 
         assert "password" not in str(excinfo.value)
 
@@ -454,15 +468,16 @@ class TestSOMPredictSoilFieldResolution:
         bundle = TestSOMPredictSoilProcessorHappyPath()._mock_bundle()
         geometry = {"type": "Point", "coordinates": [0, 0]}
 
-        with patch.object(
-            proc, "_resolve_fields", return_value={195: (416, geometry)}
-        ), patch.object(
-            proc, "_load_features_from_duckdb", return_value=_minimal_feature_df()
-        ) as mock_load, patch.object(
-            proc._model_store, "get_or_train", return_value=bundle
-        ), patch.object(
-            proc._model_store, "predict", return_value=preds
-        ) as mock_predict:
+        with (
+            patch.object(proc, "_resolve_fields", return_value={195: (416, geometry)}),
+            patch.object(
+                proc, "_load_features_from_duckdb", return_value=_minimal_feature_df()
+            ) as mock_load,
+            patch.object(proc._model_store, "get_or_train", return_value=bundle),
+            patch.object(
+                proc._model_store, "predict", return_value=preds
+            ) as mock_predict,
+        ):
             _, result = proc.execute(
                 {"field_ids": [195], "scenarios": ["S1_spec_soil"]}
             )
@@ -486,9 +501,11 @@ def test_no_matching_rows_error_names_the_requested_gids(tmp_path):
         f"TO '{tmp_path}/BareSoil_TOPCLI_2019_Part01.parquet' (FORMAT PARQUET)"
     )
     con.close()
-    with patch.dict("os.environ", {"DUCKDB_DATA_DIR": str(tmp_path)}):
-        with pytest.raises(ProcessorExecuteError, match=r"\[195\]") as excinfo:
-            proc._load_features_from_duckdb([416], [195])
+    with (
+        patch.dict("os.environ", {"DUCKDB_DATA_DIR": str(tmp_path)}),
+        pytest.raises(ProcessorExecuteError, match=r"\[195\]") as excinfo,
+    ):
+        proc._load_features_from_duckdb([416], [195])
 
     assert "416" not in str(excinfo.value)
 
@@ -513,18 +530,22 @@ class TestSOMPredictSoilLocationInput:
             {"gid": 7, "has_gee_data": False, "dist_m": 0.0},
             {"gid": 13, "has_gee_data": True, "dist_m": 15.0},
         ]
-        with patch(
-            "processes.som_predict_soil.match_som_fields", return_value=matches
-        ) as mock_match, patch.object(
-            proc, "_resolve_fields", return_value={12: (416, None)}
-        ) as mock_resolve, patch.object(
-            proc, "_load_features_from_duckdb", return_value=_minimal_feature_df()
-        ), patch.object(
-            proc._model_store, "get_or_train", return_value=bundle
-        ), patch.object(
-            proc._model_store,
-            "predict",
-            return_value=_minimal_preds_df().to_dict(orient="records"),
+        with (
+            patch(
+                "processes.som_predict_soil.match_som_fields", return_value=matches
+            ) as mock_match,
+            patch.object(
+                proc, "_resolve_fields", return_value={12: (416, None)}
+            ) as mock_resolve,
+            patch.object(
+                proc, "_load_features_from_duckdb", return_value=_minimal_feature_df()
+            ),
+            patch.object(proc._model_store, "get_or_train", return_value=bundle),
+            patch.object(
+                proc._model_store,
+                "predict",
+                return_value=_minimal_preds_df().to_dict(orient="records"),
+            ),
         ):
             mime, _result = proc.execute(
                 {
@@ -543,37 +564,41 @@ class TestSOMPredictSoilLocationInput:
     def test_location_without_gee_field_raises(self):
         proc = _make_processor()
         matches = [{"gid": 7, "has_gee_data": False, "dist_m": 0.0}]
-        with patch(
-            "processes.som_predict_soil.match_som_fields", return_value=matches
-        ), patch.object(proc, "_resolve_fields") as mock_resolve:
-            with pytest.raises(
+        with (
+            patch("processes.som_predict_soil.match_som_fields", return_value=matches),
+            patch.object(proc, "_resolve_fields") as mock_resolve,
+            pytest.raises(
                 ProcessorExecuteError, match="No SOM field with GEE training data"
-            ):
-                proc.execute({"location_type": "point", "point": [-72.0, 45.0]})
+            ),
+        ):
+            proc.execute({"location_type": "point", "point": [-72.0, 45.0]})
 
         mock_resolve.assert_not_called()
 
     def test_location_without_gee_field_is_french_by_default(self):
         proc = _make_processor()
-        with agri_i18n.use_locale("fr"), patch(
-            "processes.som_predict_soil.match_som_fields", return_value=[]
+        with (
+            agri_i18n.use_locale("fr"),
+            patch("processes.som_predict_soil.match_som_fields", return_value=[]),
+            pytest.raises(ProcessorExecuteError) as excinfo,
         ):
-            with pytest.raises(ProcessorExecuteError) as excinfo:
-                proc.execute({"location_type": "point", "point": [-72.0, 45.0]})
+            proc.execute({"location_type": "point", "point": [-72.0, 45.0]})
 
         assert "No SOM field" not in str(excinfo.value)
 
     def test_field_ids_and_location_together_raise(self):
         proc = _make_processor()
-        with patch("processes.som_predict_soil.match_som_fields") as mock_match:
-            with pytest.raises(ProcessorExecuteError, match="not both"):
-                proc.execute(
-                    {
-                        "field_ids": [195],
-                        "location_type": "point",
-                        "point": [-72.0, 45.0],
-                    }
-                )
+        with (
+            patch("processes.som_predict_soil.match_som_fields") as mock_match,
+            pytest.raises(ProcessorExecuteError, match="not both"),
+        ):
+            proc.execute(
+                {
+                    "field_ids": [195],
+                    "location_type": "point",
+                    "point": [-72.0, 45.0],
+                }
+            )
 
         mock_match.assert_not_called()
 
@@ -584,13 +609,14 @@ class TestSOMPredictSoilLocationInput:
 
     def test_field_ids_do_not_query_the_location(self):
         proc = _make_processor()
-        with patch(
-            "processes.som_predict_soil.match_som_fields"
-        ) as mock_match, patch.object(
-            proc, "_resolve_fields", side_effect=ProcessorExecuteError("stop")
-        ) as mock_resolve:
-            with pytest.raises(ProcessorExecuteError, match="stop"):
-                proc.execute({"field_ids": [195]})
+        with (
+            patch("processes.som_predict_soil.match_som_fields") as mock_match,
+            patch.object(
+                proc, "_resolve_fields", side_effect=ProcessorExecuteError("stop")
+            ) as mock_resolve,
+            pytest.raises(ProcessorExecuteError, match="stop"),
+        ):
+            proc.execute({"field_ids": [195]})
 
         mock_match.assert_not_called()
         mock_resolve.assert_called_once_with([195])

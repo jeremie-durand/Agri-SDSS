@@ -13,7 +13,7 @@ import logging
 import os
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Protocol, Tuple, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 import numpy as np
 import pandas as pd
@@ -50,13 +50,13 @@ class WeatherSource(Protocol):
 
     def fetch(
         self,
-        bbox: Tuple[float, float, float, float],
-        variables: List[str],
+        bbox: tuple[float, float, float, float],
+        variables: list[str],
         start_date: str,
         end_date: str,
         aggregation: str,
         dataset: str,
-        polygon_geojson: Optional[Dict[str, Any]] = None,
+        polygon_geojson: dict[str, Any] | None = None,
     ) -> WeatherTimeseriesFeature:
         """Fetch weather timeseries for a spatial extent and time range.
 
@@ -89,8 +89,8 @@ _cache: TTLCache[WeatherTimeseriesFeature] = TTLCache(
 
 
 def _make_cache_key(
-    bbox: Tuple[float, float, float, float],
-    variables: Tuple[str, ...],
+    bbox: tuple[float, float, float, float],
+    variables: tuple[str, ...],
     start_date: str,
     end_date: str,
     aggregation: str,
@@ -107,8 +107,8 @@ def _make_cache_key(
 
 
 def _load_dataset_registry(
-    config_path: Optional[str] = None,
-) -> Dict[str, Any]:
+    config_path: str | None = None,
+) -> dict[str, Any]:
     """Load the weather_datasets.yaml dataset registry.
 
     Args:
@@ -136,11 +136,9 @@ def _load_dataset_registry(
             )
         ) from exc
     except yaml.YAMLError as exc:
-        logger.error(
-            "Failed to parse weather dataset registry at %s: %s",
+        logger.exception(
+            "Failed to parse weather dataset registry at %s",
             registry_path,
-            exc,
-            exc_info=True,
         )
         raise ProcessorExecuteError(
             _(
@@ -166,7 +164,7 @@ def _load_dataset_registry(
 # ---------------------------------------------------------------------------
 
 
-def _apply_rolling_dates(registry: Dict[str, Any]) -> Dict[str, Any]:
+def _apply_rolling_dates(registry: dict[str, Any]) -> dict[str, Any]:
     """Replace valid_time_range.end for rolling datasets with today minus lag.
 
     Datasets flagged with ``rolling: true`` receive a dynamically computed end
@@ -205,8 +203,8 @@ class PAVICSBackend:
 
     def __init__(
         self,
-        tds_base_url: Optional[str] = None,
-        registry: Optional[Dict[str, Any]] = None,
+        tds_base_url: str | None = None,
+        registry: dict[str, Any] | None = None,
     ) -> None:
         """Initialise the PAVICS backend.
 
@@ -222,7 +220,7 @@ class PAVICSBackend:
             else os.getenv("WEATHER_PAVICS_TDS_BASE_URL", self.DEFAULT_TDS_BASE_URL)
         )
         self._tds_base_url: str = url.rstrip("/")
-        self._registry: Dict[str, Any] = _apply_rolling_dates(
+        self._registry: dict[str, Any] = _apply_rolling_dates(
             registry if registry is not None else _load_dataset_registry()
         )
 
@@ -232,13 +230,13 @@ class PAVICSBackend:
 
     def fetch(
         self,
-        bbox: Tuple[float, float, float, float],
-        variables: List[str],
+        bbox: tuple[float, float, float, float],
+        variables: list[str],
         start_date: str,
         end_date: str,
         aggregation: str,
         dataset: str,
-        polygon_geojson: Optional[Dict[str, Any]] = None,
+        polygon_geojson: dict[str, Any] | None = None,
     ) -> WeatherTimeseriesFeature:
         """Fetch timeseries; returns cached result if already cached.
 
@@ -261,7 +259,7 @@ class PAVICSBackend:
         cache_key: str = _make_cache_key(
             bbox, tuple(variables), start_date, end_date, aggregation, dataset
         )
-        cached: Optional[WeatherTimeseriesFeature] = _cache.get(cache_key)
+        cached: WeatherTimeseriesFeature | None = _cache.get(cache_key)
         if cached is not None:
             logger.debug("Cache hit for key %s…", cache_key[:12])
             return cached
@@ -282,7 +280,7 @@ class PAVICSBackend:
     # Internal helpers
     # ------------------------------------------------------------------
 
-    def _get_dataset_config(self, dataset: str) -> Dict[str, Any]:
+    def _get_dataset_config(self, dataset: str) -> dict[str, Any]:
         """Return registry entry for dataset.
 
         Raises:
@@ -298,7 +296,7 @@ class PAVICSBackend:
             )
         return config
 
-    def _build_opendap_url(self, dataset_config: Dict[str, Any]) -> str:
+    def _build_opendap_url(self, dataset_config: dict[str, Any]) -> str:
         """Construct the full OPeNDAP URL from base URL and dataset path."""
         return (
             f"{self._tds_base_url}/{self.OPENDAP_PREFIX}/"
@@ -306,8 +304,8 @@ class PAVICSBackend:
         )
 
     def _resolve_variable_names(
-        self, variables: List[str], dataset_config: Dict[str, Any]
-    ) -> Dict[str, str]:
+        self, variables: list[str], dataset_config: dict[str, Any]
+    ) -> dict[str, str]:
         """Map canonical variable names to dataset-specific NetCDF names.
 
         Args:
@@ -320,8 +318,8 @@ class PAVICSBackend:
         Raises:
             ProcessorExecuteError: If a variable is not defined for this dataset.
         """
-        var_registry: Dict[str, Any] = dataset_config.get("variables", {})
-        mapping: Dict[str, str] = {}
+        var_registry: dict[str, Any] = dataset_config.get("variables", {})
+        mapping: dict[str, str] = {}
         for var in variables:
             if var not in var_registry:
                 available = sorted(var_registry.keys())
@@ -338,7 +336,7 @@ class PAVICSBackend:
             mapping[var] = var_registry[var]["netcdf_name"]
         return mapping
 
-    def _open_dataset(self, opendap_url: str, netcdf_vars: List[str]) -> xr.Dataset:
+    def _open_dataset(self, opendap_url: str, netcdf_vars: list[str]) -> xr.Dataset:
         """Open remote OPeNDAP dataset lazily with pydap engine.
 
         Args:
@@ -360,11 +358,9 @@ class PAVICSBackend:
             store = pydap_open_url(opendap_url, session=session, user_charset="utf-8")
             ds = xr.open_dataset(xr.backends.PydapDataStore(store))
         except UnicodeDecodeError as exc:
-            logger.error(
-                "Encoding error reading OPeNDAP metadata from %s: %s",
+            logger.exception(
+                "Encoding error reading OPeNDAP metadata from %s",
                 opendap_url,
-                exc,
-                exc_info=True,
             )
             raise ProcessorExecuteError(
                 _(
@@ -373,11 +369,9 @@ class PAVICSBackend:
                 ).format(url=opendap_url)
             ) from exc
         except OSError as exc:
-            logger.error(
-                "Failed to open OPeNDAP dataset at %s: %s",
+            logger.exception(
+                "Failed to open OPeNDAP dataset at %s",
                 opendap_url,
-                exc,
-                exc_info=True,
             )
             raise ProcessorExecuteError(
                 _(
@@ -386,11 +380,9 @@ class PAVICSBackend:
                 ).format(url=opendap_url)
             ) from exc
         except Exception as exc:
-            logger.error(
-                "Unexpected error opening OPeNDAP dataset %s: %s",
+            logger.exception(
+                "Unexpected error opening OPeNDAP dataset %s",
                 opendap_url,
-                exc,
-                exc_info=True,
             )
             raise ProcessorExecuteError(
                 _("An unexpected error occurred while opening the dataset.")
@@ -410,7 +402,7 @@ class PAVICSBackend:
     def _subset_spatial_rotated(
         self,
         ds: xr.Dataset,
-        bbox: Tuple[float, float, float, float],
+        bbox: tuple[float, float, float, float],
         lat_2d: str,
         lon_2d: str,
         rlat_dim: str,
@@ -467,8 +459,8 @@ class PAVICSBackend:
     def _subset_spatial(
         self,
         ds: xr.Dataset,
-        bbox: Tuple[float, float, float, float],
-        polygon_geojson: Optional[Dict[str, Any]],
+        bbox: tuple[float, float, float, float],
+        polygon_geojson: dict[str, Any] | None,
         lat_dim: str,
         lon_dim: str,
     ) -> xr.Dataset:
@@ -532,7 +524,7 @@ class PAVICSBackend:
                     .rio.clip([polygon_geojson], crs="EPSG:4326", drop=True)
                 )
             except Exception as exc:
-                logger.error("Polygon spatial clip failed: %s", exc, exc_info=True)
+                logger.exception("Polygon spatial clip failed")
                 raise ProcessorExecuteError(
                     _(
                         "The polygon spatial clip failed. Check that the polygon "
@@ -586,7 +578,7 @@ class PAVICSBackend:
         return ds
 
     def _build_geometry(
-        self, bbox: Tuple[float, float, float, float]
+        self, bbox: tuple[float, float, float, float]
     ) -> GeoJSONGeometry:
         """Construct a GeoJSON Polygon geometry from a bounding box.
 
@@ -617,10 +609,10 @@ class PAVICSBackend:
     def _build_result(
         self,
         ds: xr.Dataset,
-        variables: List[str],
-        canonical_to_netcdf: Dict[str, str],
-        dataset_config: Dict[str, Any],
-        bbox: Tuple[float, float, float, float],
+        variables: list[str],
+        canonical_to_netcdf: dict[str, str],
+        dataset_config: dict[str, Any],
+        bbox: tuple[float, float, float, float],
         aggregation: str,
         dataset: str,
         start_date: str,
@@ -642,15 +634,15 @@ class PAVICSBackend:
         Returns:
             WeatherTimeseriesFeature (valid GeoJSON Feature).
         """
-        time_values: List[str] = (
+        time_values: list[str] = (
             pd.DatetimeIndex(ds["time"].values).strftime("%Y-%m-%d").tolist()
         )
 
-        var_registry: Dict[str, Any] = dataset_config.get("variables", {})
+        var_registry: dict[str, Any] = dataset_config.get("variables", {})
         var_values, units = apply_variable_conversions(
             ds, canonical_to_netcdf, var_registry
         )
-        data: Dict[str, Any] = {"time": time_values, **var_values}
+        data: dict[str, Any] = {"time": time_values, **var_values}
 
         geometry = self._build_geometry(bbox)
         properties = WeatherTimeseriesProperties(
@@ -666,13 +658,13 @@ class PAVICSBackend:
 
     def _fetch_uncached(
         self,
-        bbox: Tuple[float, float, float, float],
-        variables: List[str],
+        bbox: tuple[float, float, float, float],
+        variables: list[str],
         start_date: str,
         end_date: str,
         aggregation: str,
         dataset: str,
-        polygon_geojson: Optional[Dict[str, Any]],
+        polygon_geojson: dict[str, Any] | None,
     ) -> WeatherTimeseriesFeature:
         """Full fetch pipeline (cache miss path).
 

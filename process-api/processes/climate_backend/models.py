@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import date
 from enum import Enum
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -82,11 +82,11 @@ class ClimateTimeseriesInput(LocationValidatorMixin):
     """Validated input for the climate-timeseries process (CMIP6 projections)."""
 
     location_type: LocationType = Field(...)
-    farm_id: Optional[str] = Field(default=None)
-    point: Optional[List[float]] = Field(default=None, min_length=2, max_length=2)
-    bbox: Optional[List[float]] = Field(default=None, min_length=4, max_length=4)
-    polygon: Optional[Dict[str, Any]] = Field(default=None)
-    variables: List[Literal["tasmin", "tasmax", "pr"]] = Field(min_length=1)
+    farm_id: str | None = Field(default=None)
+    point: list[float] | None = Field(default=None, min_length=2, max_length=2)
+    bbox: list[float] | None = Field(default=None, min_length=4, max_length=4)
+    polygon: dict[str, Any] | None = Field(default=None)
+    variables: list[Literal["tasmin", "tasmax", "pr"]] = Field(min_length=1)
     start_date: str = Field(...)
     end_date: str = Field(...)
     aggregation: Literal["daily", "monthly"] = Field(default="daily")
@@ -96,7 +96,7 @@ class ClimateTimeseriesInput(LocationValidatorMixin):
 
     @field_validator("variables")
     @classmethod
-    def deduplicate_variables(cls, v: List[str]) -> List[str]:
+    def deduplicate_variables(cls, v: list[str]) -> list[str]:
         """Remove duplicate variables while preserving order."""
         return list(dict.fromkeys(v))
 
@@ -115,7 +115,7 @@ class ClimateTimeseriesInput(LocationValidatorMixin):
         return v
 
     @model_validator(mode="after")
-    def check_date_order(self) -> "ClimateTimeseriesInput":
+    def check_date_order(self) -> ClimateTimeseriesInput:
         """Ensure start_date <= end_date."""
         start = date.fromisoformat(self.start_date)
         end = date.fromisoformat(self.end_date)
@@ -147,11 +147,11 @@ class ClimateTimeseriesProperties(BaseModel):
     dataset: str
     scenario: str
     model: str
-    variables: List[str]
+    variables: list[str]
     aggregation: str
-    temporal_extent: List[str] = Field(min_length=2, max_length=2)
-    data: Dict[str, List[Any]]
-    units: Dict[str, str]
+    temporal_extent: list[str] = Field(min_length=2, max_length=2)
+    data: dict[str, list[Any]]
+    units: dict[str, str]
 
 
 class ClimateTimeseriesFeature(BaseModel):
@@ -161,7 +161,7 @@ class ClimateTimeseriesFeature(BaseModel):
     geometry: GeoJSONGeometry
     properties: ClimateTimeseriesProperties
 
-    def to_geojson(self) -> Dict[str, Any]:
+    def to_geojson(self) -> dict[str, Any]:
         """Serialise to a plain dict suitable for JSON encoding."""
         return self.model_dump()
 
@@ -175,10 +175,10 @@ class ClimateIndicatorsInput(LocationValidatorMixin):
     """Validated input for the climate-indicators process."""
 
     location_type: LocationType = Field(...)
-    farm_id: Optional[str] = Field(default=None)
-    point: Optional[List[float]] = Field(default=None, min_length=2, max_length=2)
-    bbox: Optional[List[float]] = Field(default=None, min_length=4, max_length=4)
-    polygon: Optional[Dict[str, Any]] = Field(default=None)
+    farm_id: str | None = Field(default=None)
+    point: list[float] | None = Field(default=None, min_length=2, max_length=2)
+    bbox: list[float] | None = Field(default=None, min_length=4, max_length=4)
+    polygon: dict[str, Any] | None = Field(default=None)
     indicator: Indicator = Field(...)
     start_date: str = Field(...)
     end_date: str = Field(...)
@@ -186,8 +186,8 @@ class ClimateIndicatorsInput(LocationValidatorMixin):
         default=Dataset.ERA5_LAND,
         description="Defaults to era5_land; set to cmip6_espo_g6_r2 with scenario + model for CMIP6 projections.",
     )
-    scenario: Optional[Literal["ssp245", "ssp370", "ssp585"]] = Field(default=None)
-    model: Optional[CMIPModel] = Field(default=None)
+    scenario: Literal["ssp245", "ssp370", "ssp585"] | None = Field(default=None)
+    model: CMIPModel | None = Field(default=None)
     base_temp: float = Field(
         default=5.0,
         ge=0.0,
@@ -216,7 +216,7 @@ class ClimateIndicatorsInput(LocationValidatorMixin):
         return v
 
     @model_validator(mode="after")
-    def check_date_order(self) -> "ClimateIndicatorsInput":
+    def check_date_order(self) -> ClimateIndicatorsInput:
         """Ensure start_date <= end_date."""
         start = date.fromisoformat(self.start_date)
         end = date.fromisoformat(self.end_date)
@@ -229,7 +229,7 @@ class ClimateIndicatorsInput(LocationValidatorMixin):
         return self
 
     @model_validator(mode="after")
-    def check_cmip6_fields(self) -> "ClimateIndicatorsInput":
+    def check_cmip6_fields(self) -> ClimateIndicatorsInput:
         """Require scenario + model when dataset is a CMIP6 dataset."""
         if self.dataset == Dataset.CMIP6_ESPO_G6_R2:
             if self.scenario is None:
@@ -250,11 +250,11 @@ class ClimateIndicatorsProperties(BaseModel):
     provider: str
     dataset: str
     indicator: Indicator
-    base_temp: Optional[float] = None
-    threshold: Optional[float] = None
-    temporal_extent: List[str] = Field(min_length=2, max_length=2)
-    result: Dict[str, Any]
-    units: Dict[str, str]
+    base_temp: float | None = None
+    threshold: float | None = None
+    temporal_extent: list[str] = Field(min_length=2, max_length=2)
+    result: dict[str, Any]
+    units: dict[str, str]
 
 
 class ClimateIndicatorsFeature(BaseModel):
@@ -264,6 +264,6 @@ class ClimateIndicatorsFeature(BaseModel):
     geometry: GeoJSONGeometry
     properties: ClimateIndicatorsProperties
 
-    def to_geojson(self) -> Dict[str, Any]:
+    def to_geojson(self) -> dict[str, Any]:
         """Serialise to a plain dict suitable for JSON encoding."""
         return self.model_dump()
