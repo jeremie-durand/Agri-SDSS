@@ -190,7 +190,7 @@ Detail and the full route lists: [docs/EXECUTION_MODEL.md](docs/EXECUTION_MODEL.
   every write to the fixed `.partial` path, and its rename onto the COG,
   inside that lock. The code always leaves lock files in place.
 - Build every public href with `asset_url_utils.py`. `COG_ROUTE` is one of the
-  four `/cog` copies guarded by `test/test_cog_route_consistency.py`, and
+  `/cog` copies guarded by `test/test_cog_route_consistency.py`, and
   `RASTER_API_DATA_DIR` is a [cross-service
   contract](../.claude/rules/python.md#cross-service-contracts).
 - `som-predict-soil` reads `BareSoil_TOPCLI_*.parquet` from `DUCKDB_DATA_DIR`

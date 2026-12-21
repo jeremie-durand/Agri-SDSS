@@ -20,7 +20,8 @@ https://localhost/...`) because the certificate is self-signed.
 
 ### Configuration
 
-The Raster API configuration is managed through environment variables and database connection settings defined in the Dockerfile and docker-compose files.
+The Raster API is configured through environment variables set in the Dockerfile
+and `docker-compose.yml`. It needs no database connection.
 
 ## Available COGs
 
@@ -36,6 +37,34 @@ producers:
 ## API Endpoints
 
 ### Query Overview
+
+#### The `url` parameter
+
+Every route that takes `url` accepts only a `.tif` or `.tiff` file in the COG
+folder (`/data`):
+
+| Form | Example |
+| --- | --- |
+| Container path | `url=/data/corg_fr_siigsol_cog.tif` |
+| File URI | `url=file:///data/corg_fr_siigsol_cog.tif` |
+| Public download URL | `url=<HOST_PROTOCOL>://<HOST_URL>/cog/corg_fr_siigsol_cog.tif` |
+
+The public form is read from the folder, never fetched over the network.
+raster-api answers before TiTiler runs:
+
+- **400** when `url` is in any other form (another scheme or host, a GDAL
+  `/vsi*` path, a path outside the folder, a file that is not a GeoTIFF such
+  as a `*.stac.json` marker), empty, or repeated;
+- **404** when the form is valid but the folder has no such file.
+
+Both answers carry a fixed `detail`, French by default and English with
+`Accept-Language: en`, and `Cache-Control: no-store`.
+
+When an accepted file cannot be opened or read (a corrupt or truncated
+GeoTIFF), the answer is a **500** whose `detail` is one fixed message in the
+same two languages. It names neither the file nor GDAL's reason, which go to
+the server log instead. Any other unexpected server error is also a 500 with
+one fixed message, and its traceback goes to the log.
 
 #### Get COG (Cloud-Optimized GeoTIFFs) metadata
 
@@ -81,8 +110,9 @@ curl -k "https://localhost/raster-api/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.png?
 
 ## Data Storage
 
-PostGIS Integration
-Raster data is stored locally and their metadata is stored in PostGIS tables following STAC compliance.
+raster-api reads the COG files straight from `/data` and keeps no state.
+gis-pipeline writes the `cogs` metadata table, and gis-pipeline and process-api
+publish the STAC items to pgSTAC. raster-api reads neither.
 
 ## COG producers and file layout
 

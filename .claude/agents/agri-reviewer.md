@@ -95,8 +95,8 @@ this summary only points at it.
     and API contracts
 - **Repo contracts**: root `CLAUDE.md` "Architecture" and
   `.claude/rules/python.md` "Cross-service contracts".
-  - the `/cog` route is duplicated in four files; an edit to one copy without the
-    others is drift (`make test-repo-consistency` guards it)
+  - the `/cog` route is duplicated across several files; an edit to one copy
+    without the others is drift (`make test-repo-consistency` guards it)
   - importing another service's Python code (only `agri_i18n` is shared)
   - talking to a sibling over a host port instead of its service name
   - STAC asset hrefs built from container paths instead of

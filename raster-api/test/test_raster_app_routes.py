@@ -12,6 +12,13 @@ from raster_api.main import app
 
 COG_PATHS = {"/cog/info", "/cog/statistics", "/cog/tiles"}
 
+# The url guard checks only the parameter named "url". Any other query
+# parameter whose name looks like a location is one TiTiler only echoes into
+# its response without opening it (checked by hand when it was listed here).
+GUARDED_URL_PARAM = "url"
+LOCATION_NAME_PARTS = ("url", "href", "uri")
+ECHOED_URL_PARAMS = {("/cog/stac", "collection_url"), ("/cog/stac", "asset_href")}
+
 
 @pytest.fixture(scope="module")
 def spec() -> dict[str, Any]:
@@ -58,3 +65,33 @@ def test_openapi_document_builds(client: TestClient) -> None:
     resp = client.get("/api")
     assert resp.status_code == 200
     assert resp.json()["openapi"].startswith("3.")
+
+
+def _url_query_params(spec: dict[str, Any]) -> set[tuple[str, str]]:
+    """Return every ``(path, name)`` query parameter named like a location."""
+    return {
+        (path, param["name"])
+        for path, operations in spec["paths"].items()
+        for operation in operations.values()
+        for param in operation.get("parameters", [])
+        if param.get("in") == "query"
+        and any(part in param["name"].lower() for part in LOCATION_NAME_PARTS)
+    }
+
+
+@pytest.mark.unit
+def test_every_url_parameter_is_guarded_or_echoed(spec: dict[str, Any]) -> None:
+    """A TiTiler bump that adds another URL-bearing parameter fails here."""
+    unchecked = {
+        (path, name)
+        for path, name in _url_query_params(spec)
+        if name != GUARDED_URL_PARAM and (path, name) not in ECHOED_URL_PARAMS
+    }
+    assert not unchecked, f"url parameters the guard does not check: {unchecked}"
+
+
+@pytest.mark.unit
+def test_echoed_url_parameters_still_exist(spec: dict[str, Any]) -> None:
+    """Each echoed-only entry still names a real parameter, so none goes stale."""
+    stale = ECHOED_URL_PARAMS - _url_query_params(spec)
+    assert not stale, f"stale echoed-only entries: {sorted(stale)}"
