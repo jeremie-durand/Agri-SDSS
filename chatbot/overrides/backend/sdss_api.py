@@ -148,7 +148,7 @@ async def _build_process_catalog() -> tuple[str, InputTypes]:
     """
     try:
         processes = await list_pygeoapi_processes()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - catalog down must not break the chat
         logger.warning("Could not fetch process list: %s", exc)
         return "(process catalog unavailable)", {}
 
@@ -173,7 +173,8 @@ async def _build_process_catalog() -> tuple[str, InputTypes]:
                     req_flag = " [required]" if required else " [optional]"
                     lines.append(f"    - {name} ({typ}){req_flag}: {desc}")
             input_types[pid] = types
-        except Exception as exc:
+        # One bad schema must not drop the others.
+        except Exception as exc:  # noqa: BLE001
             logger.warning("Could not fetch schema for %s: %s", pid, exc)
     return "\n".join(lines), input_types
 
@@ -297,7 +298,8 @@ async def _run_tool_call(tc: _ToolCall, input_types: InputTypes) -> dict[str, st
                 )
             logger.info("Tool %s called with args: %s", fn_name, args)
             result = await fn(**args)
-        except Exception as exc:
+        # Tool errors go back to the model as text.
+        except Exception as exc:  # noqa: BLE001
             logger.warning("Tool %s failed with args %s: %s", fn_name, raw_args, exc)
             result = {"error": str(exc)}
     return {"role": "tool", "tool_call_id": tool_call_id, "content": json.dumps(result)}
