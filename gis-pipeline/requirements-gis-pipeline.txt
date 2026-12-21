@@ -27,7 +27,7 @@ pygeoif==1.5.1
 pystac-core==1.16.1
 python-dateutil==4.0.0
 pytz==2026.6
-PyYAML==6.0.4
+PyYAML==6.0.5
 rasterio==1.5.2
 requests==2.33.1
 shapely==2.2.0
