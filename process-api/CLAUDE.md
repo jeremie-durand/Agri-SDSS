@@ -73,7 +73,8 @@ runtime code.
 ## Execution Model
 
 - Before editing `processes/jobs/`, `worker.py`, `wsgi.py`,
-  `response_format.py` or `scripts/start.sh`, read the rules in
+  `response_format.py`, `scripts/start.sh`, or the `server:` block or a
+  `${VAR}` in `config/pygeoapi-config.yaml`, read the rules in
   [docs/EXECUTION_MODEL.md](docs/EXECUTION_MODEL.md#rules).
 - gunicorn runs **one sync worker** with a 600 s timeout, so a long *sync*
   execution blocks every other request; callers of the long processes should
