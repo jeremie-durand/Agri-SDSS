@@ -90,7 +90,7 @@ def main() -> None:
     print(f"Materializing {parquet_path} -> {new_path} ...", flush=True)
     try:
         row_count = materialize_collection(parquet_path, new_path)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - CLI: reports and exits 1
         print(f"ERROR: Failed to materialize {args.collection}: {e}", file=sys.stderr)
         sys.exit(1)
     print(f"Materialized {row_count:,} rows and built the RTree index.", flush=True)
