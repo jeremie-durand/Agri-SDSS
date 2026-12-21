@@ -78,42 +78,18 @@ Nothing is bind-mounted: every change to `overrides/`, `test/` or
 `agri_i18n` needs a rebuild. CI builds with `INCLUDE_OLLAMA=stub` to skip the
 Ollama bundle.
 
-## Structure
+## Layout Notes
 
-```text
-Dockerfile.chatbot-backend   i18n catalogs → Ollama (full|stub) → clone → runtime → test
-Dockerfile.chatbot-frontend  clone → npm build with overrides/frontend → nginx
-overrides/backend/           Copied to /app (upstream container-app/ root)
-  entrypoint.sh              Starts Ollama only if LLM_BASE_URL is :11434; runs uvicorn
-  sdss_main.py               uvicorn target (sdss_main:app) — wraps upstream app
-  sdss_api.py                POST /sdss/query: OpenAI-compatible tool-calling loop
-  public_collections.py      Public collection prefixes + gate on upstream's feature lookup
-  tools_registry.py          process-api tool functions + unimplemented stubs
-  sitecustomize.py           Import-time patch of upstream render configs
-  tools/                     Pure helpers (region bbox, land-use, SOM wrapper)
-overrides/frontend/nginx.conf  Replaces upstream nginx.conf
-test/                        Copied to /app/chatbot/test in the test image
-constraints-chatbot.txt      opentelemetry 1.45.3 pins against the fastapi telemetry
-                             TypeError on 1.46; drop it in the CHATBOT_VERSION bump
-                             whose upstream tag pins it itself
-```
+- `overrides/backend/` is copied to `/app`, upstream's `container-app/` root,
+  and `test/` to `/app/chatbot/test` in the test image.
+- `constraints-chatbot.txt` pins opentelemetry 1.45.3 against the fastapi
+  telemetry TypeError on 1.46; drop it in the `CHATBOT_VERSION` bump whose
+  upstream tag pins it itself.
 
 ## Backend Behaviour
 
-- `/sdss/query` bypasses upstream's router agent entirely. It pre-fetches the
-  process-api catalog and schemas into the system prompt, then runs up to 6
-  tool-calling rounds against `LLM_BASE_URL` with the `openai` client — whatever
-  `LLM_PROVIDER` says, the endpoint must be OpenAI-compatible.
-- Tool calls that Llama/Ollama returns as JSON text are recovered by
-  `_extract_text_tool_call()`; keep that fallback when changing the loop.
-- Small models also send `array`/`object` process inputs as strings
-  (`"products": "['dtm']"`). `_coerce_process_inputs()` decodes them with the
-  schema types the catalog pass collects, and leaves every other value as
-  sent; keep it on `execute_pygeoapi_process` calls when changing the loop.
-- `_TOOL_DEFS` and `_TOOL_FNS` in `sdss_api.py` are what the LLM sees. Adding a
-  tool means a function in `tools_registry.py` **and** entries in both. A
-  tool's docstring is its description to the LLM (`inspect.getdoc`), so keep
-  it written for the model.
+- Before editing `sdss_api.py` or `tools_registry.py`, read
+  [the backend rules](docs/ARCHITECTURE.md#backend-rules).
 - Tool results go to the external LLM, so `CHATBOT_PROCESSES` in
   `tools_registry.py` lists the processes the model may see, describe and run.
   `som-predict-soil` and `som-field-match` stay off it because they return
@@ -129,8 +105,6 @@ constraints-chatbot.txt      opentelemetry 1.45.3 pins against the fastapi telem
   the list in `frontend/home/html/js/chatbot-bridge.js`;
   `make test-repo-consistency` checks it
   (`test_public_prefixes_consistency.py`, skipped inside the chatbot image).
-- The `tools/` helpers and the four `NotImplementedError` stubs in
-  `tools_registry.py` are not wired into any tool yet; treat them as dormant.
 - Every server-side call to process-api forwards the request locale via
   `_locale_headers()`; new internal calls must do the same.
 
