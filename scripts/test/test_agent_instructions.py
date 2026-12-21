@@ -1,10 +1,11 @@
-"""Guards the agent-instruction files: guide list, anchor links, rule frontmatter.
+"""Guards the agent-instruction files: guide list and size, anchors, rule frontmatter.
 
 The guides are the root ``CLAUDE.md`` and every ``CLAUDE.md`` linked from its
 service table. Rules moved out of a guide live in service docs behind an
 anchor link, so a renamed heading silently cuts a rule off from the guide that
-points to it. A ``.claude/rules/`` file without valid ``paths`` frontmatter is
-never loaded.
+points to it. Every guide loads into each session that touches its service,
+so it stays within ``MAX_GUIDE_LINES`` and ``MAX_GUIDE_BYTES``. A
+``.claude/rules/`` file without valid ``paths`` frontmatter is never loaded.
 
 Run via ``make test-repo-consistency``, which bind-mounts the repo at
 ``/repo``. No image ships ``git``, so the files are found by walking the tree.
@@ -23,6 +24,8 @@ import yaml
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent.parent
 ROOT_GUIDE: Path = REPO_ROOT / "CLAUDE.md"
 RULES_DIR: Path = REPO_ROOT / ".claude" / "rules"
+MAX_GUIDE_LINES = 200
+MAX_GUIDE_BYTES = 16_384
 
 # Local-only trees: payloads, planning files and scratch that quote headings
 # about to change. Walking them fails a local run that CI, without them, passes.
@@ -193,6 +196,18 @@ def broken_links(source: Path, text: str, root: Path = REPO_ROOT) -> list[str]:
     return problems
 
 
+def guide_size_problem(guide: Path, root: Path = REPO_ROOT) -> str | None:
+    """Return why a guide is over the line or byte limit, or ``None``."""
+    data = guide.read_bytes()
+    lines = len(data.splitlines())
+    if lines <= MAX_GUIDE_LINES and len(data) <= MAX_GUIDE_BYTES:
+        return None
+    return (
+        f"{guide.relative_to(root)}: {lines} lines and {len(data)} bytes, "
+        f"over the {MAX_GUIDE_LINES}-line or {MAX_GUIDE_BYTES}-byte limit"
+    )
+
+
 def rule_frontmatter_problem(name: str, text: str) -> str | None:
     """Return why a rule file's ``paths`` frontmatter is invalid, or ``None``."""
     match = _FRONTMATTER.match(text)
@@ -328,6 +343,42 @@ def test_rule_frontmatter_problem(text: str, valid: bool) -> None:
     assert (problem is None) is valid
     if not valid:
         assert problem.startswith("r.md: ")
+
+
+@pytest.mark.parametrize(
+    ("content", "too_big"),
+    [
+        ("line\n" * MAX_GUIDE_LINES, False),
+        ("line\n" * (MAX_GUIDE_LINES + 1), True),
+        ("x" * MAX_GUIDE_BYTES, False),
+        ("x" * (MAX_GUIDE_BYTES + 1), True),
+    ],
+)
+def test_guide_size_problem(tmp_path: Path, content: str, too_big: bool) -> None:
+    guide = tmp_path / "svc" / "CLAUDE.md"
+    guide.parent.mkdir()
+    guide.write_text(content)
+    problem = guide_size_problem(guide, root=tmp_path)
+    assert (problem is not None) is too_big
+    if too_big:
+        assert problem.startswith("svc/CLAUDE.md: ")
+
+
+def test_guide_size_problem_names_the_line_count(tmp_path: Path) -> None:
+    guide = tmp_path / "CLAUDE.md"
+    guide.write_text("line\n" * 201)
+    assert guide_size_problem(guide, root=tmp_path) == (
+        "CLAUDE.md: 201 lines and 1005 bytes, over the 200-line or 16384-byte limit"
+    )
+
+
+def test_guides_fit_the_size_limit() -> None:
+    problems = [
+        problem
+        for guide in guide_paths(ROOT_GUIDE.read_text())
+        if (problem := guide_size_problem(REPO_ROOT / guide))
+    ]
+    assert not problems, "\n".join(problems)
 
 
 def test_every_listed_guide_exists() -> None:

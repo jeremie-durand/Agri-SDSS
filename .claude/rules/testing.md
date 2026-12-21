@@ -64,4 +64,4 @@ services, where a shared import is not allowed:
 - the chatbot public collection prefixes (backend vs `chatbot-bridge.js`);
 - the chatbot-backend internal URLs (compose services and exposed ports);
 - the `materialize.py` copies (vector-api vs gis-pipeline);
-- the agent-instruction links and rule frontmatter.
+- the agent-instruction size limit, links and rule frontmatter.
