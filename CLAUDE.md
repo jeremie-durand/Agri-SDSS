@@ -92,7 +92,8 @@ make release-notes FROM=v2.1.2 TO=v2.2.0  # docs/CONTRIBUTING.md#release-notes
 make smoke-entrypoints            # Every service entrypoint still imports
 make smoke-stac-browser           # Probe /stac/, its config and bundle
 make smoke-browser-pages          # One CORS header, prefixed links, CSP, 403 on stac-api writes
-make smoke-catalogs               # Every collection and process via home (ALL=1: all Parquet)
+make smoke-catalogs               # Every collection and process via home (ALL=1: all Parquet),
+                                  # and check STAC asset hrefs are on HOST_PROTOCOL://HOST_URL
 
 # home has no published port — reach it from inside the Docker network
 docker run --rm --network eoapi-network curlimages/curl:latest -sI http://home:8080/
