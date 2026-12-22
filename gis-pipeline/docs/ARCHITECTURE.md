@@ -33,7 +33,7 @@ The **gis-pipeline** is a geospatial data processing system designed to automate
 - **STAC Compliance**: Generates STAC Collections and Items for raster data with complete metadata
 - **CSV Intelligence**: Distinguishes spatial vs. non-spatial CSV files with automatic routing
 - **Metadata Enrichment**: Extracts and normalizes metadata from multiple sources
-- **API Integration**: Publishes results to STAC API, PyGeoAPI, Raster API, and Vector API
+- **API Integration**: Publishes raster items to the STAC API and notifies Vector API after each Parquet rebuild; Vector API and Raster API serve its PostGIS tables, Parquet files and COGs
 
 ---
 
@@ -71,6 +71,7 @@ graph TD
 - **core/config.py**: Loads defaults from `config.yaml`, lets env vars override, exposes a `Config` class consumed across modules.
 - **core/logging_setup.py**: Centralized structured logging + helpers like `handle_error` for consistent failures.
 - **core/exceptions.py**: Thin layer for pipeline-specific exceptions.
+- **core/utils.py**: `harmonize_name()` for table and file names, and the run report.
 
 ### Execution Flow (high level)
 
@@ -89,7 +90,7 @@ graph TD
 
 - **modules/io_tools**: `input_data.py` handles discovery of rasters/vectors and robust CSV loading with encoding/geometry detection.
 - **modules/processing**: `geoprocessing.py` runs vector/raster workflows; `processing_stac.py` builds/ingests STAC collections/items.
-- **modules/db**: `pg_utils.py` wraps PostGIS ingestion/indexing via SQLAlchemy; `duckdb_utils.py` manages DuckDB + spatial extension and Parquet export.
+- **modules/db**: `pg_utils.py` wraps PostGIS ingestion/indexing via SQLAlchemy; `duckdb_utils.py` manages DuckDB + spatial extension and Parquet export; `materialize_trigger.py` builds `<table>.duckdb` through `materialize.py` (a copy of vector-api's) and POSTs `/invalidate`.
 - **services/mapping.py**: Enums for supported formats, column aliases, null normalization, and type mappings used across the pipeline.
 
 ## Data Flow
@@ -350,24 +351,30 @@ Column types are in [GeoParquet and DuckDB Files](../../docs/data/postgis_schema
 
 ```text
 test/
+├── core/                   # Config, exceptions, logging, utils
 ├── modules/
-│   ├── db/               # Database utilities tests
-│   ├── io_tools/         # Input/output tests
-│   └── processing/       # Geoprocessing logic tests
-└── conftest.py           # Fixtures and setup
+│   ├── db/                 # PostGIS, DuckDB and materialize tests
+│   ├── io_tools/           # Discovery and CSV loading tests
+│   └── processing/         # Vector, raster, STAC and splitting tests
+├── services/               # mapping.py enums
+├── test_main.py            # main.py entry point
+├── test_orchestration.py   # Vector and raster orchestration, run report
+└── conftest.py             # Sample GeoDataFrames, test raster, logging reset
 ```
 
 ### Testing Approach
 
-1. **Unit Tests**: Individual functions with mocked dependencies
-2. **Integration Tests**: Full pipeline with Docker services
-3. **Fixture-Based**: Shared test data and database setup
+1. **Unit Tests**: individual functions, with `unittest.mock` for PostGIS and
+   HTTP, `responses` for the STAC API, and in-memory frames or `tmp_path`
+   rasters for data. DuckDB runs in-process against temp files.
+2. **Live-database test**: `test/modules/db/test_pg_utils_integration.py` runs
+   `PostGISManager` writes on throwaway `zz_it_*` tables, and skips when
+   PostgreSQL is unreachable.
 
 ### CI/CD Integration
 
-- **pytest** with `--cov` for coverage reporting
-- **Docker Compose** for isolated test environment
-- **conftest.py** manages service setup/teardown
+- `make test-gis-pipeline` runs `pytest gis_pipeline/test/ -v` in the
+  `gis-pipeline` container, built from the `test` target.
 
 ---
 
@@ -424,12 +431,7 @@ Now all variations are automatically normalized during processing.
    - Proposed: Track file checksums/timestamps, skip unchanged files
    - Benefit: Faster re-runs, reduced database churn
 
-3. **Streaming COG Generation**
-   - Current: Load entire raster into memory for COG conversion
-   - Proposed: Use GDAL streaming API for >2GB rasters
-   - Benefit: Handle arbitrarily large rasters without OOM errors
-
-4. **Enhanced Error Recovery**
+3. **Enhanced Error Recovery**
    - Current: A failing file or layer is logged and counted in the run report, and
      the run continues; a raster batch aborts only when every raster fails. Only the
      STAC API client retries (`urllib3.Retry` with backoff on 5xx); PostGIS writes
