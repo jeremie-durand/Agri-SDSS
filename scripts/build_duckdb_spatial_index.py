@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild the persistent, RTree-indexed DuckDB table for one Parquet collection.
+r"""Rebuild the persistent, RTree-indexed DuckDB table for one Parquet collection.
 
 Run this manually after the pipeline regenerates a materialized collection's
 source Parquet file.
@@ -17,9 +17,9 @@ running yet on a fresh install), the notification is skipped with a warning;
 
 Usage (mirrors scripts/build_grhq_water_union.py's invocation pattern):
 
-    docker compose run --rm \\
-      -v "$(pwd)/scripts/build_duckdb_spatial_index.py:/tmp/build_duckdb_spatial_index.py:ro" \\
-      vector-api \\
+    docker compose run --rm \
+      -v "$(pwd)/scripts/build_duckdb_spatial_index.py:/tmp/build_duckdb_spatial_index.py:ro" \
+      vector-api \
       python3 /tmp/build_duckdb_spatial_index.py --collection bdppad_v03_an_2025_s_20260504
 """
 
@@ -52,6 +52,7 @@ def _notify_vector_api(collection_id: str, vector_api_url: str) -> None:
 
 
 def main() -> None:
+    """Rebuild one collection's index file and notify vector-api."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--collection",

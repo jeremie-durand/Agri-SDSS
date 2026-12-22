@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Walk every public API catalog through home nginx and open each listed entry.
+"""Walk every public API catalog through home nginx and open each listed entry.
 
 Each service's CI tests walk their own catalog on fixture data. This script
 walks the real catalogs of a running stack, where bugs that depend on the data
@@ -79,11 +78,11 @@ HEAVY_PARQUET_CHECKS: list[tuple[str, str, str]] = [
 ]
 
 
-class ServiceDown(Exception):
+class ServiceDownError(Exception):
     """An API answered 502/503/504 or dropped the connection: stop walking it."""
 
 
-class CatalogUnreadable(Exception):
+class CatalogUnreadableError(Exception):
     """A collection list answered, but not with a readable page of collections."""
 
 
@@ -101,9 +100,9 @@ def fetch_json(path: str, accept: str = "application/json") -> tuple[int, Any]:
         except urllib.error.HTTPError as exc:
             status, raw = exc.code, exc.read()
     except (OSError, http.client.HTTPException) as exc:
-        raise ServiceDown(f"{path}: no response ({exc!r})") from exc
+        raise ServiceDownError(f"{path}: no response ({exc!r})") from exc
     if status in SERVICE_DOWN_STATUSES:
-        raise ServiceDown(f"{path}: HTTP {status}")
+        raise ServiceDownError(f"{path}: HTTP {status}")
     try:
         return status, json.loads(raw)
     except ValueError:
@@ -134,13 +133,13 @@ def collection_ids(list_path: str) -> Iterator[str]:
     seen: set[str] = set()
     while page:
         if page in seen:
-            raise CatalogUnreadable(
+            raise CatalogUnreadableError(
                 f"{page}: next link loops back to a page already read"
             )
         seen.add(page)
         status, body = fetch_json(page)
         if status != 200 or not isinstance(body, dict):
-            raise CatalogUnreadable(
+            raise CatalogUnreadableError(
                 f"{page}: HTTP {status}, collection list unreadable"
             )
         for collection in body.get("collections", []):
@@ -251,9 +250,9 @@ def walk_collections(name: str, list_path: str, cap: int | None) -> list[str]:
             failures += check_items(list_path, collection_id)
             walked += 1
             last_walked = collection_id
-    except CatalogUnreadable as exc:
+    except CatalogUnreadableError as exc:
         failures.append(f"{name}: {exc}")
-    except ServiceDown as exc:
+    except ServiceDownError as exc:
         failures.append(f"{name}: service down after {last_walked}: {exc}")
     print(f"{name}: {walked} collections walked, {len(failures)} failures")
     return failures
@@ -276,7 +275,7 @@ def check_heavy_parquet() -> list[str]:
                 f"{failure} ({guards})"
                 for failure in check_items(PARQUET_COLLECTIONS, collection_id, query)
             ]
-    except ServiceDown as exc:
+    except ServiceDownError as exc:
         failures.append(f"heavy: service down: {exc}")
     print(f"heavy: {checked} parquet checks run, {len(failures)} failures")
     return failures
@@ -310,7 +309,7 @@ def walk_processes() -> list[str]:
                 failures.append(f"{path}: description id is not {process_id!r}")
             walked += 1
             last_walked = process_id
-    except ServiceDown as exc:
+    except ServiceDownError as exc:
         failures.append(f"processes: service down after {last_walked}: {exc}")
     print(f"processes: {walked} processes walked, {len(failures)} failures")
     return failures
