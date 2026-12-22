@@ -101,20 +101,29 @@ graph TD
    V0[Input vectors<br/>CSV/Shapefile/GeoJSON/etc.] --> V1[discover_geodata]
    V1 --> V2[detect_non_spatial_csv]
 
-   %% Branch: spatial vs non-spatial CSV
-   V2 -->|non-spatial CSV| V_ns[Parquet write]
-   V2 -->|spatial files| V5[validate_vector_data]
+   %% Non-spatial CSV: Parquet only, no PostGIS
+   V2 -->|non-spatial CSV| V_ns[save_df_to_parquet<br/>Parquet, no PostGIS]
+   V2 -->|spatial CSV, other layers| V3{layer}
 
-   %% Spatial path (no explicit GeoDataFrame step)
-   V5 --> V6[rename_gdf_columns]
-   V6 --> V7[handle_null_values]
-   V7 --> V8[reproject]
-   V8 --> V8b[split_large_geometries]
-   V8b --> V9[insert_table_data]
-   V9 --> V10[PostGIS table + spatial index]
-   V9 --> V11[Post in API]
-   V10 --> V12[GeoParquet export]
-   V12 --> V13[trigger_materialize_and_notify<br/>table.duckdb + vector-api invalidate]
+   %% Spatial table
+   V3 -->|geometry column| V5[validate_vector_data]
+   V5 --> V6[harmonize_gdf<br/>renames columns, normalizes null tokens]
+   V6 --> V7[clean_geometries_gdf]
+   V7 --> V8[harmonize_crs_gdf]
+   V8 --> V8b[split_large_geometries_gdf]
+   V8b --> V9[insert_table_data<br/>PostGIS table + spatial index]
+   V9 --> V10[save_gdf_to_geoparquet<br/>GeoParquet export]
+   V10 -->|whole table| V13[trigger_materialize_and_notify<br/>table.duckdb + vector-api invalidate]
+
+   %% Chunked layer: parts staged, then combined
+   V10 -->|chunked layer| V11["parts under .chunks/#lt;table#gt;/"]
+   V11 --> V12[finalize_chunked_geoparquet]
+   V12 --> V13
+
+   %% Layer without a geometry column
+   V3 -->|no geometry column| V4[column rename]
+   V4 --> V4b[insert_table_data]
+   V4b --> V4c[save_df_to_parquet<br/>plain Parquet]
 ```
 
 ### Raster Pipeline
@@ -122,17 +131,20 @@ graph TD
 ```mermaid
 graph TD
     R0[Input rasters<br/>GeoTIFF] --> R1[discover_geodata]
-    R1 --> R2[validate_raster<br/>check CRS, bands, nodata]
-    R2 --> R3[generate_cog<br/>reproject + COG + store locally]
+    R1 --> R2[GeoprocessingRaster<br/>checks CRS and band count, skips invalid]
+    R2 --> R2b[reads bounds and tags metadata]
+    R2b --> R3[process_raster_to_cog]
+    R3 --> R4[_warp_raster<br/>gdalwarp, or gdal_translate if same CRS]
+    R4 --> R5["#lt;name#gt;_cog.tif<br/>in RASTER_COG_PATH"]
 
-    %% Metadata extraction
-    R3 --> R4[extract metadata<br/>aux.xml + datetime + clean]
+    %% Metadata
+    R5 --> R6[prepare_cog_metadata_for_stac<br/>WGS84 bbox, bands, datetime, COG href]
+    R6 --> R7[insert_cog_metadata<br/>PostGIS cogs table]
 
-    %% STAC generation
-    R4 --> R5[build STAC items from COG]
-    R5 --> R6[attach assets & validate]
-    R6 --> R7[build STAC collection]
-    R7 --> R8[STAC API ingestion<br/>POST collection/items]
+    %% STAC publication
+    R7 --> R8[build_stac_items_from_cog]
+    R8 --> R9[build_stac_collection_from_items]
+    R9 --> R10[StacApiClient<br/>post_collection + upsert_items, PUT on 409]
 ```
 
 ### Large Geometry Splitting
