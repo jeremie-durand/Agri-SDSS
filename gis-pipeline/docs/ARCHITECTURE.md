@@ -33,7 +33,7 @@ The **gis-pipeline** is a geospatial data processing system designed to automate
 - **STAC Compliance**: Generates STAC Collections and Items for raster data with complete metadata
 - **CSV Intelligence**: Distinguishes spatial vs. non-spatial CSV files with automatic routing
 - **Metadata Enrichment**: Extracts and normalizes metadata from multiple sources
-- **API Integration**: Publishes results to STAC API, PyGeoAPI, Raster API, and Vector API
+- **API Integration**: Publishes raster items to the STAC API and notifies Vector API after each Parquet rebuild; Vector API and Raster API serve its PostGIS tables, Parquet files and COGs
 
 ---
 
@@ -71,6 +71,7 @@ graph TD
 - **core/config.py**: Loads defaults from `config.yaml`, lets env vars override, exposes a `Config` class consumed across modules.
 - **core/logging_setup.py**: Centralized structured logging + helpers like `handle_error` for consistent failures.
 - **core/exceptions.py**: Thin layer for pipeline-specific exceptions.
+- **core/utils.py**: `harmonize_name()` for table and file names, and the run report.
 
 ### Execution Flow (high level)
 
@@ -89,7 +90,7 @@ graph TD
 
 - **modules/io_tools**: `input_data.py` handles discovery of rasters/vectors and robust CSV loading with encoding/geometry detection.
 - **modules/processing**: `geoprocessing.py` runs vector/raster workflows; `processing_stac.py` builds/ingests STAC collections/items.
-- **modules/db**: `pg_utils.py` wraps PostGIS ingestion/indexing via SQLAlchemy; `duckdb_utils.py` manages DuckDB + spatial extension and Parquet export.
+- **modules/db**: `pg_utils.py` wraps PostGIS ingestion/indexing via SQLAlchemy; `duckdb_utils.py` manages DuckDB + spatial extension and Parquet export; `materialize_trigger.py` builds `<table>.duckdb` through `materialize.py` (a copy of vector-api's) and POSTs `/invalidate`.
 - **services/mapping.py**: Enums for supported formats, column aliases, null normalization, and type mappings used across the pipeline.
 
 ## Data Flow
@@ -101,20 +102,29 @@ graph TD
    V0[Input vectors<br/>CSV/Shapefile/GeoJSON/etc.] --> V1[discover_geodata]
    V1 --> V2[detect_non_spatial_csv]
 
-   %% Branch: spatial vs non-spatial CSV
-   V2 -->|non-spatial CSV| V_ns[Parquet write]
-   V2 -->|spatial files| V5[validate_vector_data]
+   %% Non-spatial CSV: Parquet only, no PostGIS
+   V2 -->|non-spatial CSV| V_ns[save_df_to_parquet<br/>Parquet, no PostGIS]
+   V2 -->|spatial CSV, other layers| V3{layer}
 
-   %% Spatial path (no explicit GeoDataFrame step)
-   V5 --> V6[rename_gdf_columns]
-   V6 --> V7[handle_null_values]
-   V7 --> V8[reproject]
-   V8 --> V8b[split_large_geometries]
-   V8b --> V9[insert_table_data]
-   V9 --> V10[PostGIS table + spatial index]
-   V9 --> V11[Post in API]
-   V10 --> V12[GeoParquet export]
-   V12 --> V13[trigger_materialize_and_notify<br/>table.duckdb + vector-api invalidate]
+   %% Spatial table
+   V3 -->|geometry column| V5[validate_vector_data]
+   V5 --> V6[harmonize_gdf<br/>renames columns, normalizes null tokens]
+   V6 --> V7[clean_geometries_gdf]
+   V7 --> V8[harmonize_crs_gdf]
+   V8 --> V8b[split_large_geometries_gdf]
+   V8b --> V9[insert_table_data<br/>PostGIS table + spatial index]
+   V9 --> V10[save_gdf_to_geoparquet<br/>GeoParquet export]
+   V10 -->|whole table| V13[trigger_materialize_and_notify<br/>table.duckdb + vector-api invalidate]
+
+   %% Chunked layer: parts staged, then combined
+   V10 -->|chunked layer| V11["parts under .chunks/#lt;table#gt;/"]
+   V11 --> V12[finalize_chunked_geoparquet]
+   V12 --> V13
+
+   %% Layer without a geometry column
+   V3 -->|no geometry column| V4[column rename]
+   V4 --> V4b[insert_table_data]
+   V4b --> V4c[save_df_to_parquet<br/>plain Parquet]
 ```
 
 ### Raster Pipeline
@@ -122,17 +132,20 @@ graph TD
 ```mermaid
 graph TD
     R0[Input rasters<br/>GeoTIFF] --> R1[discover_geodata]
-    R1 --> R2[validate_raster<br/>check CRS, bands, nodata]
-    R2 --> R3[generate_cog<br/>reproject + COG + store locally]
+    R1 --> R2[GeoprocessingRaster<br/>checks CRS and band count, skips invalid]
+    R2 --> R2b[reads bounds and tags metadata]
+    R2b --> R3[process_raster_to_cog]
+    R3 --> R4[_warp_raster<br/>gdalwarp, or gdal_translate if same CRS]
+    R4 --> R5["#lt;name#gt;_cog.tif<br/>in RASTER_COG_PATH"]
 
-    %% Metadata extraction
-    R3 --> R4[extract metadata<br/>aux.xml + datetime + clean]
+    %% Metadata
+    R5 --> R6[prepare_cog_metadata_for_stac<br/>WGS84 bbox, bands, datetime, COG href]
+    R6 --> R7[insert_cog_metadata<br/>PostGIS cogs table]
 
-    %% STAC generation
-    R4 --> R5[build STAC items from COG]
-    R5 --> R6[attach assets & validate]
-    R6 --> R7[build STAC collection]
-    R7 --> R8[STAC API ingestion<br/>POST collection/items]
+    %% STAC publication
+    R7 --> R8[build_stac_items_from_cog]
+    R8 --> R9[build_stac_collection_from_items]
+    R9 --> R10[StacApiClient<br/>post_collection + upsert_items, PUT on 409]
 ```
 
 ### Large Geometry Splitting
@@ -338,24 +351,30 @@ Column types are in [GeoParquet and DuckDB Files](../../docs/data/postgis_schema
 
 ```text
 test/
+├── core/                   # Config, exceptions, logging, utils
 ├── modules/
-│   ├── db/               # Database utilities tests
-│   ├── io_tools/         # Input/output tests
-│   └── processing/       # Geoprocessing logic tests
-└── conftest.py           # Fixtures and setup
+│   ├── db/                 # PostGIS, DuckDB and materialize tests
+│   ├── io_tools/           # Discovery and CSV loading tests
+│   └── processing/         # Vector, raster, STAC and splitting tests
+├── services/               # mapping.py enums
+├── test_main.py            # main.py entry point
+├── test_orchestration.py   # Vector and raster orchestration, run report
+└── conftest.py             # Sample GeoDataFrames, test raster, logging reset
 ```
 
 ### Testing Approach
 
-1. **Unit Tests**: Individual functions with mocked dependencies
-2. **Integration Tests**: Full pipeline with Docker services
-3. **Fixture-Based**: Shared test data and database setup
+1. **Unit Tests**: individual functions, with `unittest.mock` for PostGIS and
+   HTTP, `responses` for the STAC API, and in-memory frames or `tmp_path`
+   rasters for data. DuckDB runs in-process against temp files.
+2. **Live-database test**: `test/modules/db/test_pg_utils_integration.py` runs
+   `PostGISManager` writes on throwaway `zz_it_*` tables, and skips when
+   PostgreSQL is unreachable.
 
 ### CI/CD Integration
 
-- **pytest** with `--cov` for coverage reporting
-- **Docker Compose** for isolated test environment
-- **conftest.py** manages service setup/teardown
+- `make test-gis-pipeline` runs `pytest gis_pipeline/test/ -v` in the
+  `gis-pipeline` container, built from the `test` target.
 
 ---
 
@@ -412,12 +431,7 @@ Now all variations are automatically normalized during processing.
    - Proposed: Track file checksums/timestamps, skip unchanged files
    - Benefit: Faster re-runs, reduced database churn
 
-3. **Streaming COG Generation**
-   - Current: Load entire raster into memory for COG conversion
-   - Proposed: Use GDAL streaming API for >2GB rasters
-   - Benefit: Handle arbitrarily large rasters without OOM errors
-
-4. **Enhanced Error Recovery**
+3. **Enhanced Error Recovery**
    - Current: A failing file or layer is logged and counted in the run report, and
      the run continues; a raster batch aborts only when every raster fails. Only the
      STAC API client retries (`urllib3.Retry` with backoff on 5xx); PostGIS writes
