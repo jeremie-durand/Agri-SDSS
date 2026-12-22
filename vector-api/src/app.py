@@ -82,6 +82,7 @@ class MountRootPathMiddleware:
         return f"{proto}://{host}"
 
     async def __call__(self, scope, receive, send) -> None:
+        """Run the sub-app: mount prefix in its scope, proxy prefix in its hrefs."""
         if scope["type"] in ("http", "websocket"):
             scope = {
                 **scope,

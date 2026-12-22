@@ -8,6 +8,7 @@ _pool: asyncpg.Pool | None = None
 
 
 async def get_pool() -> asyncpg.Pool:
+    """Return the shared pool, creating it from the POSTGRES_* settings on first use."""
     global _pool
     if _pool is None:
         _pool = await asyncpg.create_pool(

@@ -204,6 +204,7 @@ def check(requests: list[str], max_mb: int) -> int:
 
 
 def main() -> int:
+    """Measure every heavy request and return the exit code described above."""
     try:
         read_memory()
         return check(HEAVY_REQUESTS, peak_rss_max_mb())
