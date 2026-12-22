@@ -37,6 +37,25 @@ import. Shadowing the whole module would freeze it at one upstream tag; the
 `sed` keeps upstream's file. `sed` exits 0 when its pattern no longer matches,
 so after an upgrade check that the rewritten lines are still present.
 
+## Backend rules
+
+- `/sdss/query` bypasses upstream's router agent entirely. It pre-fetches the
+  process-api catalog and schemas into the system prompt, then runs up to 6
+  tool-calling rounds against `LLM_BASE_URL` with the `openai` client — whatever
+  `LLM_PROVIDER` says, the endpoint must be OpenAI-compatible.
+- Tool calls that Llama/Ollama returns as JSON text are recovered by
+  `_extract_text_tool_call()`; keep that fallback when changing the loop.
+- Small models also send `array`/`object` process inputs as strings
+  (`"products": "['dtm']"`). `_coerce_process_inputs()` decodes them with the
+  schema types the catalog pass collects, and leaves every other value as
+  sent; keep it on `execute_pygeoapi_process` calls when changing the loop.
+- `_TOOL_DEFS` and `_TOOL_FNS` in `sdss_api.py` are what the LLM sees. Adding a
+  tool means a function in `tools_registry.py` **and** entries in both. A
+  tool's docstring is its description to the LLM (`inspect.getdoc`), so keep
+  it written for the model.
+- The `tools/` helpers and the four `NotImplementedError` stubs in
+  `tools_registry.py` are not wired into any tool yet; treat them as dormant.
+
 ## Feature-lookup gate
 
 Upstream's `/api/query` can route a message to `gis_feature_query`, which

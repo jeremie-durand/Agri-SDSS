@@ -56,112 +56,36 @@ docker compose up -d --scale process-worker=2
 ./process-api/scripts/get_openeo_token.sh
 ```
 
-`processes/` and `config/pygeoapi-config.yaml` are baked into the image; only
-`test/` and `config/openeo-config/` are mounted.
-
 ## Structure
 
-```text
-processes/
-  wsgi.py                  gunicorn target: LocaleWSGIMiddleware(DefaultJsonFormatMiddleware(pygeoapi APP))
-  response_format.py       JSON by default on process and job routes; HTML pages link them as HTML
-  config.py                Every env var, as pydantic-settings classes
-  <process>.py             BaseProcessor subclass: validate → resolve → backend → output
-  <process>_metadata.py    PROCESS_METADATA (pygeoapi schema, {"en", "fr"} texts)
-  location_utils.py        resolve_location(): farm_id | point | bbox | polygon
-  backend_utils.py         LocationValidatorMixin, variable conversions
-  cache_utils.py           TTLCache shared by the PAVICS/MSC/CMIP backends
-  asset_url_utils.py       Public COG / preview / TileJSON hrefs (see Outputs)
-  bdppad_parcels.py        ensure_bdppad_parcel(): outline → stored BDPPAD parcel,
-                           for processes that send an outline outside Agri-SDSS
-  vegetation_index_utils.py  Index expressions + Sentinel-2 L2A offset fix
-                           (vegetation-indices and eodag-search NDVI tiles)
-  jobs/                    schema (DDL), store (all job SQL), manager (pygeoapi), http (response rules)
-  worker.py                process-worker entry: claim loop, one spawn child per job
-  climate_backend/ weather_backend/ eo_backend/ eodag_backend/ lidar_backend/
-  som_backend/
-  vegetation_backend/      Planetary Computer index series for vegetation-indices
-  finch_backend/           Finch WPS 1.0 client, chain and dataset registry for pavics-indicators
-  hydro_backend/           Terrain hydrology (fill, MFD, slope, LS) for lidar-flowpath
-config/
-  pygeoapi-config.yaml     Server + process registry; ${HOST_*} filled by start.sh
-  weather_datasets.yaml, climate_datasets.yaml   Dataset registries
-  finch_datasets.yaml      pavics-indicators datasets (reuses the two above)
-  openeo-config/           Mounted; openEO client config
-scripts/start.sh           envsubst → generate OpenAPI → validate env → gunicorn
-test/                      Bind-mounted at /app/process_api/test; job_api.py,
-                           job_processors.py and job_store_fake.py are helpers
-                           for the job tests
-```
+`processes/` and `config/pygeoapi-config.yaml` are baked into the image; only
+`test/` and `config/openeo-config/` are mounted.
 
 `som_backend/research/` (notebook + README) is reference material, not
 runtime code.
 
 ## Adding or Changing a Process
 
-Follow an existing small processor (`msc_observations.py`) end to end:
-
-1. **Input model.** Write a pydantic model in the backend package. Location
-   inputs use `LocationValidatorMixin` plus `location_type`, `farm_id`,
-   `point`, `bbox` and `polygon`, and go through `resolve_location()`.
-2. **Processor.** In `execute()`:
-   - validate with the model, and turn `ValidationError` into
-     `ProcessorExecuteError(_("Invalid inputs: {errors}"))`;
-   - re-raise `ProcessorExecuteError` as is;
-   - log any other exception in English, then raise the generic translated
-     `_("An unexpected error occurred while running this process.")`.
-3. **Metadata.** Put it in `<process>_metadata.py`. Titles and descriptions are
-   `{"en": …, "fr": …}` structs, not gettext.
-4. **Registration.** Add a `resources:` entry in `pygeoapi-config.yaml` whose
-   `processor.name` is the dotted class path.
-5. **Docs and tests.** Add a spec in `docs/`, a row in the README table and in
-   the table above, and tests.
-
-Backends that call slow external services cache results in a module-level
-`TTLCache`. Reuse it rather than adding another cache.
+- Before adding a `processes/<process>.py` file or a `resources:` entry in
+  `config/pygeoapi-config.yaml`, read
+  [docs/ADDING_A_PROCESS.md](docs/ADDING_A_PROCESS.md#steps).
 
 ## Execution Model
 
-Detail and the full route lists: [docs/EXECUTION_MODEL.md](docs/EXECUTION_MODEL.md).
-
-- Set the manager (`processes.jobs.manager.AgriJobManager`) under
-  `server.manager` in `pygeoapi-config.yaml`, always instead of a top-level
-  `manager:` block: pygeoapi ignores that block
-  ([job manager](docs/EXECUTION_MODEL.md#job-manager)).
-- **Sync** runs (no `Prefer: respond-async`, or no `async-execute`) behave as
-  under pygeoapi's `Dummy` manager and write no job row, so they must keep
-  working without the database unless the process itself reads PostGIS
-  ([sync execution](docs/EXECUTION_MODEL.md#sync-execution)).
-- **Async** runs queue an `accepted` row and answer `201` plus `Location`;
-  `process-worker` runs them, so without a running worker they stay
-  `accepted`. Declare `async-execute` in `jobControlOptions` only for JSON
-  outputs: async results are stored as `jsonb` in the job row
-  ([async execution](docs/EXECUTION_MODEL.md#async-execution),
-  [process worker](docs/EXECUTION_MODEL.md#process-worker)).
-- All job SQL lives in `processes/jobs/store.py`. Set `started` at
-  submission: `/jobs` sorts on it
-  ([job store](docs/EXECUTION_MODEL.md#job-store)).
-- pygeoapi serves `jobControlOptions` from `manager.is_async` and adds
-  `Location` to every answer; `processes/jobs/http.py` corrects both and
-  hides job-list links. Keep it installed in `wsgi.py`, or every process
-  advertises `async-execute` and sync answers link a job that has no
-  record
-  ([job control options](docs/EXECUTION_MODEL.md#job-control-options-and-location)).
-- `processes/response_format.py` makes process and job routes default to
-  JSON, and `install_html_link_rule` keeps HTML pages linking HTML. Keep both
-  wrapped in `wsgi.py` and in `test/job_api.py`, or a browser gets HTML where
-  clients expect JSON
-  ([response format](docs/EXECUTION_MODEL.md#response-format)).
-- home nginx answers `404` to the public job list and `405` to any non-read
-  method on `/process-api/jobs/…`. Keep both: a job id is a capability link
-  ([public job routes](docs/EXECUTION_MODEL.md#public-job-routes)).
+- Before editing `processes/jobs/`, `worker.py`, `wsgi.py`,
+  `response_format.py`, `scripts/start.sh`, or the `server:` block or a
+  `${VAR}` in `config/pygeoapi-config.yaml`, read the rules in
+  [docs/EXECUTION_MODEL.md](docs/EXECUTION_MODEL.md#rules).
 - gunicorn runs **one sync worker** with a 600 s timeout, so a long *sync*
   execution blocks every other request; callers of the long processes should
   use async. Keep home nginx's `proxy_read_timeout 630s` above gunicorn's
   600 s ([gunicorn and timeouts](docs/EXECUTION_MODEL.md#gunicorn-and-timeouts)).
-- `start.sh` only substitutes `${HOST_PROTOCOL}` and `${HOST_URL}`; any other
-  `${VAR}` in `pygeoapi-config.yaml` stays literal until you add it to the
-  `envsubst` list ([config substitution](docs/EXECUTION_MODEL.md#config-substitution)).
+- Declare `async-execute` in `jobControlOptions` only for JSON outputs: async
+  results are stored as `jsonb` in the job row
+  ([async execution](docs/EXECUTION_MODEL.md#async-execution)).
+- All job SQL lives in `processes/jobs/store.py`. Set `started` at
+  submission: `/jobs` sorts on it
+  ([job store](docs/EXECUTION_MODEL.md#job-store)).
 
 ## Configuration
 

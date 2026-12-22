@@ -34,24 +34,6 @@ docker compose up -d --build stac-api
 docker compose restart home
 ```
 
-## Structure
-
-```text
-src/app.py               Re-exports the upstream create_app factory
-                         (uvicorn stac_api.app:create_app --factory)
-scripts/entrypoint.sh    Waits for the DB, runs apply_pgstac_grants.sql as admin,
-                         then uvicorn with up to 5 restart attempts
-scripts/apply_pgstac_grants.sql
-                         App role -> pgstac_ingest, CREATE revoked, direct grants removed
-test/                    Bind-mounted at /app/stac_api/test
-  conftest.py            stac_integration_client + sample collection/item fixtures
-  db_utils.py            Admin and app-role connections, admin cleanup of test collections
-  support.py             skip_or_fail(): skip, or fail under REQUIRE_INTEGRATION=1
-  openapi_plan.py        render() of create_app().openapi(); `python -m` writes the plan
-  openapi/               stac-api.openapi.json, the committed OpenAPI plan
-.coveragerc              Coverage scoped to stac_api
-```
-
 ## How It Is Built
 
 - **Behaviour comes from pinned packages**, not our code:

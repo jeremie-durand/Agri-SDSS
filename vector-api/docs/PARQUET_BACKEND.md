@@ -1,9 +1,123 @@
 # Parquet backend: evidence and mechanics
 
-Measurements, issue history and step-by-step explanations behind the rules in
-[vector-api/CLAUDE.md](../CLAUDE.md). The guide holds each rule and links to
-the section below that holds its evidence. Where this doc disagrees with the
+The rules for the TiPg mount and the Parquet backend come first. Below them
+are the measurements, issue history and step-by-step explanations behind those
+rules and behind the ones in [vector-api/CLAUDE.md](../CLAUDE.md). Where this doc disagrees with the
 code, trust the code and fix the doc.
+
+## Rules
+
+### TiPg mount and URLs
+
+- Keep TiPg mounted at `/postgis` through `MountRootPathMiddleware`, which sets
+  `root_path` to the mount prefix, rewrites JSON and HTML bodies to insert
+  `APP_ROOT_PATH` and points `scope["router"]` at TiPg's router. Widening
+  `root_path` instead breaks TiPg routing (404), and the parent router sends
+  TiPg's landing links to `/postgis/openapi.json` and `/postgis/docs` (404). The
+  body rewrite needs uncompressed bodies (home's `Accept-Encoding ""`).
+  [Details](#mounting-and-the-postgis-sub-app).
+- A new HTML page may need a matching rule in
+  `frontend/home/scripts/entrypoint.sh`: home nginx strips `/vector-api/`,
+  `sub_filter`s the Swagger HTML and rewrites slash-redirect `Location`s.
+- Generate `/parquet/openapi.json` from `parquet_router.routes`,
+  instead of filtering `app.routes`: since FastAPI 0.141 an included router is one
+  `_IncludedRouter` entry there and the spec came back empty. A route defined in
+  `app.py` does not appear in it.
+  [History](#parquet-openapi).
+- Set TiPg options through `docker-compose.yml` env: the `TIPG_NAME` /
+  `TIPG_ROOT_PATH` defaults in `config.py` have no effect, because `app.py`
+  imports TiPg first. [Details](#tipg-settings).
+- Keep `TIPG_DB_FUNCTIONS=[]`: without it every geometry-returning function in
+  `public`, PostGIS's own included, joins the catalog and its items page answers
+  422. Publish a project function by listing it as `schema.name`.
+  [History](#tipg-settings).
+
+### DuckDB manager and routes
+
+Each rule below protects against a measured OOM kill, deadlock or stall. Read
+the linked section below before changing one.
+
+- Turn an id into a path only through `get_parquet_path()`: it holds the
+  `COLLECTION_ID_PATTERN` and resolve-inside-`data_dir` checks against path
+  traversal, and the private-table exclusion. [Discovery and id
+  columns](#collection-discovery).
+- Leave binary columns (`BLOB`, non-served `GEOMETRY`) out of every response, in
+  SQL through `_star_sql()`: JSON cannot encode their bytes (500). Keep
+  `schema["columns"]` complete, or `_can_page_by_position()` misses a source
+  column. [Details](#binary-columns).
+- `open_materialized()` is the single probe of a usable `.duckdb`; change it
+  there, instead of in one caller, or `make check-materialized` and the server
+  disagree. [Details](#materialized-files).
+- Keep `_warn_if_large_raw_parquet()` where `query_items()` and
+  `get_item_by_id()` fall back, not in `_run_materialized()`: `query_items()`
+  skips that call when the file is missing, so the warning would stay silent.
+  [Details](#raw-parquet-fallback).
+- Keep the `.duckdb` connection LRU capped (`VECTOR_API_MAX_OPEN_DUCKDB`,
+  default 2), and raise the cap only together with the container memory: each
+  connection is its own DuckDB instance with its own cache, and an unbounded
+  cache got the container OOM-killed after about 40 collections.
+  [Sizing](#connection-cache-sizing).
+- The schema warm-up makes one `run_duckdb_request` call per collection, inside
+  the gate, so a request arriving mid warm-up waits for one scan, not the whole
+  catalog. It logs failures and carries on, so start-up and `/postgis` proceed.
+  [Timings](#schema-warm-up).
+- Keep the lock-free schema cache lookup a single `get()`: a membership test
+  then a read raises `KeyError` when an `/invalidate` drop lands in between.
+  Cache only schemas whose bbox scan succeeded, so that request serves the
+  collection without an extent and the next one computes the schema again.
+  [Details](#schema-cache).
+- Run materialized queries only through `_run_materialized(collection_id,
+  work)`, instead of the pair `_get_materialized_connection()` returns,
+  because
+  eviction or `/invalidate` can close it mid-query. Run count, sizing and select
+  in one `work`. In-memory queries go through `_fetchone`/`_fetchall`.
+  [Locking](#connection-locking).
+- Lock rules, or the manager deadlocks
+  ([details](#connection-locking)):
+  - order: query slot, then connection lock;
+  - release `_cache_lock` before waiting for a connection lock: pop under
+    `_cache_lock`, release it, then close under the connection's own lock;
+  - `_cache_lock` guards only the cache dicts (and `_run_materialized`'s
+    identity check);
+  - `self._lock` is separate and held for whole in-memory queries.
+- Keep the `/parquet` read routes thin `async def` handlers that keep their
+  signature, docstring and `response_model=dict[str, Any]` (they feed
+  `/parquet/openapi.json`) and render in the worker through `_render` and
+  `_encode_json`, or decimals and dates change shape.
+  [Details](#response-rendering).
+- Splice item geometry as `RawGeoJSON` text, instead of parsing and
+  re-serializing it:
+  that made one 54 MiB polygon peak at 1023 MB, at the edge of the 1 GiB
+  container. [Evidence](#geometry-passthrough).
+- Keep the page vertex budget (`VECTOR_API_MAX_PAGE_VERTICES`) and its sizing
+  query over the same selection: `ST_AsGeoJSON` is the step that costs memory,
+  and the budget was measured with the memory limits as one set. A first row
+  above the budget raises `FeatureTooLargeError` (translated 413) on `items` and
+  `items/{item_id}`; `next` uses `offset + numberReturned`.
+  [Mechanics](#page-vertex-budget).
+- Keep `/invalidate` in the default thread pool, outside the gate: gis-pipeline
+  calls it with a 10 s timeout, which it misses if it queues behind other
+  collections. [Details](#invalidate-route).
+- Open every DuckDB connection with `config={"memory_limit": ...}` from
+  `DUCKDB_MEMORY_LIMIT`: without the limit a heavy query gets the process
+  OOM-killed instead of raising. The limit is per instance. Keep the
+  `./data/duckdb` mount read-write: heavy queries spill to `<id>.duckdb.tmp`
+  next to the data. [Details](#memory-limit).
+- The memory defaults, the cap, the page budget and `memswap_limit` (equal to
+  the memory limit, so the container always stays out of swap) are one measured
+  set: change
+  one only after re-running `make check-parquet-memory`. A lower
+  `DUCKDB_MEMORY_LIMIT` makes the largest features answer 500.
+  [Measurements](#memory-measurements), [known probe
+  edge](#known-probe-edge-case),
+  [swap](#swap-limit).
+- Keep `/tmp` free of volume and `tmpfs` mounts: the `spatial` extension is baked
+  into `/tmp/.duckdb/extensions`, so the manager would download it again or fail
+  to start offline. [Details](#spatial-extension).
+- SQL follows the [bound SQL
+  parameters](../../.claude/rules/python.md#cross-service-contracts) contract.
+  `bbox` values are floats parsed and range-checked in the router before they
+  reach SQL.
 
 ## Mounting and the PostGIS sub-app
 
@@ -335,3 +449,19 @@ The session-scoped warm-up patch exists because the test container
 bind-mounts the real data. A session-scoped `TestClient` enters the lifespan
 before any function-scoped patch exists, and the real warm-up then holds the
 gate and stalls later tests.
+
+### Test fixtures
+
+- Concurrency tests hold a DuckDB call with `Blocker` from `test/concurrency.py`
+  (no `test_` prefix, so it is not collected) and probe another route while it
+  waits. [What each probes](#integration-tests).
+- Build Parquet fixtures with the `sample_geoparquet` and `temp_parquet_dir`
+  fixtures in `conftest.py`.
+- Always leave the real singleton alone. Patch
+  `vector_api.parquet_router.get_shared_manager` to return a
+  `DuckDBManager(data_dir=tmp_path)`, as `conftest.py` does.
+- Keep the autouse fixture that replaces `vector_api.app.warm_schema_cache` with
+  a no-op session-scoped: otherwise the real warm-up holds the gate and stalls
+  later tests. To test the warm-up itself, patch
+  `vector_api.duckdb_manager.get_shared_manager`, as `test_schema_warmup.py`
+  does. [Why](#integration-tests).

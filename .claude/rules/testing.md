@@ -63,4 +63,5 @@ services, where a shared import is not allowed:
 - the Babel pin (process-api vs `agri_i18n/requirements-i18n.txt`);
 - the chatbot public collection prefixes (backend vs `chatbot-bridge.js`);
 - the chatbot-backend internal URLs (compose services and exposed ports);
-- the `materialize.py` copies (vector-api vs gis-pipeline).
+- the `materialize.py` copies (vector-api vs gis-pipeline);
+- the agent-instruction size limit, links and rule frontmatter.

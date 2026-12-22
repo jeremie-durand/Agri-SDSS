@@ -223,6 +223,100 @@ returns no growing degree days total in 500–4000 °C·d, the auto-fill falls b
 
 ---
 
+## Rules
+
+### Nginx config rules
+
+- The whole server block is a single-quoted heredoc in `scripts/entrypoint.sh`,
+  so `$host`, `$remote_addr` and the like stay nginx variables. Shell values
+  cannot be expanded inside it. Ports are patched afterwards with `sed`, which
+  rewrites the placeholder `http://<svc>:8080/`. Only stac-api, vector-api and
+  raster-api are patched. The stac-browser (8080), chatbot (3001/8000) and
+  process-api (5000) targets are literal. Changing one of those means editing
+  the script. Compose still passes `STAC_BROWSER_PORT`, `PROCESS_API_PORT`,
+  `HOST_PROTOCOL` and `HOST_URL` to `home`, but nothing reads them.
+- `/stac-api/` is **read-only**: `limit_except GET OPTIONS`, with a separate
+  exact `location = /stac-api/search` that also allows `POST`. Keep it
+  that strict; add an exact-match location for any new read-only `POST`. See
+  [stac-api/CLAUDE.md](../../stac-api/CLAUDE.md#security).
+- `/vector-api/parquet/collections/{id}/invalidate` answers 403 through a
+  regex location, which nginx prefers to the `/vector-api/` prefix: only gis-pipeline and
+  `scripts/build_duckdb_spatial_index.py` call it, on the internal URL. The
+  rest of `/vector-api/`, `POST /vector-api/pedo-properties` included, stays
+  public. `make smoke-browser-pages` probes both 403 rules, and that
+  `POST /vector-api/pedo-properties` still reaches vector-api (422).
+- The chatbot backend is proxied only for `/api/*`, `/sdss/*` and a few root
+  JSON documents. `chatbot/overrides/frontend/nginx.conf` mirrors these blocks
+  and their timeouts, so change both together.
+- Timeouts are sized to the backends: `/api` and `/sdss` 600 s (LLM tool
+  loops), `/process-api/` 630 s (gunicorn 600 s + margin), `/vector-api/`
+  120 s. `/aac-identify/` connects within 10 s, reads within 30 s and
+  never retries another address of the host, so an unreachable
+  agriculture.canada.ca answers 504 within 40 s instead of hanging the map and
+  outlasting `make smoke-browser-pages`'s client timeout.
+- `/process-api/jobs` and `/process-api/jobs/` answer `404`, and
+  `/process-api/jobs/…` admits only `GET`, `HEAD` and `OPTIONS` (`405`
+  otherwise). A job id is the only key to a job's inputs and results, so
+  keep the listing and `DELETE` closed to the public.
+- `/cog/<file>.tif` is served statically from `./data/output/raster_cog`,
+  mounted at `/usr/share/nginx/cog`. The regex admits only `.tif`/`.tiff`, and
+  the location is rate-limited. The route string and the mount are one of the
+  [`/cog` copies](../../.claude/rules/python.md#cross-service-contracts), so run
+  `make test-repo-consistency` after touching
+  either.
+- **CORS has one owner per location**, because browsers reject a response with
+  two `Access-Control-Allow-Origin` values. stac-api (`CORS_ORIGINS`),
+  vector-api (`VECTOR_API_CORS_ORIGINS`) and raster-api (TiTiler) set their own,
+  so nginx adds none on `/stac-api/`, `/vector-api/` or `/raster-api/`. nginx
+  owns it (`*`) on `/process-api/` and `/cog/`, whose upstreams send none, and
+  on `/aac-identify/`, where `proxy_hide_header` drops the origin ArcGIS
+  reflects. `make smoke-browser-pages` fails on any duplicate.
+- **Redirects stay relative and prefixed.** `absolute_redirect off` keeps
+  nginx's own slash redirects (`/stac-api` → `/stac-api/`) from advertising
+  `http://` and port 8080 behind Caddy. vector-api has no `root_path`, so
+  `proxy_redirect` on `/vector-api/` puts the prefix back into its slash
+  redirects. `make smoke-browser-pages` follows each one.
+- `sub_filter` needs uncompressed upstream bodies. Keep
+  `proxy_set_header Accept-Encoding ""` on every location that uses it.
+
+### Front-end code rules
+
+- Security headers and CSP come from Caddy. A new CDN script on a home page
+  must be allowed in `caddy/Caddyfile`'s site policy, which lists unpkg, cdnjs
+  and jsdelivr. The API paths have their own, wider policy (see
+  [caddy/CLAUDE.md](../../caddy/CLAUDE.md#security-headers)).
+- Map entry point: `map.html` loads the vendored and CDN libraries, then
+  `/runtime-config.js`, then `js/app.js` as a module. `config.js` merges
+  `window.AGRI_CONFIG` over its defaults, and `state.js` holds the shared
+  map instance and API bases.
+- `chart.umd.min.js` and `turf.min.js` are vendored minified builds. Always
+  replace them wholesale, leaving their content untouched. `turf.min.js` is
+  `@turf/turf` 7.4.0 from
+  jsDelivr (`sha256-XbXdpQIQ+g8lOUZyODukoub83jyela4OIdYtMn/GbQU=`). A
+  replacement must be free of `eval` and `new Function`: Caddy's CSP has no
+  `'unsafe-eval'`, so such a build loads half-initialised in the browser.
+  `test/vendored-csp.test.mjs` checks this.
+- `data-catalog.js` drives `/data` from `catalog.json` plus the live
+  collection lists.
+- `leaflet-offline-sw.js` caches only `/raster-api/` tiles. Keep other APIs out
+  of its cache.
+- `somRasterBasenames` in `config.js` must match the SIIGSOL COG file names
+  gis-pipeline produces.
+
+### Chatbot bridge rules
+
+- `chatbot-bridge.js` runs **inside the chatbot page** (injected into
+  `<head>`) and receives `AGRI_SDSS_CONTEXT`. Keep it from wrapping `fetch` or
+  `XMLHttpRequest` and from posting to `window.parent`: no page frames the
+  chatbot, and the map's own chat panel (`chat.js`) moves the map and adds tile
+  layers. `test/chatbot-analyse.test.mjs` checks both.
+- It depends on the chatbot's DOM, so re-check it after every
+  `CHATBOT_VERSION` bump.
+- The `/chatbot/` location hides upstream `X-Frame-Options` and sets
+  `SAMEORIGIN` so only same-origin pages can frame it. Keep both.
+
+---
+
 ## Development
 
 ### Editing Static Files

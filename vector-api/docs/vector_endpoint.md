@@ -153,6 +153,48 @@ Response (illustrative sample from an earlier dataset):
 }
 ```
 
+## The `/pedo-properties` Endpoint
+
+- The polygon table comes from `PEDO_POLYGON_TABLE_NAME` (set in
+  `docker-compose.yml`) and is interpolated into SQL. It is always operator
+  config, kept apart from request input.
+- The GeoJSON input and the `ST_Intersects` filter follow the
+  [bound SQL parameters](../../.claude/rules/python.md#cross-service-contracts)
+  contract. Queries are read-only DML (app role).
+- It is a mixed endpoint: PostGIS only computes which IRDA polygons the
+  parcel overlaps and by how much; the component, hydrologic-group and
+  bulk-density joins run in DuckDB on the GeoParquet tables named by the
+  `PEDO_*_COLLECTION` variables, through
+  `DuckDBManager.parquet_source()` / `query_rows()`. Missing tables return 503.
+  Those joins run in `_load_soil_tables` through `run_duckdb_request`, the
+  same gate as `/parquet`. The asyncpg overlap query stays on the event loop.
+- IRDA `couverture_pps` lacks every `numero_composante = 1` row (the dominant
+  soil), so `described_pct` is low and the dominant hydrologic group can be
+  wrong until a re-import. Report the gap; keep `share_pct` unscaled.
+
+## Source layout
+
+```text
+src/                      Copied to /app/vector_api — import as the vector_api package
+  app.py                  FastAPI app, lifespan (TiPg DB init with 5 retries,
+                          background schema warm-up), MountRootPathMiddleware,
+                          landing + Parquet OpenAPI routes
+  config.py               Prefixes, CORS, APP_ROOT_PATH → EXTERNAL_ROOT,
+                          external_base_url()
+  parquet_router.py       /parquet OGC Features routes + /invalidate
+  duckdb_manager.py       DuckDBManager singleton: discovery, schema cache,
+                          materialized connections, queries
+  materialize.py          RTree-indexed .duckdb build (copy — see Cross-Service)
+  check_materialized.py   make check-materialized: large collections without
+                          a usable .duckdb (exit 0/1/2)
+  check_peak_memory.py    make check-parquet-memory: peak RSS of each known heavy
+                          request, read from PID 1 (exit 0/1/2)
+  db_pool.py              asyncpg pool for pedo_properties_router
+  pedo_properties_router.py   /pedo-properties
+test/                     Bind-mounted at /app/vector_api/test
+scripts/entrypoint.sh     Waits for the database, then execs uvicorn
+```
+
 ## Data Storage
 
 PostGIS Integration

@@ -36,16 +36,6 @@ make test-caddy                     # Rate-limit integration tests (see Testing)
 docker compose logs -f caddy
 ```
 
-## Structure
-
-```text
-Caddyfile           Production config — bind-mounted at /etc/caddy/Caddyfile
-Caddyfile.test      Same zones with 5 s windows, for make test-caddy only
-Dockerfile.caddy    xcaddy build adding github.com/mholt/caddy-ratelimit
-requirements-caddy-test.txt  Pinned test deps, installed by make test-caddy
-test/               pytest suite run from a throwaway python container
-```
-
 The image only adds the plugin. Configuration is always bind-mounted, so editing
 the `Caddyfile` needs a restart, not a rebuild.
 

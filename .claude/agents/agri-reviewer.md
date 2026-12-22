@@ -46,6 +46,7 @@ cannot tell whether a test would pass without running it, say so in the finding.
    - `gis-pipeline/`, `chatbot/`, `stac-api/`, `vector-api/`, `raster-api/`,
      `process-api/`, `frontend/home/`, `caddy/`: that directory's `CLAUDE.md`.
      A nested guide wins over the root where they differ.
+   - For each touched file, the docs section that its guide points to for it.
    - Every `.claude/rules/*.md` whose `paths` frontmatter matches a touched
      file (`python.md` for `*.py` and requirements, `testing.md` for Python
      tests, `docker.md` for compose, Dockerfiles, `.env*` and entrypoints).

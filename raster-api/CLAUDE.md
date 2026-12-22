@@ -38,18 +38,6 @@ docker compose up -d --build raster-api
 docker compose restart home
 ```
 
-## Structure
-
-```text
-src/                     Copied to /app/raster_api — import as the raster_api package
-  main.py                Imports TiTiler's app singleton, adds collections_router and middleware
-  url_guard.py           Admits only COG folder GeoTIFFs as `url`, rewritten to their path
-  error_handlers.py      Generic 500s for rasterio failures and unmapped errors
-  collections_router.py  GET /collections: *.tif / *.tiff in RASTER_COG_DIR
-test/                    Bind-mounted at /app/raster_api/test
-.coveragerc              Coverage scoped to raster_api, tests omitted
-```
-
 ## How It Is Built
 
 - `main.py` mutates `titiler.application.main.app` in place. It does not wrap

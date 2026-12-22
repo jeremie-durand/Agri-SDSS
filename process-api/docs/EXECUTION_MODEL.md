@@ -1,9 +1,51 @@
 # process-api Execution Model
 
 How process-api runs a process, synchronously or as an async job, and how it
-shapes pygeoapi's answers. The rules themselves live in
-[process-api/CLAUDE.md](../CLAUDE.md#execution-model); this page holds the
-detail behind them.
+shapes pygeoapi's answers. The [Rules](#rules) come first; the sections after
+them hold the detail behind each one. The
+[process-api guide](../CLAUDE.md#execution-model) keeps the few that every
+change must respect.
+
+## Rules
+
+- Set the manager (`processes.jobs.manager.AgriJobManager`) under
+  `server.manager` in `pygeoapi-config.yaml`, always instead of a top-level
+  `manager:` block: pygeoapi ignores that block
+  ([job manager](#job-manager)).
+- **Sync** runs (no `Prefer: respond-async`, or no `async-execute`) behave as
+  under pygeoapi's `Dummy` manager and write no job row, so they must keep
+  working without the database unless the process itself reads PostGIS
+  ([sync execution](#sync-execution)).
+- **Async** runs queue an `accepted` row and answer `201` plus `Location`;
+  `process-worker` runs them, so without a running worker they stay
+  `accepted`. Declare `async-execute` in `jobControlOptions` only for JSON
+  outputs: async results are stored as `jsonb` in the job row
+  ([async execution](#async-execution),
+  [process worker](#process-worker)).
+- All job SQL lives in `processes/jobs/store.py`. Set `started` at
+  submission: `/jobs` sorts on it
+  ([job store](#job-store)).
+- pygeoapi serves `jobControlOptions` from `manager.is_async` and adds
+  `Location` to every answer; `processes/jobs/http.py` corrects both and
+  hides job-list links. Keep it installed in `wsgi.py`, or every process
+  advertises `async-execute` and sync answers link a job that has no
+  record
+  ([job control options](#job-control-options-and-location)).
+- `processes/response_format.py` makes process and job routes default to
+  JSON, and `install_html_link_rule` keeps HTML pages linking HTML. Keep both
+  wrapped in `wsgi.py` and in `test/job_api.py`, or a browser gets HTML where
+  clients expect JSON
+  ([response format](#response-format)).
+- home nginx answers `404` to the public job list and `405` to any non-read
+  method on `/process-api/jobs/…`. Keep both: a job id is a capability link
+  ([public job routes](#public-job-routes)).
+- gunicorn runs **one sync worker** with a 600 s timeout, so a long *sync*
+  execution blocks every other request; callers of the long processes should
+  use async. Keep home nginx's `proxy_read_timeout 630s` above gunicorn's
+  600 s ([gunicorn and timeouts](#gunicorn-and-timeouts)).
+- `start.sh` only substitutes `${HOST_PROTOCOL}` and `${HOST_URL}`; any other
+  `${VAR}` in `pygeoapi-config.yaml` stays literal until you add it to the
+  `envsubst` list ([config substitution](#config-substitution)).
 
 ## Job manager
 
