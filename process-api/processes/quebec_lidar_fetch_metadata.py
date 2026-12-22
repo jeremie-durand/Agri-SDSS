@@ -1,6 +1,4 @@
-"""
-Metadata definition for Quebec LiDAR Derived Products Fetch Process
-"""
+"""Metadata definition for Quebec LiDAR Derived Products Fetch Process."""
 
 PROCESS_METADATA = {
     "version": "0.2.0",

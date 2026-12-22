@@ -1,5 +1,4 @@
-"""
-PAVICS THREDDS OPeNDAP backend for CMIP6 climate projection data.
+"""PAVICS THREDDS OPeNDAP backend for CMIP6 climate projection data.
 
 Provides CMIPBackend for the climate-timeseries and climate-indicators processes.
 Datasets are accessed lazily via xarray + pydap (no API key required).

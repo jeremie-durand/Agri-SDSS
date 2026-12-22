@@ -34,8 +34,10 @@ SYNC_ONLY: list[str] = [ProcessExecutionMode.sync_execute.value]
 def rewrite_job_control(
     payload: dict[str, Any], declared: Callable[[str], list[str] | None]
 ) -> dict[str, Any]:
-    """Give each process its declared ``jobControlOptions`` and drop its links
-    to the job list."""
+    """Give each process its declared ``jobControlOptions``.
+
+    Also drops its links to the job list.
+    """
     descriptions = payload.get("processes", [payload])
     for description in descriptions:
         options = declared(description.get("id", ""))

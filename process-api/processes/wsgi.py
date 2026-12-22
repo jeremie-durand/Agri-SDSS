@@ -14,15 +14,15 @@ HTML.
 """
 
 from pygeoapi.flask_app import APP as PYGEOAPI_APP
-from pygeoapi.flask_app import api_ as PYGEOAPI_API
+from pygeoapi.flask_app import api_ as pygeoapi_api
 
 from agri_i18n.middleware import LocaleWSGIMiddleware
 
 from .jobs.http import install_job_http_rules
 from .response_format import DefaultJsonFormatMiddleware, install_html_link_rule
 
-install_job_http_rules(PYGEOAPI_APP, PYGEOAPI_API.manager)
-install_html_link_rule(PYGEOAPI_APP, PYGEOAPI_API.config["server"]["url"])
+install_job_http_rules(PYGEOAPI_APP, pygeoapi_api.manager)
+install_html_link_rule(PYGEOAPI_APP, pygeoapi_api.config["server"]["url"])
 
 APP = LocaleWSGIMiddleware(DefaultJsonFormatMiddleware(PYGEOAPI_APP))
 

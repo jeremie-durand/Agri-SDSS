@@ -1,5 +1,4 @@
-"""
-MSC GeoMet Observations OGC API – Processes implementation.
+"""MSC GeoMet Observations OGC API – Processes implementation.
 
 Retrieves surface weather station observations from the Meteorological Service
 of Canada (MSC) GeoMet OGC API for a given spatial area and time range.

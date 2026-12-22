@@ -1,5 +1,4 @@
-"""
-Climate Timeseries OGC API – Processes implementation.
+"""Climate Timeseries OGC API – Processes implementation.
 
 Retrieves CMIP6 climate projection timeseries from the Ouranos PAVICS
 THREDDS server (OPeNDAP) for a given spatial area and time range.

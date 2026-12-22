@@ -1,6 +1,4 @@
-"""
-OGC API Processes metadata for the vegetation-indices process.
-"""
+"""OGC API Processes metadata for the vegetation-indices process."""
 
 from typing import Any
 

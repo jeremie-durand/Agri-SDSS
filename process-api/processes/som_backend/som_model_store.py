@@ -60,13 +60,12 @@ class SOMModelBundle:
 
 
 def compute_fingerprint(data_dir: Path) -> str:
-    """SHA-256 over the name and content of every BareSoil_TOPCLI_*.parquet
-    file in data_dir.
+    """SHA-256 over the name and content of every BareSoil_TOPCLI_*.parquet file.
 
-    It changes whenever training data is added, removed or modified, but not
-    when the same files are copied, restored or downloaded again: a bundle
-    trained elsewhere on identical files stays valid. The files total a few
-    MB, so hashing them costs milliseconds.
+    It covers the files in data_dir and changes whenever training data is
+    added, removed or modified, but not when the same files are copied,
+    restored or downloaded again: a bundle trained elsewhere on identical files
+    stays valid. The files total a few MB, so hashing them costs milliseconds.
     """
     digest = hashlib.sha256()
     for path in sorted(data_dir.glob(BARESAIL_GLOB)):
@@ -81,8 +80,10 @@ def _is_undefined(value: Any) -> bool:
 
 
 class SOMModelStore:
-    """Loads a cached, trained model bundle per scenario, or trains and
-    persists a new one when missing or the training data has changed.
+    """Loads a cached, trained model bundle per scenario, or trains a new one.
+
+    A new bundle is trained and persisted when it is missing or the training
+    data has changed.
 
     Concurrency: get_or_train() holds an exclusive flock on
     som_model_<scenario>.lock beside the bundle for the whole load, check,
@@ -117,9 +118,11 @@ class SOMModelStore:
     def get_or_train(
         self, scenario: str, all_data: pd.DataFrame, data_dir: Path
     ) -> SOMModelBundle:
-        """Return a valid cached bundle for `scenario`, training and
-        persisting a fresh one if missing or the training data has changed
-        since it was last trained."""
+        """Return a valid cached bundle for `scenario`, training one if needed.
+
+        A fresh bundle is trained and persisted if it is missing or the training
+        data has changed since it was last trained.
+        """
         with self._scenario_lock(scenario):
             return self._load_or_train(scenario, all_data, data_dir)
 
@@ -242,8 +245,10 @@ class SOMModelStore:
     def predict(
         self, bundle: SOMModelBundle, field_raw_df: pd.DataFrame
     ) -> list[dict[str, Any]]:
-        """Fast prediction for the given raw (unprocessed) feature rows,
-        using an already-loaded bundle — no training involved."""
+        """Fast prediction for the given raw (unprocessed) feature rows.
+
+        It uses an already-loaded bundle, with no training involved.
+        """
         data = self._ml_backend.preprocess_for_predict(
             field_raw_df, bundle.mlb, bundle.log_som_bounds
         )

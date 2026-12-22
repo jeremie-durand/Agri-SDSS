@@ -18,6 +18,7 @@ class TTLCache(Generic[T]):
         self._lock = threading.Lock()
 
     def get(self, key: str) -> T | None:
+        """Return the value for ``key``, or None when it is missing or expired."""
         with self._lock:
             entry = self._store.get(key)
             if entry is None:
@@ -29,9 +30,11 @@ class TTLCache(Generic[T]):
             return value
 
     def set(self, key: str, value: T) -> None:
+        """Store ``value`` under ``key``, restarting its TTL."""
         with self._lock:
             self._store[key] = (time.monotonic(), value)
 
     def clear(self) -> None:
+        """Drop every entry."""
         with self._lock:
             self._store.clear()

@@ -140,6 +140,7 @@ class Worker:
         self.stopping = True
 
     def touch(self) -> None:
+        """Refresh the heartbeat file."""
         self.heartbeat.touch()
 
     def maintain(self) -> None:
@@ -247,6 +248,7 @@ def load_processes(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 
 def main() -> int:
+    """Run the job worker until it is stopped; return the exit code."""
     logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
     queue_config = JobQueueConfig()
     for settings in (ApiConfig, FarmConfig, SpatialTablesConfig, StorageConfig):

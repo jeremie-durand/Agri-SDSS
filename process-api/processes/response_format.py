@@ -39,6 +39,7 @@ class DefaultJsonFormatMiddleware:
     def __call__(
         self, environ: dict[str, Any], start_response: Callable[..., Any]
     ) -> Iterable[bytes]:
+        """Add ``f=json`` when the route needs it, then call the wrapped app."""
         if JSON_DEFAULT_PATH.match(environ.get("PATH_INFO", "")):
             query = environ.get("QUERY_STRING", "")
             if "f" not in parse_qs(query, keep_blank_values=True):

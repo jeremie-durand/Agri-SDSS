@@ -1,5 +1,4 @@
-"""
-EODAG product search OGC API – Processes implementation.
+"""EODAG product search OGC API – Processes implementation.
 
 Searches Earth observation products on one public-search EODAG provider for a
 given area and date range. Returns a GeoJSON FeatureCollection with one

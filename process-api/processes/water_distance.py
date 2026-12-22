@@ -1,5 +1,4 @@
-"""
-Water distance OGC API – Processes implementation.
+"""Water distance OGC API – Processes implementation.
 
 Returns the distance from a parcel to the nearest GRHQ hydrographic feature.
 """

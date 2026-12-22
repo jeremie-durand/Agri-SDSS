@@ -1,6 +1,4 @@
-"""
-OGC API – Processes metadata definition for the weather-timeseries process.
-"""
+"""OGC API – Processes metadata definition for the weather-timeseries process."""
 
 PROCESS_METADATA = {
     "version": "0.1.0",

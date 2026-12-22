@@ -68,6 +68,7 @@ class JobStore:
 
     @property
     def conn_params(self) -> dict[str, Any]:
+        """Connection parameters, read from DatabaseConfig on first use."""
         if self._conn_params is None:
             self._conn_params = DatabaseConfig().to_conn_params()
         return self._conn_params

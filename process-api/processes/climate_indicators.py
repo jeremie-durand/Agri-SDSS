@@ -1,5 +1,4 @@
-"""
-Climate Indicators OGC API – Processes implementation.
+"""Climate Indicators OGC API – Processes implementation.
 
 Computes agronomic climate indicators (Growing Degree Days, etc.) from
 gridded temperature data sourced from PAVICS THREDDS via OPeNDAP.

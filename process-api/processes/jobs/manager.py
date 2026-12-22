@@ -72,6 +72,7 @@ class AgriJobManager(BaseManager):
 
     @property
     def store(self) -> JobStore:
+        """The job store, created on first use."""
         if self._store is None:
             self._store = JobStore(self._table)
         return self._store
@@ -82,18 +83,25 @@ class AgriJobManager(BaseManager):
         limit: int | None = None,
         offset: int | None = None,
     ) -> dict[str, Any]:
+        """Return one page of jobs and the total count, optionally by status."""
         jobs, total = self.store.page(
             limit, offset, status.value if status is not None else None
         )
         return {"jobs": jobs, "numberMatched": total}
 
     def get_job(self, job_id: str) -> dict[str, Any]:
+        """Return one job; raise JobNotFoundError when it does not exist."""
         job = self.store.get(job_id)
         if job is None:
             raise JobNotFoundError()
         return job
 
     def get_job_result(self, job_id: str) -> tuple[Any, ...]:
+        """Return the mimetype and result of a successful job, else ``(None,)``.
+
+        Raises:
+            JobResultNotFoundError: A successful job has no stored result.
+        """
         job = self.get_job(job_id)
         if job["status"] != JobStatus.successful.value:
             return (None,)
@@ -102,6 +110,7 @@ class AgriJobManager(BaseManager):
         return job["mimetype"], job["result"]
 
     def delete_job(self, job_id: str) -> bool:
+        """Delete one job; raise JobNotFoundError when it does not exist."""
         if not self.store.delete(job_id):
             raise JobNotFoundError()
         return True
@@ -115,6 +124,12 @@ class AgriJobManager(BaseManager):
         subscriber: Subscriber | None = None,
         requested_response: str | None = RequestedResponse.raw.value,
     ) -> tuple[str, str, Any, JobStatus, dict[str, str] | None]:
+        """Queue the job when async is requested and supported, else run it now.
+
+        Returns:
+            The job id, mimetype, outputs (None while queued), status and
+            response headers.
+        """
         processor = self.get_processor(process_id)
         job_id = str(uuid4())
         processor.set_job_id(job_id)

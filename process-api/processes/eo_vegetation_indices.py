@@ -1,5 +1,4 @@
-"""
-Vegetation Indices Calculation Module
+"""Vegetation Indices Calculation Module.
 
 This module provides functions to calculate various vegetation indices
 from Sentinel-2 data cubes using openEO.
@@ -9,7 +8,7 @@ from typing import Any
 
 
 def calculate_ndvi(cube: Any) -> Any:
-    """Calculate Normalized Difference Vegetation Index (NDVI)
+    """Calculate Normalized Difference Vegetation Index (NDVI).
 
     NDVI = (NIR - Red) / (NIR + Red)
 
@@ -31,7 +30,7 @@ def calculate_evi(
     coeff_c2: float = 7.5,
     coeff_l: float = 1.0,
 ) -> Any:
-    """Calculate Enhanced Vegetation Index (EVI)
+    """Calculate Enhanced Vegetation Index (EVI).
 
     EVI = G * (NIR - Red) / (NIR + C1*Red - C2*Blue + L)
 
@@ -52,7 +51,7 @@ def calculate_evi(
 
 
 def calculate_savi(cube: Any, coeff: float = 1.5, l_factor: float = 0.5) -> Any:
-    """Calculate Soil Adjusted Vegetation Index (SAVI)
+    """Calculate Soil Adjusted Vegetation Index (SAVI).
 
     SAVI = Coeff * (NIR - Red) / (NIR + Red + L)
 
@@ -70,7 +69,7 @@ def calculate_savi(cube: Any, coeff: float = 1.5, l_factor: float = 0.5) -> Any:
 
 
 def get_true_color(cube: Any) -> Any:
-    """Extract RGB bands for true color composite
+    """Extract RGB bands for true color composite.
 
     Args:
         cube: openEO data cube with B02 (Blue), B03 (Green), B04 (Red) bands
@@ -82,7 +81,7 @@ def get_true_color(cube: Any) -> Any:
 
 
 def get_raw_bands(cube: Any) -> Any:
-    """Return raw bands without processing
+    """Return raw bands without processing.
 
     Args:
         cube: openEO data cube

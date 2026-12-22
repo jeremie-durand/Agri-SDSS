@@ -1,5 +1,4 @@
-"""
-Weather Timeseries OGC API – Processes implementation.
+"""Weather Timeseries OGC API – Processes implementation.
 
 Retrieves gridded climate and reanalysis timeseries from the Ouranos PAVICS
 THREDDS server (OPeNDAP) for a given spatial area and time range.

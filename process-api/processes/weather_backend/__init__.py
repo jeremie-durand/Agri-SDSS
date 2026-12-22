@@ -1,5 +1,4 @@
-"""
-Weather data backend implementations.
+"""Weather data backend implementations.
 
 - PAVICSBackend: gridded reanalysis and reforecast data via PAVICS THREDDS (OPeNDAP)
 - MSCBackend: surface station observations via MSC GeoMet OGC API

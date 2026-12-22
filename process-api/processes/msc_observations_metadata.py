@@ -1,6 +1,4 @@
-"""
-OGC API Processes metadata for the msc-observations process.
-"""
+"""OGC API Processes metadata for the msc-observations process."""
 
 PROCESS_METADATA = {
     "version": "1.0.0",

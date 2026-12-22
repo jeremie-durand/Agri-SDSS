@@ -67,15 +67,15 @@ class FinchStepResult:
     outputs: dict[str, str]
 
 
-class _RemoteFailure(Exception):
+class _RemoteFailureError(Exception):
     """Finch or its response failed; the message is the English cause for the log."""
 
 
-class _DeadlinePassed(Exception):
+class _DeadlinePassedError(Exception):
     """The chain deadline passed before Finch answered."""
 
 
-class _ServiceBusy(Exception):
+class _ServiceBusyError(Exception):
     """Finch refused the step because its slots are full."""
 
 
@@ -178,10 +178,10 @@ def _parse_status(root: ET.Element) -> _Status:
     if _local(root.tag) == "ExceptionReport":
         return _Status("ExceptionReport", {}, _exception_texts(root))
     if root.tag != _q(WPS_NS, "ExecuteResponse"):
-        raise _RemoteFailure(f"unexpected WPS document root {root.tag}")
+        raise _RemoteFailureError(f"unexpected WPS document root {root.tag}")
     status = root.find(_q(WPS_NS, "Status"))
     if status is None or not len(status):
-        raise _RemoteFailure("WPS ExecuteResponse without a Status")
+        raise _RemoteFailureError("WPS ExecuteResponse without a Status")
     state_element = status[0]
     outputs: dict[str, str] = {}
     for output in root.iterfind(
@@ -235,16 +235,18 @@ class FinchClient:
             status = self._execute(process, inputs, deadline)
             if status.state == "ProcessSucceeded":
                 if "output" not in status.outputs:
-                    raise _RemoteFailure("succeeded without an 'output' reference")
+                    raise _RemoteFailureError("succeeded without an 'output' reference")
                 for href in status.outputs.values():
                     self._check_origin(href)
                 return FinchStepResult(process, status.outputs)
             if status.state == "ExceptionReport" and _is_busy(status.errors):
-                raise _ServiceBusy("; ".join(status.errors))
+                raise _ServiceBusyError("; ".join(status.errors))
             if status.state in ("ProcessAccepted", "ProcessStarted", "ProcessPaused"):
-                raise _RemoteFailure(f"async {status.state} answer to a sync Execute")
-            raise _RemoteFailure(f"{status.state}: {'; '.join(status.errors)}")
-        except _DeadlinePassed as exc:
+                raise _RemoteFailureError(
+                    f"async {status.state} answer to a sync Execute"
+                )
+            raise _RemoteFailureError(f"{status.state}: {'; '.join(status.errors)}")
+        except _DeadlinePassedError as exc:
             logger.warning(
                 "Finch step %s past the chain deadline (%s): %s",
                 process,
@@ -252,10 +254,10 @@ class FinchClient:
                 exc,
             )
             raise _timeout_error() from exc
-        except _ServiceBusy as exc:
+        except _ServiceBusyError as exc:
             logger.warning("Finch busy on step %s: %s", process, exc)
             raise _busy_error() from exc
-        except _RemoteFailure as exc:
+        except _RemoteFailureError as exc:
             logger.warning("Finch step %s failed (%s): %s", process, self.url, exc)
             raise _failure_error() from exc
         except requests.RequestException as exc:
@@ -282,19 +284,19 @@ class FinchClient:
             self._check_origin(url)
             with self._request("GET", url, deadline) as response:
                 if not response.ok:
-                    raise _RemoteFailure(f"HTTP {response.status_code}")
+                    raise _RemoteFailureError(f"HTTP {response.status_code}")
                 content = self._read_capped(response, MAX_ZIP_BYTES, deadline)
             with zipfile.ZipFile(io.BytesIO(content)) as archive:
                 names = [n for n in archive.namelist() if n.endswith(".csv")]
                 if not names:
-                    raise _RemoteFailure("no CSV file in the Finch zip")
+                    raise _RemoteFailureError("no CSV file in the Finch zip")
                 if archive.getinfo(names[0]).file_size > MAX_ZIP_BYTES:
-                    raise _RemoteFailure("CSV in the Finch zip is too large")
+                    raise _RemoteFailureError("CSV in the Finch zip is too large")
                 return archive.read(names[0]).decode("utf-8")
-        except _DeadlinePassed as exc:
+        except _DeadlinePassedError as exc:
             logger.warning("Finch CSV download past the chain deadline (%s)", url)
             raise _timeout_error() from exc
-        except (_RemoteFailure, zipfile.BadZipFile, UnicodeDecodeError) as exc:
+        except (_RemoteFailureError, zipfile.BadZipFile, UnicodeDecodeError) as exc:
             logger.warning("Finch CSV unreadable (%s): %s", url, exc)
             raise _failure_error() from exc
         except requests.RequestException as exc:
@@ -314,7 +316,7 @@ class FinchClient:
     ) -> requests.Response:
         remaining = deadline - self._clock()
         if remaining <= 0:
-            raise _DeadlinePassed(f"before {method} {url}")
+            raise _DeadlinePassedError(f"before {method} {url}")
         connect = min(self.config.FINCH_REQUEST_TIMEOUT_SECONDS, remaining)
         read = remaining if wait_until_deadline else connect
         response = self.session.request(
@@ -327,7 +329,9 @@ class FinchClient:
         )
         if 300 <= response.status_code < 400:
             response.close()
-            raise _RemoteFailure(f"HTTP {response.status_code} redirect from {url}")
+            raise _RemoteFailureError(
+                f"HTTP {response.status_code} redirect from {url}"
+            )
         return response
 
     def _execute(self, process: str, inputs: FinchInputs, deadline: float) -> _Status:
@@ -343,12 +347,14 @@ class FinchClient:
         try:
             root = ET.fromstring(content)
         except ET.ParseError as exc:
-            raise _RemoteFailure(
+            raise _RemoteFailureError(
                 f"HTTP {response.status_code}, unparsable WPS response: {exc}"
             ) from exc
         status = _parse_status(root)
         if status.state != "ExceptionReport" and not response.ok:
-            raise _RemoteFailure(f"HTTP {response.status_code} with a {status.state}")
+            raise _RemoteFailureError(
+                f"HTTP {response.status_code} with a {status.state}"
+            )
         return status
 
     def _read_capped(
@@ -359,9 +365,9 @@ class FinchClient:
         for chunk in response.iter_content(chunk_size=65536):
             size += len(chunk)
             if size > limit:
-                raise _RemoteFailure(f"Finch response larger than {limit} bytes")
+                raise _RemoteFailureError(f"Finch response larger than {limit} bytes")
             if self._clock() >= deadline:
-                raise _DeadlinePassed("while reading a Finch response")
+                raise _DeadlinePassedError("while reading a Finch response")
             chunks.append(chunk)
         return b"".join(chunks)
 
@@ -372,4 +378,4 @@ class FinchClient:
 
     def _check_origin(self, url: str) -> None:
         if self._url_origin(url) != self._origin:
-            raise _RemoteFailure(f"URL outside the Finch origin: {url}")
+            raise _RemoteFailureError(f"URL outside the Finch origin: {url}")

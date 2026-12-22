@@ -1,5 +1,4 @@
-"""
-Earth Observation Sentinel-2 Data Fetch Process
+"""Earth Observation Sentinel-2 Data Fetch Process.
 
 This process fetches Sentinel-2 data from openEO backends for a given farm polygon,
 calculates vegetation indices (NDVI, EVI, SAVI) and other products, converts to COG,
@@ -84,7 +83,7 @@ class _SentinelRequest:
 
 
 class SentinelFetchProcessor(BaseProcessor):
-    """Processor for fetching and processing Sentinel-2 data via openEO"""
+    """Processor for fetching and processing Sentinel-2 data via openEO."""
 
     _ensure_parcel: Callable[[dict[str, Any]], dict[str, Any]] = staticmethod(
         ensure_bdppad_parcel
@@ -214,8 +213,7 @@ class SentinelFetchProcessor(BaseProcessor):
 
     @staticmethod
     def _get_geometry_from_db(farm_id: int) -> dict:
-        """
-        Retrieve farm geometry from PostGIS database
+        """Retrieve farm geometry from PostGIS database.
 
         Args:
             farm_id: Database ID of the farm
@@ -284,7 +282,7 @@ class SentinelFetchProcessor(BaseProcessor):
 
     @staticmethod
     def _calculate_area_km2(bounds: tuple[float, float, float, float]) -> float:
-        """Calculate area in km² using simple approximation
+        """Calculate area in km² using simple approximation.
 
         Args:
             bounds: Bounding box (west, south, east, north) in decimal degrees
@@ -307,7 +305,7 @@ class SentinelFetchProcessor(BaseProcessor):
 
     @staticmethod
     def _get_required_bands(output_products: list[str]) -> set:
-        """Determine required Sentinel-2 bands based on requested products
+        """Determine required Sentinel-2 bands based on requested products.
 
         Args:
             output_products: List of products to generate
@@ -337,7 +335,7 @@ class SentinelFetchProcessor(BaseProcessor):
         cloud_cover_max: float,
         cloud_mask: bool = True,
     ) -> Any:
-        """Load and prepare Sentinel-2 data cube from openEO
+        """Load and prepare Sentinel-2 data cube from openEO.
 
         Args:
             connection: Authenticated openEO connection
@@ -413,7 +411,7 @@ class SentinelFetchProcessor(BaseProcessor):
         temporal_extent: list[str],
         farm_identifier: str,
     ) -> dict[str, dict[str, Any]]:
-        """Generate output assets from Sentinel-2 data cube
+        """Generate output assets from Sentinel-2 data cube.
 
         Args:
             s2_cube: Loaded and prepared Sentinel-2 data cube
@@ -596,8 +594,7 @@ class SentinelFetchProcessor(BaseProcessor):
         farm_identifier: str,
         cloud_mask: bool = True,
     ) -> tuple[dict[str, dict[str, Any]], bool]:
-        """
-        Fetch Sentinel-2 data from openEO and generate requested products
+        """Fetch Sentinel-2 data from openEO and generate requested products.
 
         Args:
             bbox: Bounding box (west, south, east, north) in decimal degrees
@@ -689,7 +686,7 @@ class SentinelFetchProcessor(BaseProcessor):
     def _calculate_product(
         self, cube: Any, product: str, aggregation_method: str = "median"
     ) -> Any:
-        """Calculate vegetation index or prepare product from data cube
+        """Calculate vegetation index or prepare product from data cube.
 
         Args:
             cube: openEO data cube
@@ -784,7 +781,7 @@ class SentinelFetchProcessor(BaseProcessor):
             )
 
     def _get_product_title(self, product: str) -> str:
-        """Get human-readable title for product"""
+        """Get human-readable title for product."""
         titles: dict[str, str] = {
             "ndvi": "Normalized Difference Vegetation Index (NDVI)",
             "evi": "Enhanced Vegetation Index (EVI)",
@@ -1078,7 +1075,7 @@ class SentinelFetchProcessor(BaseProcessor):
             logger.warning("Could not write STAC marker %s: %s", marker_path, exc)
 
     def _ensure_collection_exists(self) -> None:
-        """Ensure the sentinel2_eo_products collection exists in STAC API"""
+        """Ensure the sentinel2_eo_products collection exists in STAC API."""
         if SentinelFetchProcessor._collection_checked:
             return
 
@@ -1135,7 +1132,7 @@ class SentinelFetchProcessor(BaseProcessor):
             logger.exception("Error ensuring STAC collection exists")
 
     def _post_to_stac_api(self, stac_item: dict[str, Any]) -> bool:
-        """Post STAC item to STAC API
+        """Post STAC item to STAC API.
 
         Args:
             stac_item: STAC item to post
@@ -1216,8 +1213,7 @@ class SentinelFetchProcessor(BaseProcessor):
     def execute(
         self, data: dict[str, Any], outputs: Any | None = None
     ) -> tuple[str, dict[str, Any]]:
-        """
-        Execute the Sentinel-2 data fetch and processing workflow
+        """Execute the Sentinel-2 data fetch and processing workflow.
 
         Args:
             data: Input parameters from process request

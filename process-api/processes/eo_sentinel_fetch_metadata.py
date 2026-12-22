@@ -1,6 +1,4 @@
-"""
-Metadata definition for Sentinel-2 Earth Observation Data Fetch Process
-"""
+"""Metadata definition for Sentinel-2 Earth Observation Data Fetch Process."""
 
 PROCESS_METADATA = {
     "version": "0.1.0",

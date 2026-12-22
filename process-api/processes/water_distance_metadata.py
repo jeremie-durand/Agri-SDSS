@@ -1,6 +1,4 @@
-"""
-OGC API Processes metadata for the water-distance process.
-"""
+"""OGC API Processes metadata for the water-distance process."""
 
 from .spatial_backend.metadata import LOCATION_INPUTS
 

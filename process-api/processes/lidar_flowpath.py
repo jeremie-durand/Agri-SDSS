@@ -1,5 +1,4 @@
-"""
-Quebec LiDAR flow paths and LS factor process (lidar-flowpath).
+"""Quebec LiDAR flow paths and LS factor process (lidar-flowpath).
 
 Fetches the MRNF LiDAR DTM over a field plus an upstream margin, resamples it
 to 2 m in EPSG:32198, fills depressions, routes flow (MFD), and derives slope

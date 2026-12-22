@@ -1,6 +1,4 @@
-"""
-OGC API Processes metadata for the som-field-match process.
-"""
+"""OGC API Processes metadata for the som-field-match process."""
 
 from .spatial_backend.metadata import LOCATION_INPUTS
 
