@@ -154,8 +154,9 @@ class SOMMLBackend:
         mlb: MultiLabelBinarizer,
         log_som_bounds: tuple[float, float],
     ) -> pd.DataFrame:
-        """Apply the same cleaning/filtering/encoding as training, using
-        already-fitted artifacts (transform, not fit) so prediction-time
+        """Apply the same cleaning, filtering and encoding as training.
+
+        It uses already-fitted artifacts (transform, not fit), so prediction-time
         rows are processed identically to how the training pool was.
 
         `mlb` and `log_som_bounds` must come from a prior call to
@@ -293,9 +294,10 @@ class SOMMLBackend:
         independent_vars: list[str],
         scenario_tag: str,
     ) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
-        """Jadid algorithm: inner-split LassoCV FS → GroupKFold image ranking →
-        val-based best_i → final RF (rf_final), evaluated once against
-        test_data to produce `summary`/`preds`.
+        """Run the Jadid algorithm and evaluate it once against test_data.
+
+        The steps are inner-split LassoCV FS → GroupKFold image ranking →
+        val-based best_i → final RF (rf_final), which produces `summary`/`preds`.
 
         rf_final exists purely to produce an honest held-out evaluation score
         before test_data gets folded into the production training set, so

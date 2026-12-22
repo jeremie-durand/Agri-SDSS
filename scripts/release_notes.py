@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Print GitHub release notes grouped by service, then by change type.
+"""Print GitHub release notes grouped by service, then by change type.
 
 Reads ``git log`` output for the merges between two refs on stdin, produced by
 

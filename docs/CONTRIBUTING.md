@@ -229,11 +229,24 @@ Follow the pattern of the seven existing processes in `process-api/processes/`:
 - Use f-strings for formatting
 - Keep functions focused and small
 
-Python is linted with [ruff](https://docs.astral.sh/ruff/) (its default rule set) and formatted
-with isort and black, all through pre-commit. The root [`ruff.toml`](../ruff.toml) sets
-`target-version` to the oldest Python among the service images, so auto-fixes never write
-syntax a service cannot run. Silence a rule on one line only, with the reason on that line or
-just above it: `except Exception:  # noqa: BLE001 - one bad file must not stop the run`.
+Python is linted with [ruff](https://docs.astral.sh/ruff/) and formatted with isort and black,
+all through pre-commit. The root [`ruff.toml`](../ruff.toml) sets `target-version` to the oldest
+Python among the service images, so auto-fixes never write syntax a service cannot run. On top
+of ruff's default rules it selects:
+
+| Rules | Checks |
+| --- | --- |
+| `A`, `N` | names that shadow builtins; PEP 8 naming, exceptions ending in `Error` |
+| `C4`, `PERF`, `SIM113` | comprehensions and built-ins over manual loops; `enumerate()` |
+| `D` (Google convention) | docstrings; test files are exempt, and `__init__` and other magic methods need none |
+| `PTH` | `pathlib.Path` instead of `os.path`, `open()` and `os.listdir` |
+| `T20` | no `print()` outside the CLI tools listed in `ruff.toml` |
+| `TD`, `FIX` | TODO, FIXME, XXX and HACK markers (open an issue instead) |
+| `PLR0915` | more than 50 statements in one function |
+
+Folder-wide exceptions live in `per-file-ignores` in `ruff.toml`, each with its reason. Silence
+a rule on one line only, with the reason on that line or just above it:
+`except Exception:  # noqa: BLE001 - one bad file must not stop the run`.
 
 ### Markdown
 

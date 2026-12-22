@@ -1,5 +1,4 @@
-"""
-Quebec LiDAR Derived Products Fetch Process
+"""Quebec LiDAR Derived Products Fetch Process.
 
 Fetches LiDAR-derived rasters (DTM, CHM, hillshade, slope) from the Quebec MRNF
 open data portal for a given farm polygon, clips them to the farm bounding box,
@@ -162,8 +161,7 @@ class LidarFetchProcessor(BaseProcessor):
     def execute(
         self, data: dict[str, Any], outputs: Any | None = None
     ) -> tuple[str, dict[str, Any]]:
-        """
-        Execute the LiDAR fetch and processing workflow.
+        """Execute the LiDAR fetch and processing workflow.
 
         Args:
             data: Input parameters from process request.
@@ -489,10 +487,10 @@ class LidarFetchProcessor(BaseProcessor):
     def _get_or_build_cog(
         self, cog_path: Path, product: str, build: Callable[[str], None]
     ) -> None:
-        """
-        Reuse an existing COG at cog_path, or build it via the supplied
-        callback. Shared by the tile-fetch loop and the aspect-derivation
-        step, which both cache by output path.
+        """Reuse an existing COG at cog_path, or build it via the supplied callback.
+
+        Shared by the tile-fetch loop and the aspect-derivation step, which both
+        cache by output path.
 
         The callback writes to a temporary path that is renamed onto
         cog_path only once it succeeds, so an interrupted build never leaves
@@ -537,8 +535,7 @@ class LidarFetchProcessor(BaseProcessor):
         bbox: tuple[float, float, float, float],
         deadline: float,
     ) -> None:
-        """
-        Clip one or more raster sources to bbox and write a COG.
+        """Clip one or more raster sources to bbox and write a COG.
 
         Sources are passed directly to gdalwarp — use /vsicurl/<url> paths to
         stream only the required blocks over HTTP without a full download.
@@ -587,12 +584,12 @@ class LidarFetchProcessor(BaseProcessor):
     def _compute_aspect_cog(
         self, dtm_path: str, output_path: str, deadline: float
     ) -> None:
-        """
-        Derive an aspect raster (compass bearing in degrees, 0=North) from a
-        clipped DTM COG. Aspect is not a native MRNF product, so it's
-        computed locally instead of fetched from a tile URL. Flat cells get
-        nodata (-9999) by default, which _masked_zonal_values excludes.
-        gdaldem is killed at deadline (a time.monotonic() value).
+        """Derive an aspect raster from a clipped DTM COG.
+
+        Aspect is a compass bearing in degrees, 0=North. It is not a native MRNF
+        product, so it's computed locally instead of fetched from a tile URL.
+        Flat cells get nodata (-9999) by default, which _masked_zonal_values
+        excludes. gdaldem is killed at deadline (a time.monotonic() value).
         """
         cmd: list[str] = [
             "gdaldem",
@@ -620,8 +617,8 @@ class LidarFetchProcessor(BaseProcessor):
             )
 
     def _run_gdal(self, cmd: list[str], deadline: float) -> subprocess.CompletedProcess:
-        """
-        Run a GDAL command with whatever is left of the request's time budget.
+        """Run a GDAL command with whatever is left of the request's time budget.
+
         subprocess.run kills the command when that runs out, so no GDAL
         process outlives the request; a spent budget never starts one.
         """
@@ -651,10 +648,10 @@ class LidarFetchProcessor(BaseProcessor):
 
     @staticmethod
     def _masked_zonal_values(cog_path: Path, geometry: dict[str, Any]) -> np.ndarray:
-        """
-        Return raster values at pixels that are both valid (not nodata) and
-        inside the exact polygon geometry — not just its bounding box, which
-        is what the COG itself is clipped to.
+        """Return raster values at valid pixels inside the exact polygon geometry.
+
+        Valid means not nodata. Inside means within the polygon, not just its
+        bounding box, which is what the COG itself is clipped to.
         """
         with rasterio.open(cog_path) as src:
             band = src.read(1, masked=True)
@@ -689,9 +686,9 @@ class LidarFetchProcessor(BaseProcessor):
     def _aspect_statistics(
         self, cog_path: Path, geometry: dict[str, Any]
     ) -> dict[str, float | None]:
-        """
-        Circular mean aspect in degrees (compass bearing, 0=North), over the
-        exact farm polygon. Aspect wraps at 360/0, so a naive arithmetic
+        """Circular mean aspect in degrees over the exact farm polygon.
+
+        Aspect is a compass bearing, 0=North, and wraps at 360/0, so a naive arithmetic
         mean is wrong (e.g. 350 deg and 10 deg must average to ~0 deg, not
         ~180 deg) — this uses vector averaging instead.
         """
@@ -720,9 +717,9 @@ class LidarFetchProcessor(BaseProcessor):
         bbox: tuple[float, float, float, float],
         farm_identifier: str,
     ) -> None:
-        """
-        Build the STAC asset entry (with one STAC 1.1 band) for one product,
-        appending it to the caller's accumulators. The band statistics are
+        """Build the STAC asset entry, with one STAC 1.1 band, for one product.
+
+        The entry is appended to the caller's accumulators. The band statistics are
         always recomputed from the COG (a local read), but the STAC item
         itself is only (re)published when there's no cached marker from a
         prior successful publish for this cog_path — see
@@ -830,9 +827,9 @@ class LidarFetchProcessor(BaseProcessor):
         marker_path: Path,
         extra_properties: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """
-        Build a STAC item and publish it to the STAC API. On success, a
-        cache marker is written next to the COG so subsequent calls can
+        """Build a STAC item and publish it to the STAC API.
+
+        On success, a cache marker is written next to the COG so subsequent calls can
         skip re-publishing; a failed publish leaves no marker, so the next
         call retries it instead of the item staying unpublished forever.
 

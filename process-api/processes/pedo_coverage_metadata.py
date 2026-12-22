@@ -1,6 +1,4 @@
-"""
-OGC API Processes metadata for the pedo-coverage process.
-"""
+"""OGC API Processes metadata for the pedo-coverage process."""
 
 from .spatial_backend.metadata import LOCATION_INPUTS
 

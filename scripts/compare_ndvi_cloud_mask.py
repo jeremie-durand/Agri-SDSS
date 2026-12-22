@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Compare parcel mean summer NDVI from sentinel-fetch with and without the
-per-pixel SCL cloud mask (reviewer comment R2.6).
+r"""Compare parcel summer NDVI from sentinel-fetch with and without the SCL mask.
+
+The value compared is the parcel mean, and the mask is the per-pixel SCL cloud
+mask (reviewer comment R2.6).
 
 Two steps, so the parcel sample is fixed and reusable:
 
@@ -8,8 +10,8 @@ Two steps, so the parcel sample is fixed and reusable:
 parcel per 0.5° grid cell, with a fixed seed — and writes them as GeoJSON.
 It reads a local BDPPAD GeoParquet with DuckDB, so run it where the data is::
 
-    python3 scripts/compare_ndvi_cloud_mask.py sample \\
-        --parquet data/duckdb/bdppad_v03_an_2025_s_20260504.parquet \\
+    python3 scripts/compare_ndvi_cloud_mask.py sample \
+        --parquet data/duckdb/bdppad_v03_an_2025_s_20260504.parquet \
         --out ndvi_scl_parcels.geojson --n 30
 
 ``run`` calls sentinel-fetch on the deployed API for every parcel, once with
@@ -19,8 +21,8 @@ composite, NDVI), and writes one CSV row per call. It resumes from an existing
 CSV, so an interrupted run can be restarted. Only the standard library is
 needed::
 
-    python3 scripts/compare_ndvi_cloud_mask.py run \\
-        --base-url https://<host> --parcels ndvi_scl_parcels.geojson \\
+    python3 scripts/compare_ndvi_cloud_mask.py run \
+        --base-url https://<host> --parcels ndvi_scl_parcels.geojson \
         --year 2025 --out ndvi_scl_comparison.csv
 
 ``scenes`` counts, for every parcel, the Sentinel-2 L2A scenes over the same

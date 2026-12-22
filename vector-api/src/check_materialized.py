@@ -82,6 +82,7 @@ def check(manager: DuckDBManager) -> int:
 
 
 def main() -> int:
+    """Check every collection and return the exit code described above."""
     try:
         manager = DuckDBManager()
     except DuckDBConfigError as e:

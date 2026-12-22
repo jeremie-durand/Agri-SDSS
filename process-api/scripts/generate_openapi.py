@@ -1,3 +1,5 @@
+"""Write the pygeoapi OpenAPI document named by PYGEOAPI_OPENAPI at start-up."""
+
 import os
 import sys
 import traceback

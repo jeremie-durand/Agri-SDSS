@@ -1,5 +1,4 @@
-"""
-Climate data backend package.
+"""Climate data backend package.
 
 Provides CMIP6 climate projection access via PAVICS THREDDS OPeNDAP
 and agronomic climate indicator computations.

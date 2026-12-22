@@ -578,7 +578,7 @@ def test_convert_to_cog_failure(processor_instance, tmp_path):
 
 def _fake_gdalwarp(cmd, **kwargs):
     """subprocess.run stand-in that writes the output gdalwarp was given."""
-    with open(cmd[-1], "wb") as f:
+    with Path(cmd[-1]).open("wb") as f:
         f.write(b"complete")
     return MagicMock(returncode=0, stderr="")
 
@@ -603,7 +603,7 @@ def test_convert_to_cog_exposes_the_cog_only_once_complete(
     assert seen["output_path"] != str(output_file)
     assert not seen["output_path"].endswith(".tif")
     assert seen["cog_existed_during_build"] is False
-    assert os.listdir(tmp_path) == ["sentinel2_geom_x_ndvi.tif"]
+    assert [entry.name for entry in tmp_path.iterdir()] == ["sentinel2_geom_x_ndvi.tif"]
 
 
 def test_convert_to_cog_removes_partial_file_on_gdal_failure(
@@ -613,7 +613,7 @@ def test_convert_to_cog_removes_partial_file_on_gdal_failure(
     output_file = tmp_path / "sentinel2_geom_x_ndvi.tif"
 
     def failing_gdalwarp(cmd, **kwargs):
-        with open(cmd[-1], "wb") as f:
+        with Path(cmd[-1]).open("wb") as f:
             f.write(b"trunc")
         return MagicMock(returncode=1, stderr="GDAL error")
 
@@ -623,7 +623,7 @@ def test_convert_to_cog_removes_partial_file_on_gdal_failure(
     ):
         processor_instance._convert_to_cog(tmp_path / "in.tif", output_file)
 
-    assert os.listdir(tmp_path) == []
+    assert [entry.name for entry in tmp_path.iterdir()] == []
 
 
 def test_convert_to_cog_removes_partial_file_when_gdal_cannot_run(
@@ -633,7 +633,7 @@ def test_convert_to_cog_removes_partial_file_when_gdal_cannot_run(
     output_file = tmp_path / "sentinel2_geom_x_ndvi.tif"
 
     def crashing_gdalwarp(cmd, **kwargs):
-        with open(cmd[-1], "wb") as f:
+        with Path(cmd[-1]).open("wb") as f:
             f.write(b"trunc")
         raise OSError("gdalwarp crashed")
 
@@ -643,7 +643,7 @@ def test_convert_to_cog_removes_partial_file_when_gdal_cannot_run(
     ):
         processor_instance._convert_to_cog(tmp_path / "in.tif", output_file)
 
-    assert os.listdir(tmp_path) == []
+    assert [entry.name for entry in tmp_path.iterdir()] == []
 
 
 def test_convert_to_cog_with_real_gdalwarp_yields_a_cog(processor_instance, tmp_path):
@@ -657,7 +657,10 @@ def test_convert_to_cog_with_real_gdalwarp_yields_a_cog(processor_instance, tmp_
     with rasterio.open(output_file) as src:
         assert src.driver == "GTiff"
         assert src.read(1).ravel().tolist() == pytest.approx([0.1, 0.2, 0.3, 0.4])
-    assert sorted(os.listdir(tmp_path)) == ["sentinel2_geom_x_ndvi.tif", "source.tif"]
+    assert sorted(entry.name for entry in tmp_path.iterdir()) == [
+        "sentinel2_geom_x_ndvi.tif",
+        "source.tif",
+    ]
 
 
 def test_convert_to_cog_overwrites_a_leftover_partial_file(
@@ -673,7 +676,10 @@ def test_convert_to_cog_overwrites_a_leftover_partial_file(
 
     with rasterio.open(output_file) as src:
         assert src.read(1).ravel().tolist() == pytest.approx([0.1, 0.2, 0.3, 0.4])
-    assert sorted(os.listdir(tmp_path)) == ["sentinel2_geom_x_ndvi.tif", "source.tif"]
+    assert sorted(entry.name for entry in tmp_path.iterdir()) == [
+        "sentinel2_geom_x_ndvi.tif",
+        "source.tif",
+    ]
 
 
 def test_worker_killed_mid_write_leaves_no_cog_and_next_call_rebuilds(
@@ -692,7 +698,7 @@ def test_worker_killed_mid_write_leaves_no_cog_and_next_call_rebuilds(
     writing = context.Event()
 
     def gdalwarp_until_killed(cmd, **kwargs):
-        with open(cmd[-1], "wb") as f:
+        with Path(cmd[-1]).open("wb") as f:
             f.write(b"II*\x00truncated")
             f.flush()
             writing.set()
@@ -713,13 +719,17 @@ def test_worker_killed_mid_write_leaves_no_cog_and_next_call_rebuilds(
             worker.kill()
 
     assert worker.exitcode == -signal.SIGKILL
-    assert os.listdir(output_dir) == ["sentinel2_geom_x_ndvi.tif.partial"]
+    assert [entry.name for entry in output_dir.iterdir()] == [
+        "sentinel2_geom_x_ndvi.tif.partial"
+    ]
 
     processor_instance._convert_to_cog(source, output_file)
 
     with rasterio.open(output_file) as src:
         assert src.read(1).ravel().tolist() == pytest.approx([0.1, 0.2, 0.3, 0.4])
-    assert os.listdir(output_dir) == ["sentinel2_geom_x_ndvi.tif"]
+    assert [entry.name for entry in output_dir.iterdir()] == [
+        "sentinel2_geom_x_ndvi.tif"
+    ]
 
 
 # ------------------------------------------
@@ -1001,7 +1011,7 @@ def test_create_stac_item_writes_marker_only_on_publish_success(
             marker_path=marker_path,
         )
 
-    assert os.path.exists(marker_path)
+    assert marker_path.exists()
 
 
 @pytest.mark.unit
@@ -1023,7 +1033,7 @@ def test_create_stac_item_no_marker_on_publish_failure(
             marker_path=marker_path,
         )
 
-    assert not os.path.exists(marker_path)
+    assert not marker_path.exists()
 
 
 @pytest.mark.unit

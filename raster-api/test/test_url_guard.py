@@ -4,7 +4,6 @@ A probe app echoes the ``url`` it receives, so each test sees exactly what the
 guard lets through, wired with the locale middleware the way main.py wires it.
 """
 
-import os
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -166,7 +165,7 @@ def test_symlink_out_of_folder_refused(probe: TestClient, cog_root: Path) -> Non
     """A link inside the folder that points outside it is refused."""
     outside = cog_root.parent / "secret.tif"
     outside.write_bytes(b"tif")
-    os.symlink(outside, cog_root / "link.tif")
+    (cog_root / "link.tif").symlink_to(outside)
     resp = probe.get("/probe", params={"url": f"{cog_root}/link.tif"})
     assert resp.status_code == 400
 

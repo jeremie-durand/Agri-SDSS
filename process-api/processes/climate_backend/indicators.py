@@ -1,5 +1,4 @@
-"""
-Agronomic climate indicator functions.
+"""Agronomic climate indicator functions.
 
 All functions operate on numpy arrays in °C or mm/day (after unit conversion).
 Scalar indicators (frost_days, heat_stress_days, pr_total, pr_days) return a

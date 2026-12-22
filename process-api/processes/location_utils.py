@@ -1,5 +1,4 @@
-"""
-Shared location-resolution utilities for OGC process inputs.
+"""Shared location-resolution utilities for OGC process inputs.
 
 Converts a location specification (farm_id, point, bbox, or polygon) into
 a bounding box and optional polygon GeoJSON for spatial queries.

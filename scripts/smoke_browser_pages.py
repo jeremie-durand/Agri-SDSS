@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-Smoke-check the HTML pages and CORS headers the APIs serve through home nginx.
+"""Smoke-check the HTML pages and CORS headers the APIs serve through home nginx.
 
 Each service's own tests call it without the proxy, so they cannot see defects
 that only appear once home and Caddy sit in front of it. For every page below,
@@ -38,6 +37,7 @@ import sys
 import urllib.error
 import urllib.request
 from html.parser import HTMLParser
+from pathlib import Path
 from urllib.parse import quote, urljoin, urlparse
 
 BASE_URL: str = os.environ.get("SMOKE_BASE_URL", "http://home:8080").rstrip("/")
@@ -503,21 +503,17 @@ def stac_catalog_is_empty() -> bool:
         return False
 
 
-def main() -> int:
-    """Run every check and return the process exit code."""
-    with open(CADDYFILE, encoding="utf-8") as caddyfile:
-        directives = api_csp(caddyfile.read())
-
-    pages = list(HTML_PAGES)
+def html_pages() -> list[str]:
+    """HTML_PAGES, plus one items page when a PostGIS collection is listed."""
     items_page = first_collection_items_page()
     if items_page:
-        pages.append(items_page)
-    else:
-        print(
-            "note: no PostGIS collection listed, items page not checked",
-            flush=True,
-        )
+        return [*HTML_PAGES, items_page]
+    print("note: no PostGIS collection listed, items page not checked", flush=True)
+    return list(HTML_PAGES)
 
+
+def check_html_pages(pages: list[str], directives: dict[str, list[str]]) -> list[str]:
+    """Failures of the HTML pages: status, CORS, content type, links and CSP."""
     failures: list[str] = []
     for path in pages:
         status, acao, content_type, body = fetch(path, "text/html")
@@ -529,60 +525,81 @@ def main() -> int:
             failures.append(f"{path}: expected HTML, got {content_type!r}")
             continue
         failures += check_html_page(path, f"{BASE_URL}{path}", body, directives)
+    return failures
 
-    for path in CORS_ONLY_PAGES:
-        status, acao, _, _ = fetch(path, "application/json")
-        if status != 200:
-            failures.append(f"{path}: HTTP {status}")
-            continue
-        failures += check_cors(path, acao)
 
-    for path in LANDING_PAGES:
+def check_json_pages() -> list[str]:
+    """Failures of the CORS-only pages, then of the landing pages and their links."""
+    failures: list[str] = []
+    for path in CORS_ONLY_PAGES + LANDING_PAGES:
         status, acao, _, body = fetch(path, "application/json")
         if status != 200:
             failures.append(f"{path}: HTTP {status}")
             continue
         failures += check_cors(path, acao)
-        failures += check_landing_links(path, body)
+        if path in LANDING_PAGES:
+            failures += check_landing_links(path, body)
+    return failures
 
-    for path in REDIRECT_PAGES:
-        failures += check_redirect(path)
 
-    for path in OPENAPI_SPECS:
-        failures += check_openapi_spec(path)
-
+def check_external_pages() -> list[str]:
+    """CORS failures of the proxied external APIs; one that is down is only noted."""
+    failures: list[str] = []
     for path in EXTERNAL_CORS_PAGES:
         status, acao, _, _ = fetch(path, "application/json")
         if status != 200:
             print(f"note: {path} upstream got HTTP {status}, not checked", flush=True)
             continue
         failures += check_cors(path, acao)
+    return failures
 
-    stac_probes, stac_failures = stac_read_only_probes()
-    failures += stac_failures
-    for method, path in PUBLIC_WRITES + stac_probes:
-        failures += check_read_only(method, path)
-    for path, expected in PUBLIC_POSTS:
-        failures += check_public_post(path, expected)
 
+def report(failures: list[str], checked: int) -> int:
+    """Print the failures and the URL count, and return the process exit code."""
     for failure in failures:
         print(f"✗ {failure}", flush=True)
-    checked = (
-        len(pages)
-        + len(CORS_ONLY_PAGES)
-        + len(LANDING_PAGES)
-        + len(REDIRECT_PAGES)
-        + len(OPENAPI_SPECS)
-        + len(EXTERNAL_CORS_PAGES)
-        + len(PUBLIC_WRITES)
-        + len(stac_probes)
-        + len(PUBLIC_POSTS)
-    )
     if failures:
         print(f"{len(failures)} failure(s) across {checked} URLs", flush=True)
         return 1
     print(f"✓ {checked} URLs passed", flush=True)
     return 0
+
+
+def main() -> int:
+    """Run every check and return the process exit code."""
+    directives = api_csp(Path(CADDYFILE).read_text(encoding="utf-8"))
+    pages = html_pages()
+
+    failures = check_html_pages(pages, directives)
+    failures += check_json_pages()
+    for path in REDIRECT_PAGES:
+        failures += check_redirect(path)
+    for path in OPENAPI_SPECS:
+        failures += check_openapi_spec(path)
+    failures += check_external_pages()
+
+    stac_probes, stac_failures = stac_read_only_probes()
+    failures += stac_failures
+    write_probes = PUBLIC_WRITES + stac_probes
+    for method, path in write_probes:
+        failures += check_read_only(method, path)
+    for path, expected in PUBLIC_POSTS:
+        failures += check_public_post(path, expected)
+
+    checked = sum(
+        len(urls)
+        for urls in (
+            pages,
+            CORS_ONLY_PAGES,
+            LANDING_PAGES,
+            REDIRECT_PAGES,
+            OPENAPI_SPECS,
+            EXTERNAL_CORS_PAGES,
+            write_probes,
+            PUBLIC_POSTS,
+        )
+    )
+    return report(failures, checked)
 
 
 if __name__ == "__main__":

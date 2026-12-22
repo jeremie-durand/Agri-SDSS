@@ -1,5 +1,4 @@
-"""
-Quebec LiDAR Tile Index
+"""Quebec LiDAR Tile Index.
 
 Provides spatial lookup of MRNF LiDAR tile download URLs by bounding box.
 The tile index is sourced from the publicly available GeoJSON published by
@@ -37,8 +36,7 @@ logger = logging.getLogger(__name__)
 
 
 class LidarTileIndex:
-    """
-    Spatial index of Quebec MRNF LiDAR tiles.
+    """Spatial index of Quebec MRNF LiDAR tiles.
 
     Downloads the GeoJSON tile index on first use and caches it to disk.
     Subsequent calls use the cache until it expires (24 h by default).
@@ -62,8 +60,7 @@ class LidarTileIndex:
         bbox: tuple[float, float, float, float],
         products: list[str],
     ) -> dict[str, list[str]]:
-        """
-        Return download URLs for tiles that intersect the given bbox.
+        """Return download URLs for tiles that intersect the given bbox.
 
         Args:
             bbox: Bounding box (west, south, east, north) in EPSG:4326.

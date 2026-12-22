@@ -1,6 +1,4 @@
-"""
-OGC API Processes metadata for the eodag-search process.
-"""
+"""OGC API Processes metadata for the eodag-search process."""
 
 from typing import Any
 

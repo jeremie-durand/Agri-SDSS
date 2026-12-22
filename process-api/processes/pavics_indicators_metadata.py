@@ -1,6 +1,4 @@
-"""
-OGC API Processes metadata for the pavics-indicators process.
-"""
+"""OGC API Processes metadata for the pavics-indicators process."""
 
 from typing import Any
 

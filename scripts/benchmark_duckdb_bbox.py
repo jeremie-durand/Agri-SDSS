@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
-"""Benchmark a bbox spatial filter: raw read_parquet() vs. the materialized,
-RTree-indexed DuckDB table.
+r"""Benchmark a bbox filter: raw read_parquet() vs. the materialized RTree table.
 
 Validates the win described in GitHub issue #104: numberMatched must be
 identical between the two paths (indexing must not change results, only
 speed), and reports mean/median/stdev over n warm-cache trials for each.
 
 Example:
-    docker compose run --rm \\
-        -v "$(pwd)/scripts/benchmark_duckdb_bbox.py:/tmp/benchmark_duckdb_bbox.py:ro" \\
-        vector-api \\
-        python3 /tmp/benchmark_duckdb_bbox.py \\
-        --collection bdppad_v03_an_2025_s_20260504 \\
-        --bbox -74.0 45.0 -72.5 45.7 \\
+    docker compose run --rm \
+        -v "$(pwd)/scripts/benchmark_duckdb_bbox.py:/tmp/benchmark_duckdb_bbox.py:ro" \
+        vector-api \
+        python3 /tmp/benchmark_duckdb_bbox.py \
+        --collection bdppad_v03_an_2025_s_20260504 \
+        --bbox -74.0 45.0 -72.5 45.7 \
         --trials 10
 """
 
@@ -61,7 +60,7 @@ def _report(label: str, counts: list, durations_ms: list) -> int:
     return counts[0]
 
 
-def main() -> None:
+def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--collection", required=True)
     parser.add_argument(
@@ -75,8 +74,38 @@ def main() -> None:
         metavar=("MINX", "MINY", "MAXX", "MAXY"),
     )
     parser.add_argument("--trials", type=int, default=10)
-    args = parser.parse_args()
+    return parser.parse_args()
 
+
+def _benchmark(
+    conn: duckdb.DuckDBPyConnection, query: str, trials: int, label: str
+) -> tuple[int, float]:
+    """Time one path after a warm-up; return its numberMatched and mean ms."""
+    _load_spatial(conn)
+    conn.execute(query).fetchone()  # discarded warm-up, not timed
+    counts, durations_ms = _time_trials(conn, query, trials)
+    return _report(label, counts, durations_ms), statistics.mean(durations_ms)
+
+
+def _compare(
+    raw_matched: int, raw_mean_ms: float, idx_matched: int, idx_mean_ms: float
+) -> None:
+    """Print the speedup, or exit 1 when the two paths count differently."""
+    print()
+    if raw_matched != idx_matched:
+        print(
+            f"MISMATCH: read_parquet numberMatched={raw_matched} != "
+            f"materialized numberMatched={idx_matched}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    print(f"numberMatched consistent across both paths: {raw_matched}")
+    print(f"speedup: {raw_mean_ms / idx_mean_ms:.2f}x")
+
+
+def main() -> None:
+    """Benchmark both paths; exit 1 on a missing file or differing counts."""
+    args = _parse_args()
     data_dir = Path(args.data_dir)
     parquet_path = data_dir / f"{args.collection}.parquet"
     duckdb_path = data_dir / f"{args.collection}.duckdb"
@@ -85,14 +114,12 @@ def main() -> None:
         print(f"ERROR: Parquet file not found: {parquet_path}", file=sys.stderr)
         sys.exit(1)
 
-    raw_conn = duckdb.connect(database=":memory:")
-    _load_spatial(raw_conn)
     escaped_path = str(parquet_path).replace("'", "''")
     raw_query = _bbox_count_query(f"read_parquet('{escaped_path}')", tuple(args.bbox))
-    raw_conn.execute(raw_query).fetchone()  # discarded warm-up, not timed
-    raw_counts, raw_durations = _time_trials(raw_conn, raw_query, args.trials)
-    raw_conn.close()
-    raw_matched = _report("read_parquet (no index)", raw_counts, raw_durations)
+    with duckdb.connect(database=":memory:") as conn:
+        raw_matched, raw_mean_ms = _benchmark(
+            conn, raw_query, args.trials, "read_parquet (no index)"
+        )
 
     if not duckdb_path.exists():
         print(
@@ -103,25 +130,13 @@ def main() -> None:
         )
         sys.exit(1)
 
-    idx_conn = duckdb.connect(database=str(duckdb_path), read_only=True)
-    _load_spatial(idx_conn)
     idx_query = _bbox_count_query("items", tuple(args.bbox))
-    idx_conn.execute(idx_query).fetchone()  # discarded warm-up, not timed
-    idx_counts, idx_durations = _time_trials(idx_conn, idx_query, args.trials)
-    idx_conn.close()
-    idx_matched = _report("materialized (RTree index)", idx_counts, idx_durations)
-
-    print()
-    if raw_matched != idx_matched:
-        print(
-            f"MISMATCH: read_parquet numberMatched={raw_matched} != "
-            f"materialized numberMatched={idx_matched}",
-            file=sys.stderr,
+    with duckdb.connect(database=str(duckdb_path), read_only=True) as conn:
+        idx_matched, idx_mean_ms = _benchmark(
+            conn, idx_query, args.trials, "materialized (RTree index)"
         )
-        sys.exit(1)
-    print(f"numberMatched consistent across both paths: {raw_matched}")
-    speedup = statistics.mean(raw_durations) / statistics.mean(idx_durations)
-    print(f"speedup: {speedup:.2f}x")
+
+    _compare(raw_matched, raw_mean_ms, idx_matched, idx_mean_ms)
 
 
 if __name__ == "__main__":

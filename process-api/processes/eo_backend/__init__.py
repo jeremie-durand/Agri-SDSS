@@ -1,6 +1,4 @@
-"""
-Earth Observation backend for the sentinel-fetch OGC process.
-"""
+"""Earth Observation backend for the sentinel-fetch OGC process."""
 
 from .vegetation_indices import (
     calculate_evi,

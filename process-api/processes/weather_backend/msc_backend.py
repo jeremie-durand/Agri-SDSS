@@ -1,5 +1,4 @@
-"""
-MSC GeoMet OGC API backend for the msc-observations process.
+"""MSC GeoMet OGC API backend for the msc-observations process.
 
 Queries the Meteorological Service of Canada (ECCC) open data API
 at https://api.weather.gc.ca for near real-time and historical

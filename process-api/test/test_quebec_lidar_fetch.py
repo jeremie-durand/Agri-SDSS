@@ -678,7 +678,7 @@ def test_slope_summary_is_filled_on_a_cache_hit(tmp_path, monkeypatch):
         "stac_version": "1.1.0",
         "assets": {"slope": {}, "preview": {}, "tilejson": {}},
     }
-    with open(f"{cog_path}.stac.json", "w") as f:
+    with Path(f"{cog_path}.stac.json").open("w") as f:
         json.dump(cached, f)
     statistics = {"mean_degrees": 4.2, "mean_percent": 7.3}
     summaries: dict = {}
@@ -1027,14 +1027,14 @@ def _fake_gdalwarp(cmd, **kwargs):
     the on-disk cache check in _get_or_build_cog behaves realistically
     across repeated execute() calls."""
     output_path = cmd[-1]
-    with open(output_path, "wb") as f:
+    with Path(output_path).open("wb") as f:
         f.write(b"fake")
     return MagicMock(returncode=0, stderr="")
 
 
 def _fake_compute_aspect(dtm_path, output_path, deadline):
     """_compute_aspect_cog stand-in that writes its output, like gdaldem."""
-    with open(output_path, "wb") as f:
+    with Path(output_path).open("wb") as f:
         f.write(b"fake")
 
 
@@ -1383,7 +1383,7 @@ def test_execute_timeout_caches_and_publishes_nothing(
     timeout = mock_run.call_args.kwargs["timeout"]
     assert 0 < timeout <= LidarFetchProcessor.PROCESS_TIME_BUDGET_SECONDS < 600
     mock_post.assert_not_called()
-    entries = os.listdir(tmp_path)
+    entries = [entry.name for entry in tmp_path.iterdir()]
     assert len(entries) == 1
     assert entries[0].startswith("lidar_slope_")
     assert entries[0].endswith(".tif.lock")
@@ -1506,20 +1506,20 @@ def test_get_or_build_cog_invalidates_stale_marker_on_rebuild(
     cog_path = tmp_path / "lidar_dtm_test.tif"
     marker_path = Path(f"{cog_path}.stac.json")
 
-    with open(marker_path, "w") as f:
+    with marker_path.open("w") as f:
         json.dump({"id": "stale"}, f)
 
     build_called = []
 
     def fake_build(output_path):
         build_called.append(True)
-        with open(output_path, "wb") as f:
+        with Path(output_path).open("wb") as f:
             f.write(b"fake")
 
     processor_instance._get_or_build_cog(cog_path, "dtm", fake_build)
 
     assert build_called == [True]
-    assert not os.path.exists(marker_path)
+    assert not marker_path.exists()
 
 
 @pytest.mark.unit
@@ -1534,8 +1534,8 @@ def test_get_or_build_cog_exposes_the_cog_only_once_complete(
 
     def fake_build(output_path):
         seen["output_path"] = output_path
-        seen["cog_existed_during_build"] = os.path.exists(cog_path)
-        with open(output_path, "wb") as f:
+        seen["cog_existed_during_build"] = cog_path.exists()
+        with Path(output_path).open("wb") as f:
             f.write(b"complete")
 
     processor_instance._get_or_build_cog(cog_path, "dtm", fake_build)
@@ -1543,9 +1543,9 @@ def test_get_or_build_cog_exposes_the_cog_only_once_complete(
     assert seen["output_path"] != str(cog_path)
     assert not seen["output_path"].endswith(".tif")
     assert seen["cog_existed_during_build"] is False
-    with open(cog_path, "rb") as f:
+    with cog_path.open("rb") as f:
         assert f.read() == b"complete"
-    assert sorted(os.listdir(tmp_path)) == [
+    assert sorted(entry.name for entry in tmp_path.iterdir()) == [
         "lidar_dtm_test.tif",
         "lidar_dtm_test.tif.lock",
     ]
@@ -1557,14 +1557,14 @@ def test_get_or_build_cog_removes_partial_file_on_failure(processor_instance, tm
     cog_path = tmp_path / "lidar_dtm_test.tif"
 
     def failing_build(output_path):
-        with open(output_path, "wb") as f:
+        with Path(output_path).open("wb") as f:
             f.write(b"trunc")
         raise ProcessorExecuteError("gdalwarp failed")
 
     with pytest.raises(ProcessorExecuteError):
         processor_instance._get_or_build_cog(cog_path, "dtm", failing_build)
 
-    assert os.listdir(tmp_path) == ["lidar_dtm_test.tif.lock"]
+    assert [entry.name for entry in tmp_path.iterdir()] == ["lidar_dtm_test.tif.lock"]
 
 
 @pytest.mark.unit
@@ -1585,7 +1585,7 @@ def test_get_or_build_cog_with_real_gdalwarp_yields_a_cog(processor_instance, tm
     with rasterio.open(cog_path) as src:
         assert src.driver == "GTiff"
         assert src.read(1).tolist() == [[1.0, 2.0], [3.0, 4.0]]
-    assert sorted(os.listdir(tmp_path)) == [
+    assert sorted(entry.name for entry in tmp_path.iterdir()) == [
         "lidar_dtm_test.tif",
         "lidar_dtm_test.tif.lock",
         "source.tif",
@@ -1617,7 +1617,7 @@ def test_worker_killed_mid_write_leaves_no_cog_and_next_call_rebuilds(
     writing = context.Event()
 
     def build_until_killed(output_path):
-        with open(output_path, "wb") as f:
+        with Path(output_path).open("wb") as f:
             f.write(truncated_bytes)
             f.flush()
             writing.set()
@@ -1637,7 +1637,7 @@ def test_worker_killed_mid_write_leaves_no_cog_and_next_call_rebuilds(
             worker.kill()
 
     assert worker.exitcode == -signal.SIGKILL
-    assert sorted(os.listdir(output_dir)) == [
+    assert sorted(entry.name for entry in output_dir.iterdir()) == [
         "lidar_dtm_test.tif.lock",
         "lidar_dtm_test.tif.partial",
     ]
@@ -1652,7 +1652,7 @@ def test_worker_killed_mid_write_leaves_no_cog_and_next_call_rebuilds(
 
     with rasterio.open(cog_path) as src:
         assert src.read(1).tolist() == [[1.0, 2.0], [3.0, 4.0]]
-    assert sorted(os.listdir(output_dir)) == [
+    assert sorted(entry.name for entry in output_dir.iterdir()) == [
         "lidar_dtm_test.tif",
         "lidar_dtm_test.tif.lock",
     ]
@@ -1664,18 +1664,18 @@ def test_get_or_build_cog_overwrites_a_leftover_partial_file(
 ):
     """A partial file left by a killed worker must not block the next build."""
     cog_path = tmp_path / "lidar_dtm_test.tif"
-    with open(f"{cog_path}.partial", "wb") as f:
+    with Path(f"{cog_path}.partial").open("wb") as f:
         f.write(b"stale")
 
     def fake_build(output_path):
-        with open(output_path, "wb") as f:
+        with Path(output_path).open("wb") as f:
             f.write(b"fresh")
 
     processor_instance._get_or_build_cog(cog_path, "dtm", fake_build)
 
-    with open(cog_path, "rb") as f:
+    with cog_path.open("rb") as f:
         assert f.read() == b"fresh"
-    assert sorted(os.listdir(tmp_path)) == [
+    assert sorted(entry.name for entry in tmp_path.iterdir()) == [
         "lidar_dtm_test.tif",
         "lidar_dtm_test.tif.lock",
     ]
@@ -1686,9 +1686,9 @@ def test_get_or_build_cog_keeps_marker_on_cache_hit(processor_instance, tmp_path
     """A COG cache hit (no rebuild) must leave an existing marker intact."""
     cog_path = tmp_path / "lidar_dtm_test.tif"
     marker_path = Path(f"{cog_path}.stac.json")
-    with open(cog_path, "wb") as f:
+    with cog_path.open("wb") as f:
         f.write(b"fake")
-    with open(marker_path, "w") as f:
+    with marker_path.open("w") as f:
         json.dump({"id": "cached"}, f)
 
     build_called = []
@@ -1697,8 +1697,8 @@ def test_get_or_build_cog_keeps_marker_on_cache_hit(processor_instance, tmp_path
     )
 
     assert build_called == []
-    assert os.path.exists(marker_path)
-    assert not os.path.exists(f"{cog_path}.lock")
+    assert marker_path.exists()
+    assert not Path(f"{cog_path}.lock").exists()
 
 
 BUILD_SECONDS = 1.0
@@ -1715,9 +1715,9 @@ def _build_concurrently(
     def slow_logging_build(output_path: str) -> None:
         started = time.time()
         time.sleep(BUILD_SECONDS)
-        with open(output_path, "wb") as f:
+        with Path(output_path).open("wb") as f:
             f.write(b"built")
-        with open(runs_log, "a") as log:
+        with Path(runs_log).open("a") as log:
             log.write(json.dumps({"start": started, "end": time.time()}) + "\n")
 
     def run(cog_path: Path) -> None:
@@ -1736,7 +1736,7 @@ def _build_concurrently(
                 child.kill()
                 child.join()
     assert [child.exitcode for child in children] == [0] * len(children)
-    with open(runs_log) as log:
+    with Path(runs_log).open() as log:
         runs = [json.loads(line) for line in log]
     return sorted(runs, key=lambda entry: entry["start"])
 
@@ -1754,9 +1754,9 @@ def test_concurrent_builds_of_the_same_cog_build_once(
     )
 
     assert len(runs) == 1
-    with open(cog_path, "rb") as f:
+    with cog_path.open("rb") as f:
         assert f.read() == b"built"
-    assert not os.path.exists(f"{cog_path}.partial")
+    assert not Path(f"{cog_path}.partial").exists()
 
 
 @pytest.mark.unit
@@ -1870,7 +1870,7 @@ def test_execute_republishes_when_marker_is_from_an_older_stac_version(
 
     assert mock_post.call_count == 2
     assert mock_post.call_args[0][0]["stac_version"] == "1.1.0"
-    with open(legacy_marker) as f:
+    with legacy_marker.open() as f:
         assert json.load(f)["stac_version"] == "1.1.0"
 
 
@@ -1899,7 +1899,7 @@ def test_create_stac_item_writes_marker_only_on_publish_success(
             marker_path=marker_path,
         )
 
-    assert os.path.exists(marker_path)
+    assert marker_path.exists()
 
 
 @pytest.mark.unit
@@ -1919,7 +1919,7 @@ def test_create_stac_item_no_marker_on_publish_failure(processor_instance, tmp_p
             marker_path=marker_path,
         )
 
-    assert not os.path.exists(marker_path)
+    assert not marker_path.exists()
 
 
 # ---------------------------------------------------------------------------
@@ -2099,7 +2099,7 @@ def test_stale_marker_without_render_assets_is_republished(tmp_path, monkeypatch
     cog_path = tmp_path / "lidar_dtm_geom_abc123.tif"
     _write_test_raster(str(cog_path), [[10.0, 20.0], [30.0, 40.0]])
     marker_path = Path(f"{cog_path}.stac.json")
-    with open(marker_path, "w") as f:
+    with marker_path.open("w") as f:
         json.dump(
             {"id": "lidar_dtm_geom_abc123", "assets": {"dtm": {"href": "/data/x.tif"}}},
             f,
@@ -2145,7 +2145,7 @@ def test_current_marker_is_a_cache_hit(tmp_path, monkeypatch):
         "stac_version": "1.1.0",
         "assets": {"dtm": {}, "preview": {}, "tilejson": {}},
     }
-    with open(marker_path, "w") as f:
+    with marker_path.open("w") as f:
         json.dump(cached, f)
 
     processor = LidarFetchProcessor.__new__(LidarFetchProcessor)

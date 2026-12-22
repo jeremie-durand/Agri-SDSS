@@ -1,5 +1,4 @@
-"""
-SOM field match OGC API – Processes implementation.
+"""SOM field match OGC API – Processes implementation.
 
 Returns the SOM field boundaries near a parcel, GEE-positive fields first.
 """

@@ -1,5 +1,4 @@
-"""
-PAVICS THREDDS OPeNDAP backend for the weather-timeseries process.
+"""PAVICS THREDDS OPeNDAP backend for the weather-timeseries process.
 
 Provides the WeatherSource Protocol and PAVICSBackend implementation.
 Data is accessed lazily via xarray + pydap (no API key required).

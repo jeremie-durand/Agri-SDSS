@@ -1,5 +1,4 @@
-"""
-PAVICS Indicators OGC API – Processes implementation.
+"""PAVICS Indicators OGC API – Processes implementation.
 
 Computes agro-climate indicators with Finch (xclim) on PAVICS for a location,
 dataset and period, and returns a GeoJSON Feature with one value per period and

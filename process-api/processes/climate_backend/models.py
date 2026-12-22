@@ -1,6 +1,6 @@
-"""
-Pydantic models for climate-timeseries and climate-indicators process
-input validation and GeoJSON output.
+"""Pydantic models for the climate-timeseries and climate-indicators processes.
+
+They validate the process inputs and shape the GeoJSON output.
 """
 
 from __future__ import annotations

@@ -1,6 +1,4 @@
-"""
-Pydantic models for weather-timeseries process input validation and GeoJSON output.
-"""
+"""Pydantic models for weather-timeseries input validation and GeoJSON output."""
 
 from __future__ import annotations
 

@@ -1,5 +1,4 @@
-"""
-Configuration constants for the Quebec MRNF LiDAR tile index.
+"""Configuration constants for the Quebec MRNF LiDAR tile index.
 
 Deliberately constants rather than environment variables. PRODUCT_COLUMN,
 DERIVED_PRODUCTS and VALID_PRODUCTS are a schema contract with the MRNF

@@ -41,14 +41,17 @@ where it differs.
 - Prefer comprehensions, built-ins (`sum`, `any`, `zip`) and `enumerate()` to
   manual loops and index counters (`range(len(...))`).
 - Service code reports through logging; `print()` is for the output of CLI
-  tools (`scripts/`, `make check-*`, `agri_i18n/check.py`).
+  tools, each listed under `T20` in `ruff.toml`'s `per-file-ignores`: add a new
+  tool there.
 - Delete dead and commented-out code in the change that makes it dead, and turn
   each new TODO, FIXME or BUG into a GitHub issue.
 - Docstrings follow PEP 257 in Google style: a one-line summary, then `Args:`,
   `Returns:`, `Raises:` and `Notes:` as needed.
 - General Python style (PEP 8, 88-char lines, docstrings) is in
   [docs/CONTRIBUTING.md](../../docs/CONTRIBUTING.md#code-style) and enforced
-  by pre-commit.
+  by pre-commit. `ruff.toml` checks the naming, pathlib, `print()`,
+  comprehension, TODO and FIXME, and docstring rules above; function length in lines
+  stays a review check, since ruff counts statements.
 - Python versions differ per service; check the service's
   `Dockerfile.<service>` and run code in its own container.
 

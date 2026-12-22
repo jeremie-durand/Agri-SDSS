@@ -114,7 +114,7 @@ make test-all               # Everything CI runs
 make test-<service>         # gis-pipeline|stac-api|vector-api|raster-api|process-api|chatbot|i18n|home
 make test-repo-consistency  # Code duplicated across services (list in .claude/rules/testing.md)
 make test-caddy             # Rate-limit integration tests (hot-reloads Caddyfile.test)
-make test-scripts           # Unit tests of scripts/: release notes and the smoke scripts' pure helpers
+make test-scripts           # Unit and mocked tests of scripts/
 ```
 
 ### Code Quality

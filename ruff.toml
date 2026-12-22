@@ -3,11 +3,42 @@
 target-version = "py312"
 
 [lint]
+# On top of ruff's defaults: the rules of .claude/rules/python.md that ruff can
+# check. PLR0915 counts statements, so the 50-line rule stays a review rule.
+extend-select = ["A", "C4", "D", "FIX", "N", "PERF", "PLR0915", "PTH", "SIM113", "T20", "TD"]
 # PEP 695 syntax (class C[T], type X = ...) fails black's AST safety check
 # whenever pre-commit runs on Python < 3.12, as on contributors' machines.
-ignore = ["UP040", "UP046", "UP047"]
+# D105 and D107: a docstring on __init__ or __repr__ only repeats the class.
+ignore = ["D105", "D107", "UP040", "UP046", "UP047"]
 
 [lint.isort]
 # Matches isort's --project flag in .pre-commit-config.yaml; without it ruff
 # sees gis_pipeline as first-party in src/ but third-party in test/.
 known-first-party = ["gis_pipeline"]
+
+[lint.pydocstyle]
+convention = "google"
+
+[lint.per-file-ignores]
+# Tests: their names describe the case.
+"**/test/**" = ["D"]
+# CLI tools: print() is their output.
+"agri_i18n/check.py" = ["T20"]
+"gis-pipeline/scripts/*.py" = ["T20"]
+"gis-pipeline/src/gis_pipeline/generate_args_md.py" = ["T20"]
+"process-api/scripts/*.py" = ["T20"]
+"scripts/benchmark_duckdb_bbox.py" = ["T20"]
+"scripts/build_duckdb_spatial_index.py" = ["T20"]
+"scripts/build_grhq_water_union.py" = ["T20"]
+"scripts/compare_ndvi_cloud_mask.py" = ["T20"]
+"scripts/release_notes.py" = ["T20"]
+"scripts/smoke_browser_pages.py" = ["T20"]
+"scripts/smoke_catalogs.py" = ["T20"]
+"stac-api/test/openapi_plan.py" = ["T20"]
+"vector-api/src/check_materialized.py" = ["T20"]
+"vector-api/src/check_peak_memory.py" = ["T20"]
+# X_train and similar follow scikit-learn's naming.
+"process-api/processes/som_backend/**" = ["N803", "N806"]
+"process-api/test/test_som_ml_backend.py" = ["N803", "N806"]
+# Reference notebook, not runtime code.
+"process-api/processes/som_backend/research/**" = ["D", "T20"]

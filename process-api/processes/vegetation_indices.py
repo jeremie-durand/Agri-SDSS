@@ -1,5 +1,4 @@
-"""
-Parcel vegetation index series OGC API – Processes implementation.
+"""Parcel vegetation index series OGC API – Processes implementation.
 
 Computes a vegetation index over one parcel for each clear Planetary Computer
 Sentinel-2 L2A scene in a date range. Statistics are computed by the

@@ -50,7 +50,7 @@ class FileJobStore:
     def _write(self, state: dict[str, Any]) -> None:
         staging = self.path.with_suffix(f".{os.getpid()}.tmp")
         staging.write_text(json.dumps(state))
-        os.replace(staging, self.path)
+        staging.replace(self.path)
 
     def add(self, identifier: str, process_id: str, **fields: Any) -> None:
         state = self._read()

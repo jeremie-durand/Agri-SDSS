@@ -1,5 +1,4 @@
-"""
-Pedo coverage OGC API – Processes implementation.
+"""Pedo coverage OGC API – Processes implementation.
 
 Returns the pedological classes covering a parcel, from the IRDA 2026 soil map
 or, where it covers too little of the parcel, the IRDA 2022 map.
