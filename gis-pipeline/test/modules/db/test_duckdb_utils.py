@@ -717,6 +717,18 @@ def test_geoparquet_and_materialized_types_follow_pandas(
 # ------------------------------------------
 # Error paths of the Parquet exports
 # ------------------------------------------
+@pytest.mark.unit
+def test_cleanup_temp_file_unlink_error_raises_runtime_error(tmp_path: Path) -> None:
+    """A PermissionError from unlink during cleanup becomes a RuntimeError."""
+    tmp_file = tmp_path / "locked.tmp"
+    tmp_file.write_bytes(b"partial")
+    with (
+        patch.object(Path, "unlink", side_effect=PermissionError("locked")),
+        pytest.raises(RuntimeError, match="Failed to clean up temporary file"),
+    ):
+        DuckDBManager._cleanup_temp_file(tmp_file)
+
+
 @pytest.mark.mocked
 def test_save_df_to_parquet_missing_file_after_rename_raises_and_cleans_tmp(
     tmp_path: Path,
