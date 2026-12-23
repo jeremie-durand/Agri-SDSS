@@ -39,7 +39,9 @@ def _bbox_count_query(table_or_scan: str, bbox: tuple) -> str:
     )
 
 
-def _time_trials(conn: duckdb.DuckDBPyConnection, query: str, trials: int):
+def _time_trials(
+    conn: duckdb.DuckDBPyConnection, query: str, trials: int
+) -> tuple[list[int], list[float]]:
     counts = []
     durations_ms = []
     for _ in range(trials):
@@ -74,7 +76,10 @@ def _parse_args() -> argparse.Namespace:
         metavar=("MINX", "MINY", "MAXX", "MAXY"),
     )
     parser.add_argument("--trials", type=int, default=10)
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.trials < 2:
+        parser.error("--trials must be at least 2 to calculate sample standard deviation")
+    return args
 
 
 def _benchmark(
