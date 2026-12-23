@@ -93,7 +93,7 @@ class DuckDBManager:
             if tmp_path.exists():
                 tmp_path.unlink()
                 logger.info("temp_file_removed", path=str(tmp_path))
-        except duckdb.Error as cleanup_error:
+        except OSError as cleanup_error:
             error_msg = f"Failed to clean up temporary file {tmp_path}: {cleanup_error}"
             handle_error(logger=logger, error_msg=error_msg, exc_class=RuntimeError)
 
