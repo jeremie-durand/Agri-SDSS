@@ -157,3 +157,22 @@ def test_main_exits_1_after_the_raw_run_without_the_duckdb_file(
     captured = capsys.readouterr()
     assert "read_parquet (no index): numberMatched=7" in captured.out
     assert f"{tmp_path}/it's.duckdb does not exist yet" in captured.err
+
+
+@pytest.mark.parametrize("trials", [-1, 0, 1])
+def test_rejects_too_few_trials(
+    trials: int, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "benchmark_duckdb_bbox.py",
+            *("--collection", "demo"),
+            *("--bbox", "0", "0", "1", "1"),
+            *("--trials", str(trials)),
+        ],
+    )
+    with pytest.raises(SystemExit) as exc:
+        benchmark_duckdb_bbox._parse_args()
+    assert exc.value.code == 2
+    assert "--trials must be at least 2" in capsys.readouterr().err
