@@ -704,39 +704,42 @@ def test_extract_gpkg_fk_schema_layer_failure_keeps_other_layers(
 
 
 @pytest.mark.unit
-def test_extract_gpkg_fk_schema_layer_failing_part_way_keeps_earlier_fks(
-    tmp_path: Path,
-) -> None:
-    """FKs read before a layer fails part-way are kept; the failure is logged."""
-    gpkg = tmp_path / "part_way.gpkg"
+def test_implicit_parent_key(tmp_path: Path) -> None:
+    """Resolve an omitted column alongside an explicit reference."""
+    gpkg = tmp_path / "implicit.gpkg"
     with sqlite3.connect(str(gpkg)) as conn:
-        conn.execute("CREATE TABLE Parent1 (code TEXT PRIMARY KEY)")
-        conn.execute("CREATE TABLE Parent2 (code TEXT PRIMARY KEY)")
-        # PRAGMA foreign_key_list lists FKs last-declared first. The FK with no
-        # parent column reads back with to=NULL and fails harmonization after
-        # the explicit one was already appended.
+        conn.execute("CREATE TABLE Parent (label TEXT, code TEXT PRIMARY KEY)")
         conn.execute(
-            "CREATE TABLE Child (id INTEGER, a TEXT, b TEXT, "
-            "FOREIGN KEY (b) REFERENCES Parent2, "
-            "FOREIGN KEY (a) REFERENCES Parent1 (code))"
+            "CREATE TABLE Child (a TEXT REFERENCES Parent, "
+            "b TEXT REFERENCES Parent(code))"
         )
-    layer_map = {"Child": "child", "Parent1": "parent1", "Parent2": "parent2"}
-
     with capture_logs() as logs:
-        result = extract_gpkg_fk_schema(gpkg, layer_map)
+        result = extract_gpkg_fk_schema(gpkg, {"Child": "child", "Parent": "parent"})
 
-    assert result == [
-        {
-            "from_table": "child",
-            "from_col": "a",
-            "to_table": "parent1",
-            "to_col": "code",
-        }
+    assert sorted((fk["from_col"], fk["to_col"]) for fk in result) == [
+        ("a", "code"),
+        ("b", "code"),
     ]
-    assert [(log["event"], log.get("layer")) for log in logs] == [
-        ("gpkg_fk_layer_failed", "Child"),
-        ("gpkg_fk_partial_extraction", None),
-    ]
+    assert not logs
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("schema", ["a TEXT", "a TEXT, b TEXT, PRIMARY KEY(a, b)"])
+def test_unsupported_implicit_key_keeps_other_fks(tmp_path: Path, schema: str) -> None:
+    """Skip only the reference that has no single-column primary key."""
+    gpkg = tmp_path / "unsupported.gpkg"
+    with sqlite3.connect(str(gpkg)) as conn:
+        conn.execute(f"CREATE TABLE Parent ({schema})")
+        conn.execute("CREATE TABLE Valid (code TEXT PRIMARY KEY)")
+        conn.execute(
+            "CREATE TABLE Child (a TEXT REFERENCES Valid(code), b TEXT REFERENCES Parent)"
+        )
+    layers = {"Child": "child", "Parent": "parent", "Valid": "valid"}
+    with capture_logs() as logs:
+        result = extract_gpkg_fk_schema(gpkg, layers)
+
+    assert [fk["from_col"] for fk in result] == ["a"]
+    assert [log["event"] for log in logs] == ["gpkg_fk_unsupported_parent_key"]
 
 
 @pytest.mark.unit
