@@ -237,6 +237,22 @@ def _append_layer_fk_defs(
                 path=str(gpkg_path),
             )
             continue
+        if to_col is None:
+            cursor.execute(
+                "SELECT name FROM pragma_table_info(?) WHERE pk > 0", (ref_table,)
+            )
+            primary_key = cursor.fetchall()
+            if len(primary_key) != 1:
+                logger.warning(
+                    "gpkg_fk_unsupported_parent_key",
+                    from_table=sqlite_table,
+                    from_col=from_col,
+                    ref_table=ref_table,
+                    primary_key_columns=len(primary_key),
+                    path=str(gpkg_path),
+                )
+                continue
+            to_col = primary_key[0][0]
         fk_defs.append(
             {
                 "from_table": pg_table,
