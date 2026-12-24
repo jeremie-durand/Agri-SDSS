@@ -1898,8 +1898,8 @@ class GeoprocessingRaster:
             backup_file = output_cog.with_name(
                 f"{output_cog.stem}_old_{timestamp}{output_cog.suffix}"
             )
-            logger.info("cog_backup_created", path=str(backup_file))
             output_cog.rename(backup_file)
+            logger.info("cog_backup_created", path=str(backup_file))
             return backup_file
         if output_cog.exists():
             logger.info("cog_overwriting", path=str(output_cog))
@@ -2007,12 +2007,12 @@ class GeoprocessingRaster:
             Tuple of (original_raster_path, cog_file_path).
 
         Raises:
-            RuntimeError: If warp execution or output verification fails.
+            RuntimeError: If backup, warp execution or output verification fails.
         """
         output_cog = self._harmonized_cog_path(raster_path, output_path)
-        backup_file = self._back_up_existing_cog(output_cog, overwrite_existing)
-
+        backup_file = None
         try:
+            backup_file = self._back_up_existing_cog(output_cog, overwrite_existing)
             self._write_cog(
                 raster_path,
                 output_cog,
