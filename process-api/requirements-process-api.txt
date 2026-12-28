@@ -1,7 +1,7 @@
 pygeoapi==0.23.5
 Babel==2.19.0
 openeo==0.55.1
-eodag==4.12.0
+eodag==4.12.1
 rasterio==1.5.2
 shapely==2.2.0
 pyproj==3.8.0
