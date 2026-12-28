@@ -3,7 +3,7 @@
 asyncpg==0.32.0
 certifi==2026.11.20
 duckdb==2.0.0
-pyarrow==26.0.1
+pyarrow==27.0.0
 pytz==2026.6
 geopandas==1.2.1
 shapely==2.2.0
